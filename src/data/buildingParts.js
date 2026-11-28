@@ -26,6 +26,7 @@
  */
 
 export const PART_KINDS = Object.freeze(['model', 'fire_point', 'exit_point', 'group']);
+export const PRIMITIVE_SHAPE_NAMES = Object.freeze(['box', 'sphere', 'cylinder', 'cone', 'prism', 'pyramid']);
 export const FIRE_STAT_KEYS = Object.freeze(['range', 'damage', 'reloadMinTicks', 'reloadMaxTicks', 'volleyCount', 'elevationRangeBonus']);
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -187,6 +188,7 @@ export function validateParts(bDef, { knownPrefabs = null } = {}) {
     }
     if (p.kind === 'model') {
       if (!p.model || !['glb', 'prefab', 'primitive'].includes(p.model.type)) err(`${tag}: model.type must be glb, prefab or primitive`);
+      else if (p.model.type === 'primitive' && p.model.ref !== 'watchtower' && !PRIMITIVE_SHAPE_NAMES.includes(p.model.primitive?.shape)) err(`${tag}: unknown primitive shape "${p.model.primitive?.shape}"`);
       else if (p.model.type === 'glb' && (typeof p.model.glbBase64 !== 'string' || !p.model.glbBase64.length)) err(`${tag}: glb model has no data`);
       else if (p.model.type === 'prefab' && knownPrefabs && !knownPrefabs.has(p.model.ref)) err(`${tag}: prefab "${p.model.ref}" does not exist`);
     }

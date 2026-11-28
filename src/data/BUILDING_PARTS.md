@@ -29,3 +29,8 @@ Only buildings with STORED `parts` use them (buildings without are untouched, so
 - `model` parts: drawn on the building body in the game: primitives and imported **glb with textures** (the file is stored inside the part: `model:{type:'glb', glbBase64, fitSize}`; prefab parts are not drawn yet).
 - `enabled:false` switches a part off everywhere in the game (no model, no shooting, no exit); the Studio shows it dimmed.
 - Not yet parts-driven: garrison exits, hero spawn, vision, the HUD tower icon and the AI still use the old tower fields.
+
+## Who edits what
+- **Studio (animation lab, Rig):** add / move / group / delete model parts, groups, the exit point; move fire points (it cannot add or delete them or edit stats).
+- **Units & Buildings lab, Buildings tab, "Fire points":** add / delete fire points, base stats, the level a point first appears (`minLevel`) and per-level modifiers (`levelStats`, only the edited stats). Editing a building that still has the old built-in tower converts it to stored parts first.
+- Rendering in the game: model parts follow the body, nested by group; appear when the building reaches their level (also when it levels up while the match runs); the old built-in tower is not drawn once a building has stored parts; parts keep their proportions while the body rises during construction and appear at 70% progress.

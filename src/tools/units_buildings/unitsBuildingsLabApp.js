@@ -25,6 +25,7 @@ import { modelProvider } from '../../render/modelProvider.js';
 import { Animator3D } from '../../render/animator3d.js';
 import { disposeVisual } from '../studio/skinUtils.js';
 import { createPortraitStudio } from '../studio/portraitRenderer.js';
+import { bindFirePointsEvents } from './firePointsPanel.js';
 import { canBuildingRecruitUnits, ensureBuildingLevelUpgradesConfig } from './buildingStudioAdapter.js';
 import { computeCapabilitiesForLoadout } from '../../sim/combatCapabilitiesRegistry.js';
 import { MAIN_LOADOUT, asLoadout, equipmentOf, restow, grantedActions, weaponTypeOf } from '../studio/weaponRules.js';
@@ -441,7 +442,8 @@ export class UnitsBuildingsLabApp {
       rightEl.innerHTML = renderBuildingRightInspectorHtml(
         this.stateManager,
         this.selectedBuildingId,
-        this.bldPreviewLevel || 1
+        this.bldPreviewLevel || 1,
+        this.fpState || (this.fpState = { selectedFirePointId: null })
       );
       this._bindBuildingsEvents();
       this._spawnPreview3D({ preserveCamera });
@@ -1429,6 +1431,15 @@ export class UnitsBuildingsLabApp {
   _bindBuildingsEvents() {
     const leftEl = this.rootContainer.querySelector('#ub-left-sidebar');
     const rightEl = this.rootContainer.querySelector('#ub-right-inspector');
+
+    bindFirePointsEvents(rightEl, {
+      getBDef: () => this.stateManager.buildingsData.buildings[this.selectedBuildingId],
+      getShared: () => this.stateManager.buildingsData.sharedBuildingWatchtower,
+      getState: () => this.fpState || (this.fpState = { selectedFirePointId: null }),
+      save: () => this.stateManager.scheduleSave(),
+      rerender: () => this._renderWorkspace(),
+      toast: (m) => this._toast(m, 3500)
+    });
 
     leftEl?.querySelectorAll('[data-select-building]').forEach((btn) => {
       btn.addEventListener('click', () => {

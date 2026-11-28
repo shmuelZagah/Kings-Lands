@@ -1,4 +1,5 @@
 import { dataRegistry } from '../data/dataRegistry.js';
+import { createPrimitiveGeometry } from '../tools/studio/buildingGlbLibrary.js';
 import { isPartEffectivelyActive } from '../data/buildingParts.js';
 import { sampleClipPose } from './keyframeSampler.js';
 import { getCumulativeBuildingUpgradesAtLevel } from '../tools/units_buildings/buildingStudioAdapter.js';
@@ -188,6 +189,7 @@ export class BuildingModelFactory {
   _watchtowerUnlocked(type, bld, bDefIn = null) {
     if (!bld || !bld.hasWatchtower) return false;
     const bDef = bDefIn || this._getBuildingsData()?.buildings?.[type] || null;
+    if (Array.isArray(bDef?.parts)) return false;   // stored parts replace the built-in tower (a tower is then just a model part)
     if (!bDef || bDef.hasBuiltInTurret) return true;
     const wtLv = bDef.watchtowerLevel !== undefined ? (bDef.watchtowerLevel | 0) : 3;
     return Math.max(1, (bld.level | 0) || 1) >= Math.max(1, wtLv);
@@ -413,6 +415,11 @@ export class BuildingModelFactory {
       actor.levelUpAnimTimer = 1.1;
     }
     actor.lastRenderedLevel = curLevel;
+    if (actor.partsEnabled && actor.partsRoot && curLevel !== actor.partsLevel) {   // parts appear / disappear with the building level
+      actor.partsRoot.clear();
+      actor.partsLevel = curLevel;
+      this._addModelParts(actor.partsRoot, actor.type, curLevel, actor.partMats, false);
+    }
 
     const cum = getCumulativeBuildingUpgradesAtLevel(bDef, curLevel);
     if (actor.levelBannersGroup) actor.levelBannersGroup.visible = Boolean(cum.banners);
@@ -488,6 +495,10 @@ export class BuildingModelFactory {
       const rigT = bDef?.studioRig?.torso;
       const rigS = rigT?.scale || [1, 1, 1];
       actor.bodyGroup.scale.set(scaleXZ * (rigS[0] ?? 1), scaleY * (rigS[1] ?? 1), scaleXZ * (rigS[2] ?? 1));
+      if (actor.partsRoot) {   // parts keep their proportions while the body rises (the body is squashed in Y by the build progress)
+        actor.partsRoot.scale.set(1, 1 / Math.max(0.05, scaleY), 1);
+        actor.partsRoot.visible = isComp || baseProgress >= 0.7;   // they appear when the building is nearly done
+      }
       const tPos = sampledPose?.torso?.pos || [0, 0, 0];
       const tRot = sampledPose?.torso?.rot || [0, 0, 0];
       const pRot = sampledPose?.pelvis?.rot || [0, 0, 0];
@@ -581,21 +592,28 @@ export class BuildingModelFactory {
       if (p.model?.type === 'glb') {
         if (!isGhost) {   // textured template is parsed asynchronously (same loader as the map editor's objects)
           import('../tools/map_editor/mapStateManager.js')
-            .then((m) => m.loadTexturedGlbTemplate({ id: p.model.ref || p.id, glbBase64: p.model.glbBase64, fitSize: p.model.fitSize || 4 }))
+            .then((m) => { const fit = Math.max(0.1, Number(p.model.fitSize) || 4); return m.loadTexturedGlbTemplate({ id: `${p.model.ref || p.id}__fit_${fit}`, glbBase64: p.model.glbBase64, fitSize: fit }); })
             .then((tpl) => { if (tpl) holder.add(tpl.clone(true)); })
             .catch(() => {});
         }
         continue;
       }
+      if (p.model?.type === 'primitive' && p.model.ref === 'watchtower') {   // the old guard tower, now an ordinary part
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 8.2, 8), mats.stone);
+        shaft.position.y = 4.1;
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(1.65, 2.5, 8), mats.teamRoof);
+        roof.position.y = 9.4;
+        shaft.castShadow = roof.castShadow = !isGhost;
+        holder.add(shaft, roof);
+        continue;
+      }
       const prim = p.model?.type === 'primitive' ? p.model.primitive : null;
       if (!prim) continue;
-      const sz = Array.isArray(prim.size) ? prim.size : [1, 1, 1];
-      const geo = prim.shape === 'sphere' ? new THREE.SphereGeometry(sz[0] || 0.5, 14, 10)
-        : prim.shape === 'cylinder' ? new THREE.CylinderGeometry(sz[0] || 0.5, sz[0] || 0.5, sz[1] || 1, 14)
-          : new THREE.BoxGeometry(sz[0] || 1, sz[1] || 1, sz[2] || 1);
-      const mat = isGhost ? mats.ghostMat : new THREE.MeshStandardMaterial({ color: prim.color || '#94a3b8', roughness: 0.8 });
+      const { geometry, yOffset } = createPrimitiveGeometry(prim);   // same shapes (box, sphere, cylinder, cone, prism, pyramid) as the Studio
+      const mat = isGhost ? mats.ghostMat : new THREE.MeshStandardMaterial({ color: prim.color || '#94a3b8', roughness: 0.78, metalness: 0.08 });
       if (!isGhost && Array.isArray(mats.standardMats)) mats.standardMats.push(mat);
-      const m = new THREE.Mesh(geo, mat);
+      const m = new THREE.Mesh(geometry, mat);
+      m.position.y = yOffset;
       m.castShadow = !isGhost;
       holder.add(m);
     }
@@ -670,7 +688,11 @@ export class BuildingModelFactory {
     if (doorLeaves?.doorLeafL) bodyGroup.add(doorLeaves.doorLeafL);
     if (doorLeaves?.doorLeafR) bodyGroup.add(doorLeaves.doorLeafR);
     group.add(bodyGroup);
-    if (!options.skipParts) this._addModelParts(bodyGroup, type, bld.level | 0 || 1, mats, isGhost);
+    const partsRoot = new THREE.Group();
+    partsRoot.name = 'parts_root';
+    bodyGroup.add(partsRoot);
+    const partsLevel = Math.max(1, bld.level | 0 || 1);
+    if (!options.skipParts) this._addModelParts(partsRoot, type, partsLevel, mats, isGhost);
 
     const flashRingMat = new THREE.MeshBasicMaterial({
       color: 0xfbbf24,
@@ -833,6 +855,10 @@ export class BuildingModelFactory {
     return {
       group,
       bodyGroup,
+      partsRoot,
+      partsLevel,
+      partMats: mats,
+      partsEnabled: !options.skipParts && !isGhost,
       doorLeafL: doorLeaves?.doorLeafL || null,
       doorLeafR: doorLeaves?.doorLeafR || null,
       levelBannersGroup,

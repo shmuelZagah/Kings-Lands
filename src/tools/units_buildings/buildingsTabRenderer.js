@@ -1,6 +1,7 @@
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { ANIMATION_LAB_NAME } from '../../data/labNames.js';
 import { BUILDING_LEVEL_UPGRADE_FEATURES, ensureBuildingLevelUpgradesConfig, getCumulativeBuildingUpgradesAtLevel } from './buildingStudioAdapter.js';
+import { renderFirePointsHtml } from './firePointsPanel.js';
 /**
  * Kings Lands — Buildings Tab Renderer for Units & Buildings Lab
  * (src/tools/units_buildings/buildingsTabRenderer.js)
@@ -123,7 +124,7 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId) {
   `;
 }
 
-export function renderBuildingRightInspectorHtml(stateManager, buildingId, previewLevel = 1) {
+export function renderBuildingRightInspectorHtml(stateManager, buildingId, previewLevel = 1, uiState = {}) {
   const bDef = stateManager.buildingsData.buildings?.[buildingId];
   if (!bDef) return `<div class="p-4 text-xs text-slate-400">Select a building from the list.</div>`;
 
@@ -276,7 +277,7 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
         }
 
         ${
-          hasWatchtower
+          hasWatchtower && !Array.isArray(bDef.parts)
             ? `
           <div class="border-t border-slate-800 pt-2 flex flex-col gap-1.5">
             <div class="grid grid-cols-3 gap-1.5">
@@ -295,6 +296,8 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
             : ''
         }
       </div>
+
+      ${renderFirePointsHtml(bDef, sharedWt, uiState.selectedFirePointId)}
 
       ${(() => {
         const sk = dataRegistry.getBuildingSkin(bDef.id);
