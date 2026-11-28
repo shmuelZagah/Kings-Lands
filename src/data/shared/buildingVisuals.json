@@ -3,7 +3,6 @@
   "buildingActionClips": [
     "build_construct",
     "idle",
-    "level_up",
     "recruit_spawn",
     "damage_stage_1",
     "damage_stage_2",
@@ -70,53 +69,6 @@
               "pos": [0,0,0],
               "rot": [0,0,0],
               "easing": "easeOutQuad"
-            }
-          ]
-        }
-      },
-      "building_level_up": {
-        "duration": 1.5,
-        "loop": false,
-        "layer": "fullBody",
-        "tracks": {
-          "torso": [
-            {
-              "t": 0,
-              "pos": [0,0,0],
-              "rot": [0,0,0],
-              "easing": "easeOutQuad"
-            },
-            {
-              "t": 0.4,
-              "pos": [0,0.22,0],
-              "rot": [0,0.08,0],
-              "easing": "easeOutQuad"
-            },
-            {
-              "t": 1,
-              "pos": [0,0,0],
-              "rot": [0,0,0],
-              "easing": "easeInOutSine"
-            }
-          ],
-          "head": [
-            {
-              "t": 0,
-              "pos": [0,0,0],
-              "rot": [0,0,0],
-              "easing": "easeOutQuad"
-            },
-            {
-              "t": 0.45,
-              "pos": [0,0.35,0],
-              "rot": [0,0.25,0],
-              "easing": "easeOutQuad"
-            },
-            {
-              "t": 1,
-              "pos": [0,0,0],
-              "rot": [0,0,0],
-              "easing": "easeInOutSine"
             }
           ]
         }

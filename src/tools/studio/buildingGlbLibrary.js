@@ -327,14 +327,12 @@ export async function exportStaticMeshToGlbBuffer(mesh) {
 }
 
 /**
- * Reads a `.glb` File, applies polygon reduction if it exceeds the chosen Detail Kit budget
- * (preserving full original PBR textures when already within budget), and returns ready-to-store data.
+ * Reads a `.glb` File, caps overly dense imports at 16,000 triangles (preserving full original
+ * PBR textures when already within budget), and returns ready-to-store data.
  */
 export async function prepareGlbAssetForImport(file, {
   name = '',
   category = 'General',
-  detail = 'medium',
-  customBudget = '',
   fitSize = 4
 } = {}) {
   if (!file) throw new Error('No .glb file provided');
@@ -347,7 +345,7 @@ export async function prepareGlbAssetForImport(file, {
 
   const scene = await readGlb(buf);
   const originalTriangles = countGlbSceneTriangles(scene);
-  const budget = resolveBuildingGlbBudget(detail, customBudget);
+  const maxImportBudget = BUILDING_DETAIL_BUDGETS.high;
   const effFitSize = Math.max(0.1, Number(fitSize) || 4);
   const cleanName = String(name || file.name || 'Model').replace(/\.[^.]+$/, '').trim() || 'Model';
   const cleanCategory = normalizeGlbCategory(category);
@@ -356,10 +354,10 @@ export async function prepareGlbAssetForImport(file, {
   let finalTriangles = originalTriangles;
   let decimated = false;
 
-  if (originalTriangles > budget) {
+  if (originalTriangles > maxImportBudget) {
     const mesh = buildStaticMeshFromScene(scene, {
       rotateYDeg: 0,
-      budget,
+      budget: maxImportBudget,
       smoothNormals: true,
       fit: { mode: 'size', size: effFitSize, anchor: 'base', offset: [0, 0, 0] }
     });
@@ -377,7 +375,7 @@ export async function prepareGlbAssetForImport(file, {
     fitSize: effFitSize,
     originalTriangles,
     triangles: finalTriangles,
-    detail: Number(customBudget) >= 200 ? 'custom' : detail,
+    detail: 'original',
     decimated
   };
 }

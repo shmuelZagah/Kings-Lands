@@ -16,13 +16,12 @@
  */
 
 import { dataRegistry } from '../../data/dataRegistry.js';
-import { effectiveParts } from '../../data/buildingParts.js';
+import { effectiveParts, getBuildingLevelCount } from '../../data/buildingParts.js';
 import { getFactions, getFactionColors, FACTION_TEAM_COLORS } from '../studio/skinUtils.js';
 
 export const BUILDING_STUDIO_CLIPS = Object.freeze([
   'build_construct',
   'idle',
-  'level_up',
   'recruit_spawn',
   'damage_stage_1',
   'damage_stage_2',
@@ -31,14 +30,14 @@ export const BUILDING_STUDIO_CLIPS = Object.freeze([
 ]);
 
 export const BUILDING_LEVEL_UPGRADE_FEATURES = Object.freeze([
-  { id: 'trim', label: '👑 Gilded Roof & Crest Trim', defaultAtLevel: 3 },
-  { id: 'braziers', label: '🔥 Entrance War Braziers', defaultAtLevel: 3 },
-  { id: 'buttresses', label: '🛡️ Reinforced Stone Buttresses', defaultAtLevel: 4 }
+  { id: 'trim', label: '👑 Gilded Roof & Crest Trim' },
+  { id: 'braziers', label: '🔥 Entrance War Braziers' },
+  { id: 'buttresses', label: '🛡️ Reinforced Stone Buttresses' }
 ]);
 
 export function ensureBuildingLevelUpgradesConfig(bDef) {
   if (!bDef) return {};
-  const maxLv = Math.max(1, (bDef.maxLevel | 0) || (bDef.canAutoLevel ? 3 : 1));
+  const maxLv = getBuildingLevelCount(bDef);
   if (!bDef.levelUpgrades || typeof bDef.levelUpgrades !== 'object') {
     bDef.levelUpgrades = {};
   }
@@ -46,10 +45,10 @@ export function ensureBuildingLevelUpgradesConfig(bDef) {
     const key = String(lv);
     if (!bDef.levelUpgrades[key]) {
       bDef.levelUpgrades[key] = {
-        banners: lv === 2,
-        trim: lv === 3,
-        braziers: lv === 3,
-        buttresses: lv === 4
+        banners: false,
+        trim: false,
+        braziers: false,
+        buttresses: false
       };
     }
   }
@@ -57,12 +56,12 @@ export function ensureBuildingLevelUpgradesConfig(bDef) {
 }
 
 /**
- * Computes which visual upgrade features are active at `targetLevel` by accumulating
- * all features unlocked at any level `2 <= lv <= targetLevel` (so Level 2 banners stay at Level 3+).
+ * Computes which visual upgrade features are explicitly enabled at `targetLevel` by checking
+ * `stepCfg[feat.id] === true` across levels `2 <= lv <= targetLevel`. Nothing defaults ON.
  */
 export function getCumulativeBuildingUpgradesAtLevel(bDef, targetLevel = 1) {
   const lv = Math.max(1, targetLevel | 0);
-  const upgMap = ensureBuildingLevelUpgradesConfig(bDef);
+  const upgMap = (bDef?.levelUpgrades && typeof bDef.levelUpgrades === 'object') ? bDef.levelUpgrades : {};
   const cumulative = {
     level: lv,
     banners: false,
@@ -74,7 +73,7 @@ export function getCumulativeBuildingUpgradesAtLevel(bDef, targetLevel = 1) {
   for (let k = 2; k <= lv; k++) {
     const stepCfg = upgMap[String(k)] || {};
     for (const feat of BUILDING_LEVEL_UPGRADE_FEATURES) {
-      if (stepCfg[feat.id]) {
+      if (stepCfg[feat.id] === true) {
         cumulative[feat.id] = true;
         if (!cumulative.unlockedAt[feat.id]) {
           cumulative.unlockedAt[feat.id] = k;
@@ -98,7 +97,6 @@ export function getBuildingStudioClipsForBuilding(bDef) {
 export const BUILDING_CLIP_LABELS = Object.freeze({
   build_construct: 'Construction (build_construct)',
   idle: 'Standing Idle (idle)',
-  level_up: 'Level Up / Upgrade (level_up)',
   recruit_spawn: 'Recruiting / Gate Open (recruit_spawn)',
   damage_stage_1: 'Damaged Stage 1 (damage_stage_1)',
   damage_stage_2: 'Damaged Stage 2 (damage_stage_2)',
@@ -187,9 +185,6 @@ export function buildBuildingsStudioViewData(
     const isBallistaTower = bId === 'ballista_tower';
     const maxGarrison = bDef.maxGarrison | 0;
     const h = bId === 'citadel' ? 2.4 : isTower ? 2.6 : 1.55;
-    const hasWt =
-      bDef.hasWatchtowerSupport !== false &&
-      ((bDef.watchtowerLevel | 0) > 0 || Boolean(bDef.hasBuiltInTurret));
 
     const torsoMeshes = [
       {
@@ -234,22 +229,7 @@ export function buildBuildingsStudioViewData(
         pos: [0, 0.28, r * 0.45],
         color: '#fbbf24'
       });
-    } else if (hasWt && !isTower) {
-      headMeshes.push({
-        name: 'building_watchtower_turret',
-        shape: 'cylinder',
-        size: [0.28, 0.34, 1.15],
-        pos: [r * 0.42, 0.35, -r * 0.36],
-        color: '#64748b'
-      });
     }
-
-    const tOff = Array.isArray(bDef.turretOffset) ? bDef.turretOffset : [0, h + 0.8, 0];
-    const turretSocketPos = [
-      Number(tOff[0]) * 0.35 || 0,
-      0.55,
-      Number(tOff[2]) * 0.35 || 0
-    ];
 
     const bSkinPalette = {};
     const dynamicFactions = getFactions(baseUnitsData);
@@ -274,7 +254,6 @@ export function buildBuildingsStudioViewData(
         pelvis: { pos: [0, 0.12, 0], rot: [0, 0, 0] },
         torso: { pos: [0, 0.12, 0], rot: [0, 0, 0] },
         head: { pos: [0, h + 0.12, 0], rot: [0, 0, 0] },
-        turret_socket: { pos: turretSocketPos, rot: [0, 0, 0] },
         arm_L: { pos: [-0.32, 0.48, r * 0.48], rot: [0, 0, 0] },
         arm_R: { pos: [0.32, 0.48, r * 0.48], rot: [0, 0, 0] }
       },
@@ -297,23 +276,7 @@ export function buildBuildingsStudioViewData(
               children: {
                 head: {
                   pos: [0, h + 0.12, 0],
-                  meshes: headMeshes,
-                  children: {
-                    turret_socket: {
-                      pos: turretSocketPos,
-                      meshes: hasWt
-                        ? [
-                            {
-                              name: 'turret_muzzle_marker',
-                              shape: 'sphere',
-                              size: [0.14, 8, 8],
-                              pos: [0, 0, 0],
-                              color: '#f59e0b'
-                            }
-                          ]
-                        : []
-                    }
-                  }
+                  meshes: headMeshes
                 },
                 arm_L: {
                   pos: [-0.32, 0.48, r * 0.48],
@@ -347,7 +310,7 @@ export function buildBuildingsStudioViewData(
       skins: bSkinPalette
     };
     applyStudioRig(units[bId], bDef.studioRig);
-    attachPartJoints(units[bId], effectiveParts(bDef, effBuildingsData?.sharedBuildingWatchtower));
+    attachPartJoints(units[bId], effectiveParts(bDef));
   }
 
   const registryBuildingVisuals = dataRegistry.getBuildingVisuals();

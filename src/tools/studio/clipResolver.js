@@ -50,12 +50,47 @@ export const ATTACK_CLIPS = Object.freeze([
 export const BUILDING_CLIPS = Object.freeze([
   'build_construct',
   'idle',
-  'level_up',
   'recruit_spawn',
   'damage_stage_1',
   'damage_stage_2',
   'collapse_destroy'
 ]);
+
+export function buildingClipKey(buildingType, clipBase, level = 1) {
+  const clean = stripVariantSuffix(clipBase);
+  const lv = Math.max(1, Number(level) | 0 || 1);
+  const base = buildingType ? `building_${buildingType}_${clean}` : `building_${clean}`;
+  return lv >= 2 ? `${base}_lv${lv}` : base;
+}
+
+export function sharedBuildingClipKey(clipBase, level = 1) {
+  const clean = stripVariantSuffix(clipBase);
+  const lv = Math.max(1, Number(level) | 0 || 1);
+  return lv >= 2 ? `building_${clean}_lv${lv}` : `building_${clean}`;
+}
+
+/**
+ * Resolves a building clip at a given level.
+ * When level >= 2, checks `building_<type>_<clipBase>_lv<level>` and `building_<clipBase>_lv<level>`
+ * before falling back to `building_<type>_<clipBase>`, `building_<clipBase>`, and `<clipBase>`.
+ */
+export function resolveBuildingClip(keyframesMap, buildingType, clipBase, level = 1) {
+  const kf = keyframesMap?.keyframes || keyframesMap || {};
+  const clean = stripVariantSuffix(clipBase);
+  if (!clean) return null;
+  const lv = Math.max(1, Number(level) | 0 || 1);
+  const candidates = [];
+  if (lv >= 2) {
+    if (buildingType) candidates.push(`building_${buildingType}_${clean}_lv${lv}`);
+    candidates.push(`building_${clean}_lv${lv}`);
+  }
+  if (buildingType) candidates.push(`building_${buildingType}_${clean}`);
+  candidates.push(`building_${clean}`, clean);
+  for (const k of candidates) {
+    if (kf[k]) return k;
+  }
+  return null;
+}
 
 const ALL_BASES = Object.freeze([...new Set([...ACTION_CLIPS, ...MOVE_CLIPS, ...BUILDING_CLIPS])]);
 

@@ -543,7 +543,7 @@ export class BuildingCombatSystem {
           tick: gameState.tick, kind: 'TOWER_SHOT',
           fromXFx: (b.xFx + off.dxFx) | 0, fromYFx: (b.yFx + Math.round((Number(fp.pos?.[1]) || 0) * FX_ONE)) | 0, fromZFx: (b.zFx + off.dzFx) | 0,
           toXFx: target.x, toYFx: (target.y + FX_ONE) | 0, toZFx: target.z,
-          isBallista: false, extraArrows: Math.max(0, volley - 1)
+          isBallista: b.type === 'ballista_tower', extraArrows: Math.max(0, volley - 1)
         });
       }
     }

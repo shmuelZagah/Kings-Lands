@@ -31,6 +31,7 @@ import { ensureUnitStatsForVisualUnit, removeUnitAcrossLabs } from '../tools/lab
 import { validateRegistryState } from '../tools/studio/healthCheck.js';
 import { buildSimSnapshot } from '../sim/simConfig.js';
 import { BASE_ONLY_RACE_IDS } from './dataLayout.js';
+import { legacyPartsFromDef } from './buildingParts.js';
 
 registerDefaultUnitsVisuals(defaultUnitsVisuals);
 
@@ -334,6 +335,43 @@ function sanitizeHeroParameters(h) {
   }
 }
 
+const LEGACY_BUILDING_TOWER_KEYS = [
+  'hasBuiltInTurret',
+  'turretRangeMeters',
+  'turretDamage',
+  'turretReloadMinTicks',
+  'turretReloadMaxTicks',
+  'turretVolleyCount',
+  'turretOffset',
+  'garrisonElevationRangeBonusMeters',
+  'watchtowerLevel',
+  'watchtowerX',
+  'watchtowerZ',
+  'hasWatchtowerSupport'
+];
+
+function hasLegacyTowerConfig(bDef) {
+  if (!bDef || typeof bDef !== 'object') return false;
+  return Boolean(bDef.hasBuiltInTurret) || (bDef.hasWatchtowerSupport !== false && (bDef.watchtowerLevel | 0) > 0);
+}
+
+function migrateLegacyBuildingOverride(mergedDef, overrideRaw, legacySharedWt = null) {
+  if (!mergedDef || typeof mergedDef !== 'object') return mergedDef;
+  if (!Array.isArray(overrideRaw?.parts) && hasLegacyTowerConfig(overrideRaw)) {
+    mergedDef.parts = legacyPartsFromDef({ ...mergedDef, ...overrideRaw }, legacySharedWt);
+  }
+  return mergedDef;
+}
+
+function cleanLegacyBuildingFields(buildingsObj) {
+  if (!buildingsObj || typeof buildingsObj !== 'object') return;
+  delete buildingsObj.sharedBuildingWatchtower;
+  for (const bDef of Object.values(buildingsObj.buildings || {})) {
+    if (!bDef || typeof bDef !== 'object') continue;
+    for (const k of LEGACY_BUILDING_TOWER_KEYS) delete bDef[k];
+  }
+}
+
 function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {}) {
   const unitsVisuals = bundle.unitsVisuals;
   const unitStats = bundle.unitStats;
@@ -424,12 +462,10 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
     }
   }
 
+  cleanLegacyBuildingFields(buildings);
+
   for (const bDef of Object.values(buildings.buildings)) {
     if (!bDef || typeof bDef !== 'object') continue;
-    if (bDef.hasWatchtowerSupport === undefined) {
-      bDef.hasWatchtowerSupport = (bDef.watchtowerLevel | 0) > 0 || Boolean(bDef.hasBuiltInTurret);
-    }
-    if (!Array.isArray(bDef.turretOffset)) bDef.turretOffset = [0, 8.0, 0];
     if (!Array.isArray(bDef.options)) continue;
     for (const opt of bDef.options) {
       if (opt && opt.kind === 'unit') {
@@ -586,9 +622,6 @@ function buildOverridesPayload(bundle) {
   if (Object.keys(bDiff.modified).length) bOv.buildings = bDiff.modified;
   if (bDiff.deleted.length) bOv.deletedBuildings = bDiff.deleted;
   if (!stableEqual(bld.economy, bbld.economy)) bOv.economy = deepClone(bld.economy);
-  if (!stableEqual(bld.sharedBuildingWatchtower, bbld.sharedBuildingWatchtower)) {
-    bOv.sharedBuildingWatchtower = deepClone(bld.sharedBuildingWatchtower);
-  }
   if (Object.keys(bOv).length) overrides.buildings = bOv;
 
   // 4. buildingVisuals overrides
@@ -716,15 +749,19 @@ function hydrateBundleFromOverrides(pack) {
   // 3. buildings
   const bOv = ov.buildings;
   if (bOv) {
+    const legacySharedWt = bOv.sharedBuildingWatchtower || null;
     for (const delId of bOv.deletedBuildings || []) delete bundle.buildings.buildings[delId];
     for (const [bid, bdef] of Object.entries(bOv.buildings || {})) {
-      bundle.buildings.buildings[bid] = { ...(bundle.buildings.buildings[bid] || {}), ...deepClone(bdef) };
+      const migrated = migrateLegacyBuildingOverride(
+        { ...(bundle.buildings.buildings[bid] || {}), ...deepClone(bdef) },
+        bdef,
+        legacySharedWt
+      );
+      bundle.buildings.buildings[bid] = migrated;
     }
     if (bOv.economy) bundle.buildings.economy = deepClone(bOv.economy);
-    if (bOv.sharedBuildingWatchtower) {
-      bundle.buildings.sharedBuildingWatchtower = deepClone(bOv.sharedBuildingWatchtower);
-    }
   }
+  cleanLegacyBuildingFields(bundle.buildings);
 
   // 4. buildingVisuals
   const bvOv = ov.buildingVisuals;
@@ -890,20 +927,20 @@ function loadFromLegacyStorageKeys() {
       const parsedB = JSON.parse(rawB);
       if (parsedB && typeof parsedB === 'object') {
         anyFound = true;
-        if (parsedB.sharedBuildingWatchtower) {
-          bundle.buildings.sharedBuildingWatchtower = {
-            ...bundle.buildings.sharedBuildingWatchtower,
-            ...parsedB.sharedBuildingWatchtower
-          };
-        }
+        const legacySharedWt = parsedB.sharedBuildingWatchtower || null;
         if (parsedB.economy) {
           bundle.buildings.economy = { ...bundle.buildings.economy, ...parsedB.economy };
         }
         if (typeof parsedB.buildings === 'object') {
           for (const [bid, bDef] of Object.entries(parsedB.buildings)) {
-            bundle.buildings.buildings[bid] = { ...(bundle.buildings.buildings[bid] || {}), ...bDef };
+            bundle.buildings.buildings[bid] = migrateLegacyBuildingOverride(
+              { ...(bundle.buildings.buildings[bid] || {}), ...bDef },
+              bDef,
+              legacySharedWt
+            );
           }
         }
+        cleanLegacyBuildingFields(bundle.buildings);
       }
     }
   } catch (_) {}
@@ -2096,10 +2133,18 @@ export const dataRegistry = {
     if (!data || !data.unitsVisuals || !data.unitStats || !data.buildings || !data.heroes) {
       return { ok: false, error: 'Invalid registry snapshot object' };
     }
+    const buildingsCopy = deepClone(data.buildings);
+    const snapSharedWt = buildingsCopy?.sharedBuildingWatchtower || null;
+    for (const [bid, bdef] of Object.entries(buildingsCopy?.buildings || {})) {
+      if (bdef && !Array.isArray(bdef.parts) && hasLegacyTowerConfig(bdef)) {
+        bdef.parts = legacyPartsFromDef(bdef, snapSharedWt);
+      }
+    }
+    cleanLegacyBuildingFields(buildingsCopy);
     const next = {
       unitsVisuals: deepClone(data.unitsVisuals),
       unitStats: deepClone(data.unitStats),
-      buildings: deepClone(data.buildings),
+      buildings: buildingsCopy,
       buildingVisuals: deepClone(data.buildingVisuals || BASELINE_BUILDING_VISUALS),
       buildingSkins: deepClone(data.buildingSkins || BASELINE_BUILDING_SKINS),
       heroes: deepClone(data.heroes)

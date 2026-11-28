@@ -28,9 +28,22 @@
 export const PART_KINDS = Object.freeze(['model', 'fire_point', 'exit_point', 'group']);
 export const PRIMITIVE_SHAPE_NAMES = Object.freeze(['box', 'sphere', 'cylinder', 'cone', 'prism', 'pyramid']);
 export const FIRE_STAT_KEYS = Object.freeze(['range', 'damage', 'reloadMinTicks', 'reloadMaxTicks', 'volleyCount', 'elevationRangeBonus']);
+export const BUILDING_GLB_DETAIL_MODES = Object.freeze(['original', 'high', 'medium', 'low', 'custom']);
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const vec = (v, d) => (Array.isArray(v) && v.length === 3 && v.every((n) => Number.isFinite(Number(n))) ? v.map(Number) : [...d]);
+
+/**
+ * Single source of truth for how many levels a building has.
+ * Reads `bDef?.maxLevel`, defaults to 1 if unset/null, clamps integer to [1, 10].
+ */
+export function getBuildingLevelCount(bDef) {
+  const raw = bDef?.maxLevel;
+  if (raw === null || raw === undefined || raw === '') return 1;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(1, Math.min(10, Math.round(n)));
+}
 
 /** A new part with sane defaults; `over` wins. The id is made unique among `existing` parts. */
 export function newPart(kind, over = {}, existing = []) {
@@ -116,16 +129,14 @@ export function fireStatsAtLevel(part, level) {
   return out;
 }
 
-/** Parts of a building as the game / Studio should use them (stored parts, else derived from the legacy tower fields). */
-export function effectiveParts(bDef, sharedWatchtower = null) {
-  if (Array.isArray(bDef?.parts)) return bDef.parts;
-  return legacyPartsFromDef(bDef, sharedWatchtower);
+/** Parts of a building as the game / Studio use them. */
+export function effectiveParts(bDef) {
+  return Array.isArray(bDef?.parts) ? bDef.parts : [];
 }
 
 /**
- * The old tower model expressed as parts, so existing buildings keep their behaviour until someone edits them:
- *  - built-in turret (citadel, watchtower, ballista_tower): a fire_point at `turretOffset` with the turret* stats
- *  - upgrade watchtower (barracks...): a tower model part + a fire_point, both from `watchtowerLevel` on.
+ * Legacy-override migration helper ONLY (used by dataRegistry when importing old stored building overrides
+ * that still carry the retired built-in turret / upgrade watchtower fields and lack `parts`).
  */
 export function legacyPartsFromDef(bDef, sharedWatchtower = null) {
   if (!bDef || typeof bDef !== 'object') return [];
@@ -136,7 +147,7 @@ export function legacyPartsFromDef(bDef, sharedWatchtower = null) {
       id: 'fire_main', name: 'Fire point', pos: off,
       range: bDef.turretRangeMeters, damage: bDef.turretDamage, reloadMinTicks: bDef.turretReloadMinTicks,
       reloadMaxTicks: bDef.turretReloadMaxTicks, volleyCount: bDef.turretVolleyCount,
-      elevationRangeBonus: bDef.garrisonElevationRangeBonusMeters
+      elevationRangeBonus: bDef.garrisonElevationRangeBonusMeters ?? sharedWatchtower?.elevationRangeBonusMeters ?? 6
     }));
   } else if (bDef.hasWatchtowerSupport !== false && (bDef.watchtowerLevel | 0) > 0) {
     const r = Math.max(1, Number(bDef.footprintRadiusMeters) || 5);
@@ -160,9 +171,12 @@ export function legacyPartsFromDef(bDef, sharedWatchtower = null) {
 export function validateParts(bDef, { knownPrefabs = null } = {}) {
   const issues = [];
   const err = (message) => issues.push({ level: 'error', message });
+  const warn = (message) => issues.push({ level: 'warn', message });
   const parts = bDef?.parts;
   if (parts === undefined) return issues;
   if (!Array.isArray(parts)) { err('"parts" must be a list'); return issues; }
+  const hasExplicitMax = bDef?.maxLevel !== undefined && bDef?.maxLevel !== null && bDef?.maxLevel !== '';
+  const levelCount = hasExplicitMax ? getBuildingLevelCount(bDef) : null;
   const ids = new Set();
   for (const [i, p] of parts.entries()) {
     const tag = `part #${i + 1}${p?.id ? ` "${p.id}"` : ''}`;
@@ -177,6 +191,9 @@ export function validateParts(bDef, { knownPrefabs = null } = {}) {
     if (Array.isArray(p.scale) && p.scale.some((n) => !(Number(n) > 0))) err(`${tag}: scale must be > 0`);
     if (!(Number(p.minLevel) >= 1)) err(`${tag}: minLevel must be >= 1`);
     if (p.maxLevel != null && !(Number(p.maxLevel) >= Number(p.minLevel))) err(`${tag}: maxLevel is below minLevel`);
+    if (levelCount !== null && Number(p.minLevel) > levelCount) {
+      warn(`${tag}: minLevel (${p.minLevel}) is beyond building maxLevel (${levelCount})`);
+    }
     if (p.parent != null) {
       const par = parts.find((q) => q && q.id === p.parent);
       if (!par) err(`${tag}: parent "${p.parent}" does not exist`);
@@ -189,7 +206,14 @@ export function validateParts(bDef, { knownPrefabs = null } = {}) {
     if (p.kind === 'model') {
       if (!p.model || !['glb', 'prefab', 'primitive'].includes(p.model.type)) err(`${tag}: model.type must be glb, prefab or primitive`);
       else if (p.model.type === 'primitive' && p.model.ref !== 'watchtower' && !PRIMITIVE_SHAPE_NAMES.includes(p.model.primitive?.shape)) err(`${tag}: unknown primitive shape "${p.model.primitive?.shape}"`);
-      else if (p.model.type === 'glb' && (typeof p.model.glbBase64 !== 'string' || !p.model.glbBase64.length)) err(`${tag}: glb model has no data`);
+      else if (p.model.type === 'glb') {
+        if (typeof p.model.glbBase64 !== 'string' || !p.model.glbBase64.length) err(`${tag}: glb model has no data`);
+        if (p.model.detail !== undefined && p.model.detail !== null && !BUILDING_GLB_DETAIL_MODES.includes(p.model.detail)) {
+          err(`${tag}: unknown glb detail preset "${p.model.detail}"`);
+        } else if (p.model.detail === 'custom' && !(Number.isFinite(Number(p.model.customBudget)) && Number(p.model.customBudget) >= 200)) {
+          err(`${tag}: custom glb detail budget must be >= 200`);
+        }
+      }
       else if (p.model.type === 'prefab' && knownPrefabs && !knownPrefabs.has(p.model.ref)) err(`${tag}: prefab "${p.model.ref}" does not exist`);
     }
     if (p.kind === 'fire_point') {
@@ -197,6 +221,14 @@ export function validateParts(bDef, { knownPrefabs = null } = {}) {
         if (!(Number(p[k]) > 0)) err(`${tag}: ${k} must be > 0`);
       }
       if (Number(p.reloadMaxTicks) < Number(p.reloadMinTicks)) err(`${tag}: reloadMaxTicks is below reloadMinTicks`);
+      if (levelCount !== null && p.levelStats && typeof p.levelStats === 'object') {
+        for (const lvKey of Object.keys(p.levelStats)) {
+          const lv = Number(lvKey);
+          if (Number.isFinite(lv) && lv > levelCount) {
+            warn(`${tag}: levelStats Lv ${lv} is beyond building maxLevel (${levelCount})`);
+          }
+        }
+      }
     }
   }
   if (parts.filter((p) => p?.kind === 'exit_point').length > 1) err('a building can have only ONE exit point');

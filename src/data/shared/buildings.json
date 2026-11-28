@@ -13,14 +13,6 @@
     "citadelCoinsPerInterval": 10,
     "houseCoinsPerInterval": 3
   },
-  "sharedBuildingWatchtower": {
-    "rangeMeters": 28,
-    "damage": 10,
-    "reloadMinTicks": 44,
-    "reloadMaxTicks": 58,
-    "volleyCount": 1,
-    "elevationRangeBonusMeters": 6
-  },
   "buildings": {
     "citadel": {
       "id": "citadel",
@@ -41,18 +33,12 @@
       "popCapBonus": 40,
       "canAutoLevel": false,
       "maxLevel": 3,
-      "hasWatchtowerSupport": true,
-      "watchtowerLevel": 1,
       "trainSpeedBonusPctPerLevel": 15,
       "hpPerLevelBonus": 400,
-      "hasBuiltInTurret": true,
-      "turretOffset": [0,11,0],
-      "turretRangeMeters": 38,
-      "turretDamage": 34,
-      "turretReloadMinTicks": 12,
-      "turretReloadMaxTicks": 18,
-      "turretVolleyCount": 3,
-      "damageStages": [70,35],
+      "damageStages": [
+        70,
+        35
+      ],
       "options": [
         {
           "id": "worker",
@@ -99,7 +85,39 @@
         }
       ],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "fire_main",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            0,
+            11,
+            0
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 1,
+          "maxLevel": null,
+          "range": 38,
+          "damage": 34,
+          "reloadMinTicks": 12,
+          "reloadMaxTicks": 18,
+          "volleyCount": 3,
+          "elevationRangeBonus": 6
+        }
+      ]
     },
     "citadel_slot": {
       "id": "citadel_slot",
@@ -120,10 +138,7 @@
       "popCapBonus": 0,
       "canAutoLevel": false,
       "maxLevel": 1,
-      "hasWatchtowerSupport": false,
-      "watchtowerLevel": 0,
       "trainSpeedBonusPctPerLevel": 0,
-      "turretOffset": [0,0,0],
       "options": [
         {
           "id": "watchtower",
@@ -176,14 +191,14 @@
       "popCapBonus": 0,
       "canAutoLevel": true,
       "maxLevel": 3,
-      "hasWatchtowerSupport": true,
-      "watchtowerLevel": 3,
       "trainSpeedBonusPctPerLevel": 15,
       "hpPerLevelBonus": 250,
       "baseUpgradeCostCoins": 260,
       "xpPerLevel": 600,
-      "turretOffset": [0.8,7.5,-0.6],
-      "damageStages": [70,35],
+      "damageStages": [
+        70,
+        35
+      ],
       "options": [
         {
           "id": "gatherer",
@@ -216,7 +231,67 @@
         }
       ],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "watchtower",
+          "kind": "model",
+          "name": "Watchtower",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            2.8000000000000003,
+            0,
+            -2.6
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 3,
+          "maxLevel": null,
+          "model": {
+            "type": "primitive",
+            "ref": "watchtower"
+          }
+        },
+        {
+          "id": "fire_watchtower",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            0.8,
+            7.5,
+            -0.6
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 3,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 10,
+          "reloadMinTicks": 44,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ]
     },
     "house": {
       "id": "house",
@@ -237,12 +312,12 @@
       "popCapBonus": 20,
       "canAutoLevel": false,
       "maxLevel": 3,
-      "hasWatchtowerSupport": false,
-      "watchtowerLevel": 0,
       "trainSpeedBonusPctPerLevel": 0,
       "hpPerLevelBonus": 200,
-      "turretOffset": [0,6.5,0],
-      "damageStages": [70,35],
+      "damageStages": [
+        70,
+        35
+      ],
       "options": [],
       "arrowProtectionPermille": 700,
       "meleeProtectionPermille": 350
@@ -266,14 +341,14 @@
       "popCapBonus": 0,
       "canAutoLevel": true,
       "maxLevel": 3,
-      "hasWatchtowerSupport": true,
-      "watchtowerLevel": 3,
       "trainSpeedBonusPctPerLevel": 15,
       "hpPerLevelBonus": 250,
       "baseUpgradeCostCoins": 380,
       "xpPerLevel": 700,
-      "turretOffset": [0.9,8,-0.8],
-      "damageStages": [70,35],
+      "damageStages": [
+        70,
+        35
+      ],
       "options": [
         {
           "id": "swordsman",
@@ -307,7 +382,67 @@
         }
       ],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "watchtower",
+          "kind": "model",
+          "name": "Watchtower",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            3.3600000000000003,
+            0,
+            -3.12
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 3,
+          "maxLevel": null,
+          "model": {
+            "type": "primitive",
+            "ref": "watchtower"
+          }
+        },
+        {
+          "id": "fire_watchtower",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            0.9,
+            8,
+            -0.8
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 3,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 10,
+          "reloadMinTicks": 44,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ]
     },
     "archery_range": {
       "id": "archery_range",
@@ -328,14 +463,14 @@
       "popCapBonus": 0,
       "canAutoLevel": true,
       "maxLevel": 3,
-      "hasWatchtowerSupport": true,
-      "watchtowerLevel": 3,
       "trainSpeedBonusPctPerLevel": 15,
       "hpPerLevelBonus": 250,
       "baseUpgradeCostCoins": 350,
       "xpPerLevel": 700,
-      "turretOffset": [0.9,8,-0.8],
-      "damageStages": [70,35],
+      "damageStages": [
+        70,
+        35
+      ],
       "options": [
         {
           "id": "archer",
@@ -369,7 +504,67 @@
         }
       ],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "watchtower",
+          "kind": "model",
+          "name": "Watchtower",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            3.3600000000000003,
+            0,
+            -3.12
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 3,
+          "maxLevel": null,
+          "model": {
+            "type": "primitive",
+            "ref": "watchtower"
+          }
+        },
+        {
+          "id": "fire_watchtower",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            0.9,
+            8,
+            -0.8
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 3,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 10,
+          "reloadMinTicks": 44,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ]
     },
     "stables": {
       "id": "stables",
@@ -390,14 +585,14 @@
       "popCapBonus": 0,
       "canAutoLevel": true,
       "maxLevel": 3,
-      "hasWatchtowerSupport": true,
-      "watchtowerLevel": 3,
       "trainSpeedBonusPctPerLevel": 15,
       "hpPerLevelBonus": 250,
       "baseUpgradeCostCoins": 450,
       "xpPerLevel": 750,
-      "turretOffset": [1.1,8.2,-1],
-      "damageStages": [70,35],
+      "damageStages": [
+        70,
+        35
+      ],
       "options": [
         {
           "id": "light_cavalry",
@@ -431,7 +626,67 @@
         }
       ],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "watchtower",
+          "kind": "model",
+          "name": "Watchtower",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            4.48,
+            0,
+            -4.16
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 3,
+          "maxLevel": null,
+          "model": {
+            "type": "primitive",
+            "ref": "watchtower"
+          }
+        },
+        {
+          "id": "fire_watchtower",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            1.1,
+            8.2,
+            -1
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 3,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 10,
+          "reloadMinTicks": 44,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ]
     },
     "siege_works": {
       "id": "siege_works",
@@ -452,14 +707,14 @@
       "popCapBonus": 0,
       "canAutoLevel": true,
       "maxLevel": 3,
-      "hasWatchtowerSupport": true,
-      "watchtowerLevel": 3,
       "trainSpeedBonusPctPerLevel": 15,
       "hpPerLevelBonus": 250,
       "baseUpgradeCostCoins": 520,
       "xpPerLevel": 800,
-      "turretOffset": [1,8.2,-0.9],
-      "damageStages": [70,35],
+      "damageStages": [
+        70,
+        35
+      ],
       "options": [
         {
           "id": "ballista",
@@ -508,7 +763,67 @@
         }
       ],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "watchtower",
+          "kind": "model",
+          "name": "Watchtower",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            3.9200000000000004,
+            0,
+            -3.64
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 3,
+          "maxLevel": null,
+          "model": {
+            "type": "primitive",
+            "ref": "watchtower"
+          }
+        },
+        {
+          "id": "fire_watchtower",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            1,
+            8.2,
+            -0.9
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 3,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 10,
+          "reloadMinTicks": 44,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ]
     },
     "blacksmith": {
       "id": "blacksmith",
@@ -529,14 +844,14 @@
       "popCapBonus": 0,
       "canAutoLevel": true,
       "maxLevel": 3,
-      "hasWatchtowerSupport": true,
-      "watchtowerLevel": 3,
       "trainSpeedBonusPctPerLevel": 15,
       "hpPerLevelBonus": 250,
       "baseUpgradeCostCoins": 340,
       "xpPerLevel": 650,
-      "turretOffset": [0.8,7.6,-0.7],
-      "damageStages": [70,35],
+      "damageStages": [
+        70,
+        35
+      ],
       "options": [
         {
           "id": "forged_blades",
@@ -596,7 +911,67 @@
         }
       ],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "watchtower",
+          "kind": "model",
+          "name": "Watchtower",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            2.8000000000000003,
+            0,
+            -2.6
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 3,
+          "maxLevel": null,
+          "model": {
+            "type": "primitive",
+            "ref": "watchtower"
+          }
+        },
+        {
+          "id": "fire_watchtower",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            0.8,
+            7.6,
+            -0.7
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 3,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 10,
+          "reloadMinTicks": 44,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ]
     },
     "watchtower": {
       "id": "watchtower",
@@ -617,22 +992,47 @@
       "popCapBonus": 0,
       "canAutoLevel": false,
       "maxLevel": 1,
-      "hasWatchtowerSupport": true,
-      "watchtowerLevel": 1,
       "trainSpeedBonusPctPerLevel": 0,
-      "hasBuiltInTurret": true,
-      "turretOffset": [0,8.2,0.3],
-      "turretRangeMeters": 28,
-      "turretDamage": 8,
-      "turretReloadMinTicks": 40,
-      "turretReloadMaxTicks": 54,
-      "turretVolleyCount": 1,
       "maxGarrison": 2,
-      "garrisonElevationRangeBonusMeters": 6,
-      "damageStages": [70,35],
+      "damageStages": [
+        70,
+        35
+      ],
       "options": [],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "fire_main",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            0,
+            8.2,
+            0.3
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 1,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 8,
+          "reloadMinTicks": 40,
+          "reloadMaxTicks": 54,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ]
     },
     "ballista_tower": {
       "id": "ballista_tower",
@@ -653,23 +1053,48 @@
       "popCapBonus": 0,
       "canAutoLevel": false,
       "maxLevel": 1,
-      "hasWatchtowerSupport": true,
-      "watchtowerLevel": 1,
       "trainSpeedBonusPctPerLevel": 0,
-      "hasBuiltInTurret": true,
       "mountedBallistaUnitId": "ballista",
-      "turretOffset": [0,8.5,0.65],
-      "turretRangeMeters": 36,
-      "turretDamage": 18,
-      "turretReloadMinTicks": 48,
-      "turretReloadMaxTicks": 64,
-      "turretVolleyCount": 1,
       "maxGarrison": 0,
-      "garrisonElevationRangeBonusMeters": 6,
-      "damageStages": [70,35],
+      "damageStages": [
+        70,
+        35
+      ],
       "options": [],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "fire_main",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [
+            0,
+            8.5,
+            0.65
+          ],
+          "rot": [
+            0,
+            0,
+            0
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ],
+          "minLevel": 1,
+          "maxLevel": null,
+          "range": 36,
+          "damage": 18,
+          "reloadMinTicks": 48,
+          "reloadMaxTicks": 64,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ]
     },
     "infirmary": {
       "id": "infirmary",
@@ -690,10 +1115,7 @@
       "popCapBonus": 0,
       "canAutoLevel": false,
       "maxLevel": 1,
-      "hasWatchtowerSupport": false,
-      "watchtowerLevel": 0,
       "trainSpeedBonusPctPerLevel": 0,
-      "turretOffset": [0,6.5,0],
       "isPassiveAoE": true,
       "xpPerLevel": 500,
       "auraRadiusMeters": 22,
@@ -702,7 +1124,10 @@
       "outOfCombatDelaySec": 3,
       "reinforceIntervalTicks": 70,
       "reinforceCostPermille": 500,
-      "damageStages": [70,35],
+      "damageStages": [
+        70,
+        35
+      ],
       "options": [],
       "arrowProtectionPermille": 700,
       "meleeProtectionPermille": 350
@@ -726,17 +1151,17 @@
       "popCapBonus": 0,
       "canAutoLevel": false,
       "maxLevel": 1,
-      "hasWatchtowerSupport": false,
-      "watchtowerLevel": 0,
       "trainSpeedBonusPctPerLevel": 0,
-      "turretOffset": [0,6.5,0],
       "isPassiveAoE": true,
       "xpPerLevel": 500,
       "auraRadiusMeters": 26,
       "damageBonusPermille": 200,
       "defenseBonusPermille": 200,
       "moraleRegenBonusPermille": 250,
-      "damageStages": [70,35],
+      "damageStages": [
+        70,
+        35
+      ],
       "options": [],
       "arrowProtectionPermille": 700,
       "meleeProtectionPermille": 350
