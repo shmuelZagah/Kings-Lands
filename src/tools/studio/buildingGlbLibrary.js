@@ -160,8 +160,37 @@ export function saveGlbLibrary(entries, storageOverride) {
   }
 }
 
+const HIDDEN_CATEGORIES_KEY = 'kings_lands_glb_hidden_categories_v1';
+
+function loadHiddenCategories(storageOverride) {
+  try {
+    const raw = getStorage(storageOverride)?.getItem(HIDDEN_CATEGORIES_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr.map((c) => String(c).toLowerCase()) : []);
+  } catch (_) { return new Set(); }
+}
+
+/**
+ * Deletes a category: its objects move to "General" (nothing is lost, no re-import needed); a built-in category name is hidden.
+ * "General" itself cannot be deleted.
+ */
+export function deleteGlbCategory(name, storageOverride) {
+  const cat = normalizeGlbCategory(name);
+  if (cat.toLowerCase() === 'general') return { ok: false, error: 'General cannot be deleted', entries: loadGlbLibrary(storageOverride) };
+  const moved = loadGlbLibrary(storageOverride).map((e) =>
+    normalizeGlbCategory(e.category).toLowerCase() === cat.toLowerCase() ? { ...e, category: 'General' } : e);
+  try {
+    const hidden = loadHiddenCategories(storageOverride);
+    hidden.add(cat.toLowerCase());
+    getStorage(storageOverride)?.setItem(HIDDEN_CATEGORIES_KEY, JSON.stringify([...hidden]));
+  } catch (_) { /* hiding is cosmetic */ }
+  return saveGlbLibrary(moved, storageOverride);
+}
+
 export function getGlbLibraryCategories(entries = []) {
-  const out = [...DEFAULT_GLB_CATEGORIES];
+  const hiddenCats = loadHiddenCategories();
+  const used = new Set((entries || []).map((e) => normalizeGlbCategory(e?.category).toLowerCase()));
+  const out = DEFAULT_GLB_CATEGORIES.filter((c) => !hiddenCats.has(c.toLowerCase()) || used.has(c.toLowerCase()) || c === 'General');
   const seen = new Set(out.map((c) => c.toLowerCase()));
   for (const item of entries || []) {
     const cat = normalizeGlbCategory(item?.category);

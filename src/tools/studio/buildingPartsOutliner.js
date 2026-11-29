@@ -601,6 +601,7 @@ export function renderBuildingRigPanelHtml({
           <button type="button" data-lib-cat="${escHtml(c)}" class="rounded px-2 py-0.5 text-[10px] font-bold cursor-pointer ${filterCat === c ? 'bg-amber-400 text-slate-950' : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'}">${escHtml(c)}</button>
         `).join('')}
       </div>
+      ${filterCat !== 'All' && filterCat !== 'General' ? `<button type="button" data-lib-cat-del="${escHtml(filterCat)}" class="self-start rounded border border-rose-500/50 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20 cursor-pointer" title="Objects in this category move to General">🗑 Delete category “${escHtml(filterCat)}”</button>` : ''}
       ${filteredLib.length
         ? `<div class="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-0.5">
             ${filteredLib.map((item) => thumbCard({

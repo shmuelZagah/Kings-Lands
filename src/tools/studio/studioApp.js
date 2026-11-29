@@ -1151,7 +1151,7 @@ export class StudioApp {
     if (isB && this.editMode === 'pose') {
       this.selectedPartIds?.clear?.();
       this._multiDragSnapshot = null;
-      if (partIds.has(socketName) || hidden.has(socketName)) {
+      if (this._poseLockedPartIds(unitDef).has(socketName) || hidden.has(socketName)) {
         socketName = 'torso';
       }
     }

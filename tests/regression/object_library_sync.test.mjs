@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadGlbLibrary, upsertGlbLibraryEntry, syncLibraryFromMaps } from '../../src/tools/studio/buildingGlbLibrary.js';
+import { loadGlbLibrary, upsertGlbLibraryEntry, syncLibraryFromMaps, deleteGlbCategory } from '../../src/tools/studio/buildingGlbLibrary.js';
 
 const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
 
@@ -22,4 +22,16 @@ test('the same glb imported in the lab and in the map editor is one library entr
   upsertGlbLibraryEntry({ id: 'lab_1', name: 'Roof', glbBase64: 'BBBB', category: 'Roofs' }, st);
   syncLibraryFromMaps([{ customPropAssets: [{ id: 'map_1', name: 'Roof', kind: 'glb_textured', glbBase64: 'BBBB' }] }], st);
   assert.equal(loadGlbLibrary(st).length, 1);
+});
+
+test('deleting a category moves its objects to General (nothing lost); General cannot be deleted', () => {
+  const st = mem();
+  upsertGlbLibraryEntry({ id: 'a', name: 'A', glbBase64: 'CCCC', category: 'Towers' }, st);
+  upsertGlbLibraryEntry({ id: 'b', name: 'B', glbBase64: 'DDDD', category: 'Roofs' }, st);
+  assert.equal(deleteGlbCategory('Towers', st).ok, true);
+  const lib = loadGlbLibrary(st);
+  assert.equal(lib.length, 2);
+  assert.equal(lib.find((e) => e.id === 'a').category, 'General');
+  assert.equal(lib.find((e) => e.id === 'b').category, 'Roofs');
+  assert.equal(deleteGlbCategory('General', st).ok, false);
 });

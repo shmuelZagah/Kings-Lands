@@ -22,6 +22,7 @@
  *   - walk / run / gallop are procedural (parameters only). idle may be procedural and/or keyframed.
  */
 
+import { deleteGlbCategory } from './buildingGlbLibrary.js';
 import { modelProvider } from '../../render/modelProvider.js';
 import * as THREE from 'three';
 import { buildSculptedArrowGeometry, spawn3DSpellEffect } from '../../render/worldEffectsRenderer.js';
@@ -187,7 +188,7 @@ export const studioControlsAndLoopMethods = {
       },
       getJointLabel: (joint) => {
         const u = this.unitsData?.units?.[this.currentUnitId];
-        return (u?.isBuildingEntity && u.jointLabels?.[joint]) || joint;
+        return (u?.isBuildingEntity && (u.jointLabels?.[joint] || (u.parts || []).find((q) => q.id === joint)?.name)) || joint;
       },
       isPosLocked: (joint) => this._jointRules(joint).lockPos,
       getJointParents: () => {
@@ -522,6 +523,16 @@ export const studioControlsAndLoopMethods = {
       if (libCatBtn) {
         this._rigLibCategoryFilter = libCatBtn.dataset.libCat || 'All';
         this._renderRigPanel();
+        return;
+      }
+      const catDel = e.target.closest('[data-lib-cat-del]');
+      if (catDel) {
+        const c = catDel.dataset.libCatDel;
+        if (typeof confirm !== 'function' || confirm(`Delete category "${c}"? Its objects move to General.`)) {
+          deleteGlbCategory(c);
+          this._rigLibCategoryFilter = 'All';
+          this._renderRigPanel();
+        }
         return;
       }
       const libDelBtn = e.target.closest('[data-lib-del]');

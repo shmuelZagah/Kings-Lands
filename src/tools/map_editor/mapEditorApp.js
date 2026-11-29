@@ -14,7 +14,7 @@
  */
 
 import * as THREE from 'three';
-import { loadGlbLibrary, upsertGlbLibraryEntry, getGlbLibraryCategories, normalizeGlbCategory } from '../studio/buildingGlbLibrary.js';
+import { loadGlbLibrary, upsertGlbLibraryEntry, getGlbLibraryCategories, normalizeGlbCategory, deleteGlbCategory } from '../studio/buildingGlbLibrary.js';
 import { toFx, toFloat } from '../../core/fx.js';
 import { sampleTerrainHeightFx } from '../../sim/nav/grid.js';
 import { generateDeterministicTreesFx, generateDeterministicMinesFx } from '../../sim/world/worldGen.js';
@@ -1971,6 +1971,7 @@ export class MapEditorApp {
                 ${['All', ...allCats].map((c) => `<option value="${c}" ${c === catFilter ? 'selected' : ''}>${c}</option>`).join('')}
               </select>
             </div>
+            ${catFilter !== 'All' && catFilter !== 'Built-in' && catFilter !== 'General' ? `<button type="button" id="btn-prop-cat-del" class="rounded border border-rose-500/50 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20 cursor-pointer" title="Objects in this category move to General">🗑 Delete category “${catFilter}”</button>` : ''}
             <div id="props-palette-grid" class="space-y-1.5 max-h-72 overflow-y-auto pr-1">${sectionsHtml || '<div class="text-[11px] text-slate-500 p-2">No objects match.</div>'}</div>
           </div>`;
       this.sidebarEl.innerHTML = `
@@ -2367,6 +2368,15 @@ export class MapEditorApp {
     sb.querySelector('#select-prop-cat-filter')?.addEventListener('change', (e) => {
       this.propCategoryFilter = e.target.value;
       this._renderSidebarInspector();
+    });
+    sb.querySelector('#btn-prop-cat-del')?.addEventListener('click', () => {
+      const c = this.propCategoryFilter;
+      if (typeof confirm !== 'function' || confirm(`Delete category "${c}"? Its objects move to General.`)) {
+        deleteGlbCategory(c);
+        for (const a of this.mapState.customPropAssets || []) if (normalizeGlbCategory(a.category).toLowerCase() === String(c).toLowerCase()) a.category = 'General';
+        this.propCategoryFilter = 'All';
+        this._renderSidebarInspector();
+      }
     });
     sb.querySelector('#select-prop-import-cat')?.addEventListener('change', (e) => {
       this.propImportCategory = e.target.value;
