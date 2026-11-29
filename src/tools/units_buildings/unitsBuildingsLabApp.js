@@ -15,7 +15,7 @@
  *   - Explicit `Has Levels` and `Has Watchtower` toggle buttons
  *   - Building-owned recruitment options (`Unlock Level`, `Train Time (s)`, `Building XP`, `Coins`) (Fix 11)
  *   - Fire points (stats / levels; positions in the animation lab)
- *   - Contextual jump to Animation Lab (`contextualBuildingId`) with Building Animation Session clips (`build_construct`, `idle`, `level_up`, `recruit_spawn`, `damage_stage_1`, `damage_stage_2`, `collapse_destroy`).
+ *   - Contextual jump to Animation Lab (`contextualBuildingId`) with Building Animation Session clips (`build_construct`, `idle`, `recruit_spawn`, `damage_stage_1`, `damage_stage_2`, `collapse_destroy`).
  */
 
 import { ANIMATION_LAB_NAME, UNITS_BUILDINGS_LAB_NAME, HEROES_LAB_NAME } from '../../data/labNames.js';

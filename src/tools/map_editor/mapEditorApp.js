@@ -14,7 +14,7 @@
  */
 
 import * as THREE from 'three';
-import { loadGlbLibrary, upsertGlbLibraryEntry, getGlbLibraryCategories, normalizeGlbCategory, deleteGlbCategory } from '../studio/buildingGlbLibrary.js';
+import { initGlbLibrary, loadGlbLibrary, upsertGlbLibraryEntry, getGlbLibraryCategories, normalizeGlbCategory, deleteGlbCategory } from '../studio/buildingGlbLibrary.js';
 import { toFx, toFloat } from '../../core/fx.js';
 import { sampleTerrainHeightFx } from '../../sim/nav/grid.js';
 import { generateDeterministicTreesFx, generateDeterministicMinesFx } from '../../sim/world/worldGen.js';
@@ -1897,6 +1897,10 @@ export class MapEditorApp {
         </div>
       `;
     } else if (this.activeMainTab === 'props') {
+      if (!this._glbInitHooked) {
+        this._glbInitHooked = true;
+        initGlbLibrary().then((ok) => { if (ok) this._renderSidebarInspector?.(); });   // IndexedDB backend ready
+      }
       this._syncMapAssetsToLibrary();
       const libEntries = loadGlbLibrary();
       const libById = new Map(libEntries.map((e) => [e.id, e]));

@@ -18,6 +18,8 @@ test('a level version of a building clip starts as a copy of the base clip and i
 test('resolver prefers the level version, falls back to the base', () => {
   const kf = { building_idle: {}, building_idle_lv2: {}, building_build_construct: {} };
   assert.equal(resolveBuildingClip(kf, 'barracks', 'idle', 2), 'building_idle_lv2');
+  assert.equal(resolveBuildingClip({ barracks_human_idle_lv2: {}, building_idle_lv2: {} }, 'barracks', 'idle', 2), 'barracks_human_idle_lv2', 'type-specific level version first');
+  assert.equal(resolveBuildingClip(kf, 'barracks', 'build_construct', 2, { levelOnly: true }), null, 'levelOnly: no fallback');
   assert.equal(resolveBuildingClip(kf, 'barracks', 'idle', 3), 'building_idle');
   assert.equal(resolveBuildingClip(kf, 'barracks', 'build_construct', 2), 'building_build_construct');
 });

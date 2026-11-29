@@ -70,25 +70,29 @@ export function sharedBuildingClipKey(clipBase, level = 1) {
 }
 
 /**
- * Resolves a building clip at a given level.
- * When level >= 2, checks `building_<type>_<clipBase>_lv<level>` and `building_<clipBase>_lv<level>`
- * before falling back to `building_<type>_<clipBase>`, `building_<clipBase>`, and `<clipBase>`.
+ * THE building clip resolver (Studio and game both use it). Returns the key in `keyframesMap`, or null.
+ * Order: level version (`<type>_human_<clip>_lv<N>`, `<type>_<clip>_lv<N>`, `building_<clip>_lv<N>`; N >= 2) -> base
+ * (`<type>_human_<clip>`, `<type>_<clip>`, `building_<clip>`) -> generic `<clip>`.
+ * `levelOnly` = only the level's own version, no fallback (the "enter level N" animation).
  */
-export function resolveBuildingClip(keyframesMap, buildingType, clipBase, level = 1) {
+export function resolveBuildingClip(keyframesMap, buildingType, clipBase, level = 1, { levelOnly = false } = {}) {
   const kf = keyframesMap?.keyframes || keyframesMap || {};
   const clean = stripVariantSuffix(clipBase);
   if (!clean) return null;
   const lv = Math.max(1, Number(level) | 0 || 1);
+  const own = lv >= 2 ? [`_lv${lv}`] : [];
   const candidates = [];
-  if (lv >= 2) {
-    if (buildingType) candidates.push(`building_${buildingType}_${clean}_lv${lv}`);
-    candidates.push(`building_${clean}_lv${lv}`);
+  for (const sfx of own) {
+    if (buildingType) candidates.push(`${buildingType}_human_${clean}${sfx}`, `${buildingType}_${clean}${sfx}`);
+    candidates.push(`building_${clean}${sfx}`);
   }
-  if (buildingType) candidates.push(`building_${buildingType}_${clean}`);
+  if (levelOnly) {
+    for (const k of candidates) if (kf[k]) return k;
+    return null;
+  }
+  if (buildingType) candidates.push(`${buildingType}_human_${clean}`, `${buildingType}_${clean}`);
   candidates.push(`building_${clean}`, clean);
-  for (const k of candidates) {
-    if (kf[k]) return k;
-  }
+  for (const k of candidates) if (kf[k]) return k;
   return null;
 }
 

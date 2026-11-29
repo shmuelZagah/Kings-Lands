@@ -2,6 +2,7 @@ import { dataRegistry } from '../data/dataRegistry.js';
 import { createPrimitiveGeometry } from '../tools/studio/buildingGlbLibrary.js';
 import { isPartEffectivelyActive } from '../data/buildingParts.js';
 import { sampleClipPose } from './keyframeSampler.js';
+import { resolveBuildingClip } from '../tools/studio/clipResolver.js';   // the one resolver (Studio uses it too)
 /**
  * Kings Lands — 3D Building Actor Factory, Occluded Rings & Rally Flags
  * (src/render/buildingModelFactory.js)
@@ -405,26 +406,9 @@ export class BuildingModelFactory {
     // Clip lookup per building level: `<type>_human_<clip>_lv<N>` / `<type>_<clip>_lv<N>` / `building_<clip>_lv<N>` first (N >= 2),
     // then the base clip. `levelOnly` = only the level's own version (no fallback), used for the "enter level N" animation.
     const resolveBldClip = (clipBase, levelOnly = false, level = curLevel) => {
-      if (level >= 2) {
-        const lv = `_lv${level}`;
-        const own =
-          kfBag[`${actor.type}_human_${clipBase}${lv}`] ||
-          kfBag[`${actor.type}_${clipBase}${lv}`] ||
-          kfBag[`building_${clipBase}${lv}`] ||
-          null;
-        if (own || levelOnly) return own;
-      } else if (levelOnly) {
-        return null;
-      }
-      return (
-        kfBag[`${actor.type}_human_${clipBase}`] ||
-        kfBag[`${actor.type}_${clipBase}`] ||
-        kfBag[`building_${clipBase}`] ||
-        kfBag[clipBase] ||
-        null
-      );
+      const key = resolveBuildingClip(kfBag, actor.type, clipBase, level, { levelOnly });
+      return key ? kfBag[key] : null;
     };
-
 
     // Upgrade in progress: the level entry clip (`build_construct_lv<N+1>`) plays over the whole upgrade time (start -> finish).
     const upgrading = bldState.activeOptionId === '__instant_upgrade__' && bldState.isCompleted !== false;
@@ -439,7 +423,7 @@ export class BuildingModelFactory {
     if (actor.partsEnabled && actor.partsRoot && partsLv !== actor.partsLevel) {   // parts appear / disappear with the building level
       actor.partsRoot.clear();
       actor.partsLevel = partsLv;
-      this._addModelParts(actor.partsRoot, actor.type, partsLv, actor.partMats, false);
+      actor.partHolders = this._addModelParts(actor.partsRoot, actor.type, partsLv, actor.partMats, false);
     }
 
 
@@ -448,15 +432,12 @@ export class BuildingModelFactory {
     const baseProgress = isComp
       ? 1.0
       : Math.max(0.12, (bldState.buildProgressPermille || 0) / 1000);
-    let scaleXZ = 1.0;
-    let scaleY = baseProgress;
-
-    if ((actor.levelUpAnimTimer || 0) > 0) {
-      actor.levelUpAnimTimer = Math.max(0, actor.levelUpAnimTimer - dtSeconds);
-      const pulse = Math.sin(actor.levelUpAnimTimer * Math.PI * 2.5) * 0.09 * actor.levelUpAnimTimer;
-      scaleXZ = 1.0 + pulse;
-      scaleY = baseProgress * (1.0 + pulse * 1.3);
-    }
+    // The old level-up scale pulse is gone: what the Studio shows (the clip) is exactly what the game shows.
+    // While under construction the body is squashed by the progress only when there is NO build_construct clip (the clip then rises it itself, like the Studio).
+    const hasBuildClip = !isComp && Boolean(resolveBldClip('build_construct'));
+    const scaleXZ = 1.0;
+    const scaleY = hasBuildClip ? 1.0 : baseProgress;
+    if ((actor.levelUpAnimTimer || 0) > 0) actor.levelUpAnimTimer = Math.max(0, actor.levelUpAnimTimer - dtSeconds);
 
     const hpRatio = (bldState.maxHp | 0) > 0 ? (bldState.hp || 0) / bldState.maxHp : 1.0;
     let activeClipBase = 'idle';
@@ -466,7 +447,8 @@ export class BuildingModelFactory {
 
     if (!isComp) {
       activeClipBase = 'build_construct';
-      normT = Math.max(0, Math.min(1, baseProgress));
+      // The clip plays over the true progress 0..1 (starts exactly at its first key, like the Studio); the 0.12 floor is only for the no-clip squash fallback.
+      normT = hasBuildClip ? Math.max(0, Math.min(1, (bldState.buildProgressPermille || 0) / 1000)) : Math.max(0, Math.min(1, baseProgress));
     } else if (bldState.isVictoryCheer || bldState.playVictoryCheer) {
       activeClipBase = 'victory_cheer';
       const c = resolveBldClip('victory_cheer');
@@ -505,12 +487,12 @@ export class BuildingModelFactory {
       actor.bodyGroup.scale.set(scaleXZ * (rigS[0] ?? 1), scaleY * (rigS[1] ?? 1), scaleXZ * (rigS[2] ?? 1));
       if (actor.partsRoot) {   // parts keep their proportions while the body rises (the body is squashed in Y by the build progress)
         actor.partsRoot.scale.set(1, 1 / Math.max(0.05, scaleY), 1);
-        actor.partsRoot.visible = isComp || baseProgress >= 0.7;   // they appear when the building is nearly done
+        actor.partsRoot.visible = isComp || hasBuildClip || baseProgress >= 0.7;   // they appear when the building is nearly done
       }
       const tPos = sampledPose?.torso?.pos || [0, 0, 0];
       const tRot = sampledPose?.torso?.rot || [0, 0, 0];
       const pRot = sampledPose?.pelvis?.rot || [0, 0, 0];
-      actor.bodyGroup.position.set(tPos[0] || 0, Math.max(0, tPos[1] || 0), tPos[2] || 0);
+      actor.bodyGroup.position.set(tPos[0] || 0, tPos[1] || 0, tPos[2] || 0);   // no clamp: the Studio shows the same (build_construct rises from -1.2)
       const rigR = rigT?.rot || [0, 0, 0];
       actor.bodyGroup.rotation.set(
         (tRot[0] || 0) + (pRot[0] || 0) + (rigR[0] || 0),
@@ -525,6 +507,16 @@ export class BuildingModelFactory {
           actor.bodyGroup.rotation.z = 0.02;
           actor.bodyGroup.rotation.x = 0.01;
         }
+      }
+    }
+
+    // Model parts / groups: the clip's tracks are keyed by part id and are deltas from the part's rest transform (exactly the Studio's rule)
+    if (actor.partHolders) {
+      for (const [id, holder] of actor.partHolders) {
+        const rest = holder.userData.rest;
+        const tr = sampledPose?.[id];
+        holder.position.set(rest.pos[0] + (tr?.pos?.[0] || 0), rest.pos[1] + (tr?.pos?.[1] || 0), rest.pos[2] + (tr?.pos?.[2] || 0));
+        holder.rotation.set(rest.rot[0] + (tr?.rot?.[0] || 0), rest.rot[1] + (tr?.rot?.[1] || 0), rest.rot[2] + (tr?.rot?.[2] || 0));
       }
     }
 
@@ -580,8 +572,8 @@ export class BuildingModelFactory {
   /** Building parts of kind 'model' (src/data/buildingParts.js) drawn on the body. Stage 2: primitive models; glb / prefab parts are not drawn yet. */
   _addModelParts(bodyGroup, type, level, mats, isGhost) {
     const parts = this.buildingsSource?.buildings?.[type]?.parts;
-    if (!Array.isArray(parts)) return;
-    const holders = new Map();
+    const holders = new Map();   // part id -> holder group (rest transform in userData.rest); the clip poses these like the Studio does
+    if (!Array.isArray(parts)) return holders;
     const holderOf = (p) => {
       if (holders.has(p.id)) return holders.get(p.id);
       const h = new THREE.Group();
@@ -589,6 +581,7 @@ export class BuildingModelFactory {
       h.position.set(...(p.pos || [0, 0, 0]));
       h.rotation.set(...(p.rot || [0, 0, 0]));
       h.scale.set(...(p.scale || [1, 1, 1]));
+      h.userData.rest = { pos: [...(p.pos || [0, 0, 0])], rot: [...(p.rot || [0, 0, 0])] };
       const par = p.parent ? parts.find((q) => q.id === p.parent) : null;
       (par ? holderOf(par) : bodyGroup).add(h);
       holders.set(p.id, h);
@@ -625,6 +618,7 @@ export class BuildingModelFactory {
       m.castShadow = !isGhost;
       holder.add(m);
     }
+    return holders;
   }
 
   createBuildingActor(bld, options = {}) {
@@ -700,7 +694,7 @@ export class BuildingModelFactory {
     partsRoot.name = 'parts_root';
     bodyGroup.add(partsRoot);
     const partsLevel = Math.max(1, bld.level | 0 || 1);
-    if (!options.skipParts) this._addModelParts(partsRoot, type, partsLevel, mats, isGhost);
+    const partHolders = options.skipParts ? null : this._addModelParts(partsRoot, type, partsLevel, mats, isGhost);
 
     const flashRingMat = new THREE.MeshBasicMaterial({
       color: 0xfbbf24,
@@ -793,6 +787,7 @@ export class BuildingModelFactory {
       group,
       bodyGroup,
       partsRoot,
+      partHolders,
       partsLevel,
       partMats: mats,
       partsEnabled: !options.skipParts && !isGhost,

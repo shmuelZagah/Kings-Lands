@@ -24,10 +24,12 @@ import {
   createPrimitiveGeometry,
   deleteGlbLibraryEntry,
   getPrimitiveDef,
+  initGlbLibrary,
   PRIMITIVE_SHAPES,
   loadGlbLibrary,
   normalizeGlbCategory,
   prepareGlbAssetForImport,
+  setGlbLibraryThumbnail,
   syncLibraryFromBuildings,
   syncLibraryFromMaps,
   upsertGlbLibraryEntry
@@ -210,13 +212,31 @@ export const studioGearAndPoseMethods = {
     return this._rigImportState;
   },
 
+  /**
+   * Stored library (localStorage) + entries that could not be stored (browser storage full) kept in memory for this session,
+   * so imported objects never silently vanish from the Obj tab.
+   */
   _getGlbLibrary() {
+    if (!this._glbMemory) this._glbMemory = [];
+    const remember = (list) => {
+      if (!Array.isArray(list)) return;
+      const have = new Set(this._glbMemory.map((e) => e.id));
+      for (const e of list) if (e && !have.has(e.id)) { this._glbMemory.push(e); have.add(e.id); }
+    };
     if (!this._glbLibrarySynced) {
       this._glbLibrarySynced = true;
-      syncLibraryFromBuildings(this.ubStateManager?.buildingsData);
-      try { syncLibraryFromMaps(getSavedMapsList()); } catch (_) {}   // objects imported in the map editor
+      remember(syncLibraryFromBuildings(this.ubStateManager?.buildingsData));
+      try { remember(syncLibraryFromMaps(getSavedMapsList())); } catch (_) {}   // objects imported in the map editor
     }
-    return loadGlbLibrary();
+    const stored = loadGlbLibrary();
+    const ids = new Set(stored.map((e) => e.id));
+    const b64 = new Set(stored.map((e) => e.glbBase64));
+    const unsaved = this._glbMemory.filter((e) => !ids.has(e.id) && !b64.has(e.glbBase64));
+    if (unsaved.length && !this._warnedLibUnsaved) {
+      this._warnedLibUnsaved = true;
+      this._toast(`${unsaved.length} library object(s) could not be saved (browser storage is full) and live only in this session. Free space (delete unused objects/maps) to keep them.`, 9000);
+    }
+    return [...stored, ...unsaved];
   },
 
   _resolveRigTargetParentId(parts) {
@@ -298,6 +318,7 @@ export const studioGearAndPoseMethods = {
       glbLibraryThumbnail(item).then((url) => {
         if (!url) return;
         this._glbThumbUrls[id] = url;
+        if (!item.thumbnailDataUrl) setGlbLibraryThumbnail(id, url);   // the map editor's palette uses the same stored picture
         const ph = btn.querySelector('[data-thumb-ph]');
         if (!ph || !btn.isConnected) return;
         const img = document.createElement('img');
@@ -311,6 +332,7 @@ export const studioGearAndPoseMethods = {
   _setRigAddSubTab(sub) {
     this._rigRightTab = 'add';
     this._rigAddSubTab = sub === 'import' ? 'import' : sub === 'obj' ? 'obj' : 'primitives';
+    if (sub === 'obj') this._glbLibrarySynced = false;   // pick up objects imported in the map editor since the last visit
     this._renderRigPanel();
   },
 
@@ -877,9 +899,8 @@ export const studioGearAndPoseMethods = {
       }
 
       const libRes = upsertGlbLibraryEntry(prepared);
-      if (!libRes.ok && libRes.error) {
-        this._toast(`Part added, but reusable library save failed (${libRes.error}).`, 4500);
-      }
+      const libSaveFailed = !libRes.ok && Boolean(libRes.error);
+      if (libSaveFailed) { this._getGlbLibrary(); if (libRes.entry) this._glbMemory.unshift(libRes.entry); }   // e.g. browser storage full: the part is added, but the object is NOT in the library list
 
       const r = Number(this.ubStateManager?.buildingsData?.buildings?.[u.buildingId || this.currentUnitId]?.footprintRadiusMeters) || 5;
       this._beginEdit('part-import');
@@ -912,7 +933,9 @@ export const studioGearAndPoseMethods = {
       const triMsg = prepared.decimated
         ? `${prepared.originalTriangles.toLocaleString()} → ${prepared.triangles.toLocaleString()} tris`
         : `${prepared.triangles.toLocaleString()} tris (original textures kept)`;
-      this._toast(`"${prepared.name}" added (${triMsg}) and saved to "${prepared.category}" library.`, 4500);
+      this._toast(libSaveFailed
+        ? `"${prepared.name}" was added to the building, but it was NOT saved to the "${prepared.category}" library (${libRes.error}). Browser storage is full: delete unused library objects or maps and import again.`
+        : `"${prepared.name}" added (${triMsg}) and saved to "${prepared.category}" library.`, libSaveFailed ? 9000 : 4500);
     } catch (err) {
       console.error(err);
       this._toast(`GLB import failed: ${err?.message || err}`, 6000);

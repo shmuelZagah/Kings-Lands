@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three';
+import { openGlbLibraryDb, idbGetAllEntries, idbApplyDiff, entrySignature } from './glbLibraryIdb.js';
 
 export const GLB_LIBRARY_STORAGE_KEY = 'kings_lands_studio_glb_library_v1';
 
@@ -129,9 +130,80 @@ function sanitizeLibraryEntry(raw) {
   };
 }
 
+// ---- Storage backends -------------------------------------------------------------------------------------------
+// 1. IndexedDB (default in a browser): in-memory cache for synchronous reads + serialised write-behind. No 5 MB limit.
+//    `initGlbLibrary()` loads it and moves whatever the old localStorage key held into it (once), then frees that key.
+// 2. A passed `storageOverride` (tests) or no IndexedDB: the old localStorage behaviour, with an in-memory fallback when full.
+const _memoryLibrary = new Map();   // storage object -> entries (localStorage backend, when the write was refused)
+let _idbState = null;               // { db, cache: entry[], sigs: Map<id, sig>, queue: Promise, lastError }
+let _initPromise = null;
+let _lastIdbError = '';
+
+export function glbLibraryBackend() { return _idbState ? 'indexeddb' : 'localstorage'; }
+export function glbLibraryLastError() { return _lastIdbError || _idbState?.lastError || ''; }
+
+function readLocalStorageEntries(storage) {
+  try {
+    const raw = storage?.getItem(GLB_LIBRARY_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.map(sanitizeLibraryEntry).filter(Boolean) : [];
+  } catch { return []; }
+}
+
+/** Opens the IndexedDB library (idempotent). Resolves true when the IndexedDB backend is active. */
+export function initGlbLibrary(options = {}) {
+  if (_initPromise && !options.force) return _initPromise;
+  _initPromise = (async () => {
+    try {
+      const db = await openGlbLibraryDb(options.indexedDB);
+      const stored = (await idbGetAllEntries(db)).map(sanitizeLibraryEntry).filter(Boolean);
+      const storage = options.storage !== undefined ? options.storage : getStorage();
+      const old = readLocalStorageEntries(storage);
+      const ids = new Set(stored.map((e) => e.id));
+      const b64 = new Set(stored.map((e) => e.glbBase64));
+      const migrate = old.filter((e) => !ids.has(e.id) && !b64.has(e.glbBase64));
+      const state = { db, cache: [...stored, ...migrate], sigs: new Map(), queue: Promise.resolve(), lastError: '' };
+      for (const e of stored) state.sigs.set(e.id, entrySignature(e));
+      if (migrate.length) await idbApplyDiff(db, migrate, []);
+      for (const e of migrate) state.sigs.set(e.id, entrySignature(e));
+      if (old.length) { try { storage.removeItem(GLB_LIBRARY_STORAGE_KEY); } catch { /* ignore */ } }   // migrated: frees the quota
+      _idbState = state;
+      return true;
+    } catch (err) {
+      _lastIdbError = err?.message || String(err);
+      return false;
+    }
+  })();
+  return _initPromise;
+}
+
+// Start loading as soon as the module is used in a browser; UIs re-render when `initGlbLibrary()` resolves.
+if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') initGlbLibrary();
+
+function idbPersist(normalized) {
+  const st = _idbState;
+  st.cache = normalized;
+  const next = new Map(normalized.map((e) => [e.id, entrySignature(e)]));
+  const puts = normalized.filter((e) => st.sigs.get(e.id) !== next.get(e.id));
+  const dels = [...st.sigs.keys()].filter((id) => !next.has(id));
+  st.sigs = next;
+  st.queue = st.queue
+    .then(() => idbApplyDiff(st.db, puts, dels))
+    .then(() => { st.lastError = ''; })
+    .catch((err) => { st.lastError = err?.message || String(err); });
+  return st.queue;
+}
+
+/** Resolves when every queued IndexedDB write has finished (tests, "save before leaving"). */
+export function flushGlbLibrary() { return _idbState ? _idbState.queue : Promise.resolve(); }
+
 export function loadGlbLibrary(storageOverride) {
+  if (storageOverride === undefined && _idbState) {
+    return _idbState.cache.slice().sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+  }
   const storage = getStorage(storageOverride);
   if (!storage) return [];
+  if (_memoryLibrary.has(storage)) return _memoryLibrary.get(storage).slice().sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
   try {
     const raw = storage.getItem(GLB_LIBRARY_STORAGE_KEY);
     if (!raw) return [];
@@ -147,15 +219,21 @@ export function loadGlbLibrary(storageOverride) {
 }
 
 export function saveGlbLibrary(entries, storageOverride) {
-  const storage = getStorage(storageOverride);
   const normalized = (Array.isArray(entries) ? entries : [])
     .map(sanitizeLibraryEntry)
     .filter(Boolean);
+  if (storageOverride === undefined && _idbState) {
+    idbPersist(normalized);
+    return { ok: true, entries: normalized };
+  }
+  const storage = getStorage(storageOverride);
   if (!storage) return { ok: true, entries: normalized };
   try {
     storage.setItem(GLB_LIBRARY_STORAGE_KEY, JSON.stringify(normalized));
+    _memoryLibrary.delete(storage);
     return { ok: true, entries: normalized };
   } catch (err) {
+    _memoryLibrary.set(storage, normalized);
     return { ok: false, error: err?.message || 'Storage quota exceeded', entries: normalized };
   }
 }
@@ -224,6 +302,16 @@ export function upsertGlbLibraryEntry(rawEntry, storageOverride) {
   const next = [savedEntry, ...current];
   const res = saveGlbLibrary(next, storageOverride);
   return { ...res, entry: savedEntry };
+}
+
+/** Stores a generated thumbnail on an existing entry in place (order unchanged) so every tool's palette shows a picture, not a placeholder. */
+export function setGlbLibraryThumbnail(id, thumbnailDataUrl, storageOverride) {
+  if (!id || typeof thumbnailDataUrl !== 'string' || !thumbnailDataUrl) return false;
+  const current = loadGlbLibrary(storageOverride);
+  const e = current.find((x) => x.id === id);
+  if (!e || e.thumbnailDataUrl) return false;
+  e.thumbnailDataUrl = thumbnailDataUrl;
+  return saveGlbLibrary(current, storageOverride).ok;
 }
 
 export function deleteGlbLibraryEntry(id, storageOverride) {
