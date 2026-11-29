@@ -9,7 +9,7 @@
  * - Dedicated Building Animation Session clips on the Studio Timeline (no unit movement or unit combat clips):
  *   - `build_construct` (Construction)
  *   - `idle` (Idle / Standing)
- *   - `level_up` (Level Up / Upgrade)
+ *   - per-level versions `<clip>_lv<N>` (N >= 2) of each clip; `build_construct_lv<N>` is what plays when the building enters level N
  *   - `recruit_spawn` (Recruiting Units — Gate Opens & Closes)
  *   - `damage_stage_1`, `damage_stage_2` (Damage Stages by HP loss)
  *   - `collapse_destroy` (Destruction / Collapse)
@@ -28,61 +28,6 @@ export const BUILDING_STUDIO_CLIPS = Object.freeze([
   'collapse_destroy',
   'victory_cheer'
 ]);
-
-export const BUILDING_LEVEL_UPGRADE_FEATURES = Object.freeze([
-  { id: 'trim', label: '👑 Gilded Roof & Crest Trim' },
-  { id: 'braziers', label: '🔥 Entrance War Braziers' },
-  { id: 'buttresses', label: '🛡️ Reinforced Stone Buttresses' }
-]);
-
-export function ensureBuildingLevelUpgradesConfig(bDef) {
-  if (!bDef) return {};
-  const maxLv = getBuildingLevelCount(bDef);
-  if (!bDef.levelUpgrades || typeof bDef.levelUpgrades !== 'object') {
-    bDef.levelUpgrades = {};
-  }
-  for (let lv = 2; lv <= maxLv; lv++) {
-    const key = String(lv);
-    if (!bDef.levelUpgrades[key]) {
-      bDef.levelUpgrades[key] = {
-        banners: false,
-        trim: false,
-        braziers: false,
-        buttresses: false
-      };
-    }
-  }
-  return bDef.levelUpgrades;
-}
-
-/**
- * Computes which visual upgrade features are explicitly enabled at `targetLevel` by checking
- * `stepCfg[feat.id] === true` across levels `2 <= lv <= targetLevel`. Nothing defaults ON.
- */
-export function getCumulativeBuildingUpgradesAtLevel(bDef, targetLevel = 1) {
-  const lv = Math.max(1, targetLevel | 0);
-  const upgMap = (bDef?.levelUpgrades && typeof bDef.levelUpgrades === 'object') ? bDef.levelUpgrades : {};
-  const cumulative = {
-    level: lv,
-    banners: false,
-    trim: false,
-    braziers: false,
-    buttresses: false,
-    unlockedAt: {}
-  };
-  for (let k = 2; k <= lv; k++) {
-    const stepCfg = upgMap[String(k)] || {};
-    for (const feat of BUILDING_LEVEL_UPGRADE_FEATURES) {
-      if (stepCfg[feat.id] === true) {
-        cumulative[feat.id] = true;
-        if (!cumulative.unlockedAt[feat.id]) {
-          cumulative.unlockedAt[feat.id] = k;
-        }
-      }
-    }
-  }
-  return cumulative;
-}
 
 export function canBuildingRecruitUnits(bDef) {
   if (!bDef || !Array.isArray(bDef.options)) return false;
@@ -327,7 +272,7 @@ export function buildBuildingsStudioViewData(
     if (!v) continue;
     const isBldClip =
       k.startsWith('building_') ||
-      BUILDING_STUDIO_CLIPS.some((bc) => k === bc || k.endsWith(`_${bc}`) || k.includes(`_${bc}__v`));
+      BUILDING_STUDIO_CLIPS.some((bc) => k === bc || k.endsWith(`_${bc}`) || k.includes(`_${bc}__v`) || new RegExp(`_${bc}_lv\\d+$`).test(k));
     if (isBldClip) {
       keyframes[k] = JSON.parse(JSON.stringify(v));
     }

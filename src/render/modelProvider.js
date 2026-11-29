@@ -10,6 +10,7 @@
 import { ModelFactory } from './modelFactory.js';
 import { BuildingModelFactory } from './buildingModelFactory.js';
 import { dataRegistry } from '../data/dataRegistry.js';
+import { partsActiveAtLevel } from '../data/buildingParts.js';
 import { applySkinColors, getFactionColors } from '../tools/studio/skinUtils.js';
 import { MAIN_LOADOUT, equipmentOf } from '../tools/studio/weaponRules.js';
 
@@ -188,9 +189,7 @@ export function createBuildingModel(
   const resolvedHasWt =
     hasWatchtower !== undefined
       ? Boolean(hasWatchtower)
-      : bDef.hasWatchtowerSupport !== false &&
-        (Boolean(bDef.hasBuiltInTurret) ||
-          ((bDef.watchtowerLevel | 0) > 0 && resolvedLevel >= Math.max(1, bDef.watchtowerLevel | 0)));
+      : Array.isArray(bDef.parts) && partsActiveAtLevel(bDef.parts, resolvedLevel).some((p) => p.kind === 'fire_point');
 
   const bldState = {
     id: 1,

@@ -4,7 +4,15 @@
  * No Three.js or DOM globals required for the pure helper functions.
  */
 
-import { isPartEffectivelyActive } from '../../data/buildingParts.js';
+import { isPartEffectivelyActive, getBuildingLevelCount } from '../../data/buildingParts.js';
+
+const DETAIL_OPTIONS = [
+  { id: 'original', label: 'Original' },
+  { id: 'high', label: 'High · 16,000' },
+  { id: 'medium', label: 'Medium · 9,000' },
+  { id: 'low', label: 'Low · 4,000' },
+  { id: 'custom', label: 'Custom' }
+];
 import {
   BUILDING_DETAIL_BUDGETS,
   DEFAULT_GLB_CATEGORIES,
@@ -230,12 +238,8 @@ export function computeMaxBuildingLevel(bDef, parts = [], previewLevel = 1) {
     1,
     ...(parts || []).map((p) => Math.max(Number(p?.minLevel) || 1, Number(p?.maxLevel) || 1))
   );
-  const baseMax = Math.max(
-    bDef?.canAutoLevel ? Math.max(2, (bDef?.maxLevel | 0) || 3) : ((bDef?.maxLevel | 0) || 1),
-    maxPartLv,
-    previewLevel | 0 || 1
-  );
-  return Math.max(3, Math.min(10, baseMax));
+  const baseMax = Math.max(getBuildingLevelCount(bDef), maxPartLv, previewLevel | 0 || 1);
+  return Math.max(1, Math.min(10, baseMax));
 }
 
 function buildTargetParentOptionsHtml(parts, selectedTargetId) {
@@ -334,7 +338,7 @@ export function renderBuildingRigPanelHtml({
   const maxLv = computeMaxBuildingLevel(bDef, parts, previewLevel);
   const curLv = Math.max(1, Math.min(maxLv, previewLevel || 1));
   // Levels the building really has in game (its own maxLevel, or any level a part is scoped to); higher ones are preview-only.
-  const realMaxLv = Math.max(1, (bDef?.maxLevel | 0) || (bDef?.canAutoLevel ? 3 : 1),
+  const realMaxLv = Math.max(getBuildingLevelCount(bDef),
     ...(parts || []).map((p) => Math.max(Number(p?.minLevel) || 1, Number(p?.maxLevel) || 1)));
 
   // Same button as the Pose timeline header (timelineSheetAndPointer.js #tl-btn-minimize): same look, same right-hand place.
@@ -459,9 +463,6 @@ export function renderBuildingRigPanelHtml({
 
   const targetParentOptionsHtml = buildTargetParentOptionsHtml(parts, rigTargetParentId);
   const allCategories = getGlbLibraryCategories(glbLibrary);
-  const impDetail = rigImportState?.detail || 'medium';
-  const impCustom = rigImportState?.custom ?? '';
-  const impBudget = resolveBuildingGlbBudget(impDetail, impCustom);
   const impCat = normalizeGlbCategory(rigImportState?.category || 'General');
   const impNewCat = rigImportState?.newCategory ?? '';
   const impFitSize = rigImportState?.fitSize ?? 4;
@@ -513,7 +514,9 @@ export function renderBuildingRigPanelHtml({
         ${num('minLevel', sel.minLevel, 1, 'min="1"')}
         ${num('maxLevel', sel.maxLevel, 1, 'min="1" placeholder="none"')}
         <label class="flex items-center gap-1 text-slate-300 cursor-pointer"><input data-part-field="enabled" type="checkbox" ${sel.enabled === false ? '' : 'checked'} class="accent-emerald-400"> enabled</label>
-        ${sel.model?.type === 'glb' ? `${num('fitSize', sel.model.fitSize, 0.1, 'min="0.1"')}<span class="text-slate-500">size (m)</span>` : ''}
+        ${sel.model?.type === 'glb' ? `${num('fitSize', sel.model.fitSize, 0.1, 'min="0.1"')}<span class="text-slate-500">size (m)</span>
+        <label class="flex items-center gap-1 text-slate-400" title="Polygon reduction applied when drawing this part (the stored model stays at full quality). Use Low for small or far-away objects.">Detail<select data-part-field="detail" class="rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-slate-100">${DETAIL_OPTIONS.map((o) => `<option value="${o.id}" ${(sel.model.detail || 'original') === o.id ? 'selected' : ''}>${o.label}</option>`).join('')}</select></label>
+        ${sel.model.detail === 'custom' ? num('customBudget', sel.model.customBudget, 500, 'min="200"') : ''}` : ''}
         ${sel.model?.type === 'primitive' && sel.model?.primitive ? `<label class="flex items-center gap-1 text-slate-400">Color<input data-part-color="1" type="color" value="${escHtml(primColor)}" class="h-5 w-7 rounded border border-slate-600 bg-slate-800 cursor-pointer" /></label><span class="text-[10px] text-slate-500">(${escHtml(primShape)})</span>` : ''}
         ${isFire
           ? `<span class="ml-auto text-[10px] text-amber-300/85" title="Managed in Units &amp; Buildings Lab">🔒 Managed in Units &amp; Buildings Lab</span>`
@@ -587,18 +590,7 @@ export function renderBuildingRigPanelHtml({
           <input id="st-rig-imp-new-cat" type="text" value="${escHtml(impNewCat)}" placeholder="Type new category…" class="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-slate-100" />
         </label>
       </div>
-      <div class="rounded border border-slate-800 bg-slate-950/60 p-1.5 flex flex-col gap-1">
-        <div class="flex items-center justify-between text-[10px]">
-          <span class="font-bold text-amber-300">Detail kit (polygon reduction)</span>
-          <span class="text-slate-400">Budget: <b class="text-slate-200">${impBudget.toLocaleString()}</b> tris</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-1">
-          ${['low', 'medium', 'high'].map((d) => `
-            <button type="button" data-rig-imp-detail="${d}" class="flex-1 rounded px-1.5 py-0.5 text-[10px] font-bold cursor-pointer ${!impCustom && impDetail === d ? 'bg-amber-400 text-slate-950' : 'border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'}">${d[0].toUpperCase() + d.slice(1)} · ${BUILDING_DETAIL_BUDGETS[d].toLocaleString()}</button>
-          `).join('')}
-          <input id="st-rig-imp-custom" type="number" min="200" step="100" value="${escHtml(impCustom)}" placeholder="Custom tris" class="w-24 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-100" title="Custom triangle budget" />
-        </div>
-      </div>
+      <div class="rounded border border-slate-800 bg-slate-950/60 p-1.5 text-[10px] text-slate-400">Imported at full quality (up to 16,000 triangles). Choose <b class="text-slate-200">Detail</b> per part afterwards in the part data panel — small or far objects can use Low.</div>
       <button type="button" id="st-rig-imp-go" ${impFileName ? '' : 'disabled'} class="rounded px-3 py-1.5 text-[11px] font-extrabold ${impFileName ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer' : 'bg-slate-800 text-slate-500 cursor-not-allowed'}">Import &amp; Add to Building</button>
     </div>`;
 

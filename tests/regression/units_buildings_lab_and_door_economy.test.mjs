@@ -153,8 +153,9 @@ export async function runUnitsBuildingsLabAndDoorTests() {
     assert.ok(!rightUnitsHtml.includes('Visual Appearance (Cosmetic)'), 'Cosmetic appearance moved exclusively to Studio');
     assert.ok(rightUnitsHtml.includes('data-unit-field="visionRangeMeters"'), 'Fix 3: Vision Range field present on unit');
     assert.ok(rightUnitsHtml.includes('Blacksmith Upgrade Bonuses (%)'), 'Enhancement 1: Blacksmith bonuses per unit');
-    assert.ok(rightBldHtml.includes('Has Levels') && rightBldHtml.includes('Has Watchtower'), 'Building toggles Has Levels & Has Watchtower present');
-    assert.ok(rightBldHtml.includes('Muzzle X'), 'Enhancement 3: Turret Muzzle Socket XYZ controls present');
+    assert.ok(rightBldHtml.includes('Has Levels') && rightBldHtml.includes('Has fire points'), 'Building toggles Has Levels & Has fire points present');
+    assert.ok(!rightBldHtml.includes('Muzzle X') && !rightBldHtml.includes('Watchtower Preview'), 'legacy tower controls are gone');
+    assert.ok(rightBldHtml.includes('data-fp-root'), 'fire points panel is shown for a building that has fire points');
 
     const duel = sm.simulateUnitDuel('cavalry', 'archer', 'squad');
     assert.ok(duel && duel.winnerId === 'cavalry', 'Enhancement 2: Live Squad Duel Simulator computes DPS, TTK & winner');
@@ -211,13 +212,12 @@ export async function runUnitsBuildingsLabAndDoorTests() {
     );
     assert.equal(tryUnlocked, true, 'Level 2 unit unlocks once Barracks reaches Level 2');
 
-    // Verify Dedicated Building Animation Session clips (including level_up & victory_cheer, no walk/attack)
+    // Verify Dedicated Building Animation Session clips (including victory_cheer, no walk/attack)
     assert.deepEqual(
       BUILDING_STUDIO_CLIPS,
       [
         'build_construct',
         'idle',
-        'level_up',
         'recruit_spawn',
         'damage_stage_1',
         'damage_stage_2',
@@ -230,8 +230,8 @@ export async function runUnitsBuildingsLabAndDoorTests() {
     const bStudio = buildBuildingsStudioViewData(sm.buildingsData, sm.buildingVisualsData, sm.unitsVisualsData);
     assert.ok(bStudio.units.barracks, 'Barracks appears in Animation Lab Buildings category');
     assert.ok(
-      bStudio.units.barracks.hierarchy.pelvis.children.torso.children.head.children.turret_socket,
-      'Enhancement 3: Building Studio hierarchy includes articulated turret_socket'
+      (bStudio.units.barracks.parts || []).some((p) => p.kind === 'fire_point'),
+      'Building Studio exposes the barracks fire point as a part joint'
     );
     for (const clipName of BUILDING_STUDIO_CLIPS) {
       assert.ok(

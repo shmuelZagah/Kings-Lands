@@ -118,6 +118,7 @@ test('Task A: importGlbPropFromBuffer and importGlbResourceFromBuffer store kind
     _showMapEditorWarning(msg) {
       warnings.push(msg);
     },
+    _registerAssetInLibrary: MapEditorApp.prototype._registerAssetInLibrary,
     importGlbPropFromBuffer: MapEditorApp.prototype.importGlbPropFromBuffer,
     importGlbResourceFromBuffer: MapEditorApp.prototype.importGlbResourceFromBuffer
   };

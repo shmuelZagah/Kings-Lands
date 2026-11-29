@@ -14,7 +14,7 @@
  * - `Buildings` tab:
  *   - Explicit `Has Levels` and `Has Watchtower` toggle buttons
  *   - Building-owned recruitment options (`Unlock Level`, `Train Time (s)`, `Building XP`, `Coins`) (Fix 11)
- *   - Turret / Ballista Muzzle Socket (`turretOffset` X, Y, Z)
+ *   - Fire points (stats / levels; positions in the animation lab)
  *   - Contextual jump to Animation Lab (`contextualBuildingId`) with Building Animation Session clips (`build_construct`, `idle`, `level_up`, `recruit_spawn`, `damage_stage_1`, `damage_stage_2`, `collapse_destroy`).
  */
 
@@ -25,8 +25,9 @@ import { modelProvider } from '../../render/modelProvider.js';
 import { Animator3D } from '../../render/animator3d.js';
 import { disposeVisual } from '../studio/skinUtils.js';
 import { createPortraitStudio } from '../studio/portraitRenderer.js';
-import { bindFirePointsEvents } from './firePointsPanel.js';
-import { canBuildingRecruitUnits, ensureBuildingLevelUpgradesConfig } from './buildingStudioAdapter.js';
+import { bindFirePointsEvents, firePointsOf } from './firePointsPanel.js';
+import { newPart, getBuildingLevelCount } from '../../data/buildingParts.js';
+import { canBuildingRecruitUnits } from './buildingStudioAdapter.js';
 import { computeCapabilitiesForLoadout } from '../../sim/combatCapabilitiesRegistry.js';
 import { MAIN_LOADOUT, asLoadout, equipmentOf, restow, grantedActions, weaponTypeOf } from '../studio/weaponRules.js';
 import { ACTION_CLIPS, getCombatBase, getEquipmentCombatBase, getLocomotionBase, resolveClip } from '../studio/clipResolver.js';
@@ -87,7 +88,6 @@ export class UnitsBuildingsLabApp {
     this.duelOpponentId = 'spearman';
     this.duelMode = 'squad'; // 'squad' | '1v1'
     this.bldPreviewLevel = 1;
-    this.bldPreviewWatchtower = true;
     this.bldPreviewDoorOpen = false;
     this.bldPreviewScaffold = false;
 
@@ -868,14 +868,7 @@ export class UnitsBuildingsLabApp {
         this.bldPreviewDoorOpen = false;
       }
 
-      const hasWt =
-        this.bldPreviewWatchtower &&
-        bDef.hasWatchtowerSupport !== false &&
-        ((bDef.watchtowerLevel | 0) > 0 || Boolean(bDef.hasBuiltInTurret));
-      const previewLv = bDef.canAutoLevel ? Math.max(1, Math.min((bDef.maxLevel | 0) || 3, this.bldPreviewLevel || 1)) : 1;
-      const effHasWt =
-        hasWt &&
-        (Boolean(bDef.hasBuiltInTurret) || previewLv >= Math.max(1, (bDef.watchtowerLevel | 0) || 3));
+      const previewLv = Math.max(1, Math.min(getBuildingLevelCount(bDef), this.bldPreviewLevel || 1));
       this.buildingModelFactory = modelProvider.getBuildingModelFactory();
       this.buildingModelFactory.buildingsSource = this.stateManager.buildingsData;
       const actor = modelProvider.createBuildingModel(bDef.id, {
@@ -884,7 +877,6 @@ export class UnitsBuildingsLabApp {
         level: previewLv,
         footprintRadiusMeters: bDef.footprintRadiusMeters || 5,
         isCompleted: !this.bldPreviewScaffold,
-        hasWatchtower: effHasWt,
         doorOpen: this.bldPreviewDoorOpen,
         hp: bDef.maxHp || 1200,
         maxHp: bDef.maxHp || 1200,
@@ -909,7 +901,7 @@ export class UnitsBuildingsLabApp {
         topBar.innerHTML = `
           <div class="pointer-events-auto rounded-2xl border border-slate-700/80 bg-slate-900/90 px-3.5 py-2 backdrop-blur-md shadow-xl">
             <div class="text-sm font-black text-amber-300">${bDef.name} <span class="text-xs text-slate-400 mono">(${bDef.id})</span></div>
-            <div class="text-[10px] text-emerald-300 mt-0.5">Levels: ${bDef.canAutoLevel ? `1–${bDef.maxLevel ?? 3} (+${bDef.trainSpeedBonusPctPerLevel ?? 0}% speed/lv)` : 'Fixed Lv.1'} • Watchtower: ${bDef.hasWatchtowerSupport !== false ? 'Enabled' : 'Disabled'}${garrisonNote}</div>
+            <div class="text-[10px] text-emerald-300 mt-0.5">Levels: ${getBuildingLevelCount(bDef) > 1 ? `1–${getBuildingLevelCount(bDef)} (+${bDef.trainSpeedBonusPctPerLevel ?? 0}% speed/lv)` : 'Fixed Lv.1'} • Fire points: ${firePointsOf(bDef).length}${garrisonNote}</div>
           </div>
         `;
       }
@@ -923,9 +915,6 @@ export class UnitsBuildingsLabApp {
                 }">🚪 ${this.bldPreviewDoorOpen ? 'Gate Open' : 'Gate Closed'}</button>`
               : ''
           }
-          <button type="button" id="ub-bld-toggle-wt" class="rounded-lg px-3 py-1 text-xs font-bold transition cursor-pointer ${
-            this.bldPreviewWatchtower ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-          }">🗼 Watchtower Preview</button>
           <button type="button" id="ub-bld-toggle-scaf" class="rounded-lg px-3 py-1 text-xs font-bold transition cursor-pointer ${
             this.bldPreviewScaffold ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
           }">🏗️ Construction View</button>
@@ -936,10 +925,6 @@ export class UnitsBuildingsLabApp {
         `;
         bottomBar.querySelector('#ub-bld-toggle-door')?.addEventListener('click', () => {
           this.bldPreviewDoorOpen = !this.bldPreviewDoorOpen;
-          this._spawnPreview3D();
-        });
-        bottomBar.querySelector('#ub-bld-toggle-wt')?.addEventListener('click', () => {
-          this.bldPreviewWatchtower = !this.bldPreviewWatchtower;
           this._spawnPreview3D();
         });
         bottomBar.querySelector('#ub-bld-toggle-scaf')?.addEventListener('click', () => {
@@ -1434,7 +1419,7 @@ export class UnitsBuildingsLabApp {
 
     bindFirePointsEvents(rightEl, {
       getBDef: () => this.stateManager.buildingsData.buildings[this.selectedBuildingId],
-      getShared: () => this.stateManager.buildingsData.sharedBuildingWatchtower,
+      getShared: () => null,
       getState: () => this.fpState || (this.fpState = { selectedFirePointId: null }),
       save: () => this.stateManager.scheduleSave(),
       rerender: () => this._renderWorkspace(),
@@ -1522,21 +1507,7 @@ export class UnitsBuildingsLabApp {
       this._renderWorkspace();
     });
 
-    rightEl?.querySelectorAll('[data-bld-level-feat]').forEach((chk) => {
-      chk.addEventListener('change', () => {
-        const featId = chk.getAttribute('data-bld-level-feat');
-        const lvNum = String(chk.getAttribute('data-bld-level-num') || this.bldPreviewLevel || 2);
-        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
-        if (!bDef || !featId) return;
-        const upgMap = ensureBuildingLevelUpgradesConfig(bDef);
-        if (!upgMap[lvNum]) upgMap[lvNum] = {};
-        upgMap[lvNum][featId] = Boolean(chk.checked);
-        this.stateManager.saveAll();
-        this._renderWorkspace();
-      });
-    });
-
-    // Two Explicit Toggles: Has Levels & Has Watchtower
+    // Two Explicit Toggles: Has Levels & Has fire points
     rightEl?.querySelector('#ub-bld-toggle-has-levels')?.addEventListener('click', () => {
       const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
       if (!bDef) return;
@@ -1548,19 +1519,20 @@ export class UnitsBuildingsLabApp {
       this._renderWorkspace();
     });
 
-    rightEl?.querySelector('#ub-bld-toggle-has-wt')?.addEventListener('click', () => {
+    rightEl?.querySelector('#ub-bld-toggle-has-fp')?.addEventListener('click', () => {
       const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
       if (!bDef) return;
-      const cur =
-        bDef.hasWatchtowerSupport !== undefined
-          ? Boolean(bDef.hasWatchtowerSupport)
-          : (bDef.watchtowerLevel | 0) > 0 || Boolean(bDef.hasBuiltInTurret);
-      bDef.hasWatchtowerSupport = !cur;
-      if (!bDef.hasWatchtowerSupport) {
-        bDef.watchtowerLevel = 0;
-        bDef.hasBuiltInTurret = false;
-      } else if ((bDef.watchtowerLevel | 0) <= 0) {
-        bDef.watchtowerLevel = bDef.canAutoLevel ? 3 : 1;
+      const fps = firePointsOf(bDef);
+      if (fps.length === 0) {
+        if (!Array.isArray(bDef.parts)) bDef.parts = [];
+        const p = newPart('fire_point', { id: 'fire', name: 'Fire point', pos: [0, 6.5, 0] }, bDef.parts);
+        bDef.parts.push(p);
+        this.fpState.selectedFirePointId = p.id;
+      } else {
+        if (!window.confirm(`Delete ${fps.length} fire point(s) of this building? It will stop shooting.`)) return;
+        bDef.parts = bDef.parts.filter((q) => q.kind !== 'fire_point');
+        for (const q of bDef.parts) if (q.parent && !bDef.parts.some((x) => x.id === q.parent)) q.parent = null;
+        this.fpState.selectedFirePointId = null;
       }
       this.stateManager.saveAll();
       this._renderWorkspace();
@@ -1612,31 +1584,11 @@ export class UnitsBuildingsLabApp {
           field === 'footprintLength' ||
           field === 'footprintWidth' ||
           field === 'footprintRadiusMeters' ||
-          field === 'watchtowerLevel' ||
-          field === 'watchtowerX' ||
-          field === 'watchtowerZ' ||
           field === 'maxGarrison' ||
-          field.startsWith('turretOffset')
+          field === 'maxLevel'
         ) {
           this._spawnPreview3D();
         }
-      });
-    });
-
-    // Shared universal building watchtower fields
-    rightEl?.querySelectorAll('[data-shared-wt]').forEach((inp) => {
-      inp.addEventListener('input', () => {
-        const key = inp.getAttribute('data-shared-wt');
-        const val = Number(inp.value);
-        if (!Number.isFinite(val)) return;
-        if (!this.stateManager.buildingsData.sharedBuildingWatchtower) {
-          this.stateManager.buildingsData.sharedBuildingWatchtower = {};
-        }
-        this.stateManager.buildingsData.sharedBuildingWatchtower[key] = val;
-        if (key === 'reloadMinTicks') {
-          this.stateManager.buildingsData.sharedBuildingWatchtower.reloadMaxTicks = val + 14;
-        }
-        this.stateManager.scheduleSave();
       });
     });
 

@@ -21,6 +21,7 @@ import { SpatialHash } from './nav/spatialHash.js';
 import { MovementSystem } from './systems/movementSystem.js';
 import { EconomySystem, GathererState } from './systems/economySystem.js';
 import { ConstructionSystem } from './systems/constructionSystem.js';
+import { fireStatsAtLevel } from '../data/buildingParts.js';
 import {
   MoraleStaminaSystem,
   VisionSystem,
@@ -1065,7 +1066,7 @@ export class GameState {
         xp: b.xp,
         xpToNextLevel: b.xpToNextLevel,
         hasWatchtower: b.hasWatchtower,
-        turretRangeMeters: def.turretRangeMeters || (b.hasWatchtower ? 26 : 0),
+        turretRangeMeters: this.constructionSystem._activeStoredParts(b, 'fire_point').reduce((m, p) => Math.max(m, fireStatsAtLevel(p, b.level | 0 || 1).range | 0), 0),
         isPassiveAoE: Boolean(def.isPassiveAoE),
         auraRadiusMeters: def.auraRadiusMeters || 0,
         maxGarrison: b.maxGarrison || 0,

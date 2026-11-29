@@ -10,22 +10,32 @@ if (typeof globalThis.document === 'undefined') globalThis.document = { addEvent
 import { dataRegistry } from '../../src/data/dataRegistry.js';
 import { newPart, effectiveParts, legacyPartsFromDef, partsActiveAtLevel, fireStatsAtLevel, validateParts } from '../../src/data/buildingParts.js';
 
-const shared = () => dataRegistry.getBuildings().sharedBuildingWatchtower;
-
-test('legacy tower fields become parts (nothing is lost)', () => {
+test('shipped buildings carry their fire points as stored parts; no legacy tower fields remain', () => {
   dataRegistry.resetToDefaults();
   const b = dataRegistry.getBuildings().buildings;
-  const cit = effectiveParts(b.citadel, shared());
+  const cit = effectiveParts(b.citadel);
   assert.equal(cit.filter((p) => p.kind === 'fire_point').length, 1);
-  assert.equal(cit[0].range, b.citadel.turretRangeMeters);
-  assert.deepEqual(cit[0].pos, b.citadel.turretOffset);
-  const bar = effectiveParts(b.barracks, shared());
+  assert.ok(cit.find((p) => p.kind === 'fire_point').range > 0);
+  const bar = effectiveParts(b.barracks);
   assert.deepEqual(bar.map((p) => p.kind).sort(), ['fire_point', 'model']);
   assert.ok(bar.every((p) => p.minLevel === 3));
   assert.equal(partsActiveAtLevel(bar, 2).length, 0);
   assert.equal(partsActiveAtLevel(bar, 3).length, 2);
-  assert.deepEqual(effectiveParts(b.house, shared()), [], 'a house without a tower has no parts');
-  for (const id of Object.keys(b)) assert.deepEqual(validateParts({ parts: legacyPartsFromDef(b[id], shared()) }), [], id);
+  assert.deepEqual(effectiveParts(b.house), [], 'a house without a tower has no parts');
+  for (const id of Object.keys(b)) {
+    assert.deepEqual(validateParts(b[id]), [], id);
+    for (const k of ['hasBuiltInTurret', 'turretDamage', 'turretOffset', 'watchtowerLevel', 'hasWatchtowerSupport']) assert.equal(b[id][k], undefined, `${id}.${k}`);
+  }
+  assert.equal(dataRegistry.getBuildings().sharedBuildingWatchtower, undefined);
+});
+
+test('legacy override (old localStorage format) is converted once by legacyPartsFromDef', () => {
+  const legacy = { id: 'x', footprintRadiusMeters: 5, hasBuiltInTurret: true, turretRangeMeters: 30, turretDamage: 12, turretReloadMinTicks: 40, turretReloadMaxTicks: 54, turretVolleyCount: 1, turretOffset: [0, 11, 0] };
+  const parts = legacyPartsFromDef(legacy, null);
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].range, 30);
+  assert.deepEqual(parts[0].pos, [0, 11, 0]);
+  assert.deepEqual(validateParts({ parts }), []);
 });
 
 test('a building with its own parts: any part can be the fire point, no tower needed', () => {

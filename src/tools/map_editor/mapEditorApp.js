@@ -14,6 +14,7 @@
  */
 
 import * as THREE from 'three';
+import { loadGlbLibrary, upsertGlbLibraryEntry, getGlbLibraryCategories, normalizeGlbCategory } from '../studio/buildingGlbLibrary.js';
 import { toFx, toFloat } from '../../core/fx.js';
 import { sampleTerrainHeightFx } from '../../sim/nav/grid.js';
 import { generateDeterministicTreesFx, generateDeterministicMinesFx } from '../../sim/world/worldGen.js';
@@ -220,6 +221,10 @@ export class MapEditorApp {
     this.resourceRotDeg = 0;
 
     this.activePropType = 'statue_king';
+    this.propCategoryFilter = 'All';
+    this.propSearch = '';
+    this.propImportCategory = 'General';
+    this._collapsedPropCats = new Set();
     this.propPlacementMode = 'place'; // 'place' | 'erase'
     this.propScale = 1.0;
     this.propRotDeg = 0;
@@ -1060,6 +1065,52 @@ export class MapEditorApp {
     }, 6500);
   }
 
+  /** The one shared object library (same store as the animation lab's GLB library): everything imported here is visible there. */
+  _registerAssetInLibrary(asset) {
+    if (!asset || asset.kind !== 'glb_textured' || !asset.glbBase64) return;
+    const res = upsertGlbLibraryEntry({
+      id: asset.id,
+      name: asset.name,
+      category: normalizeGlbCategory(asset.category),
+      glbBase64: asset.glbBase64,
+      glbByteLength: asset.glbByteLength,
+      fitSize: asset.fitSize,
+      thumbnailDataUrl: asset.thumbnailDataUrl || '',
+      detail: 'original'
+    });
+    if (!res.ok) this._showMapEditorWarning?.('Could not add the object to the shared library (browser storage is full).');
+  }
+
+  /** Map objects that are not in the shared library yet (older maps) are added to it when the Objects tab opens. */
+  _syncMapAssetsToLibrary() {
+    for (const a of this.mapState.customPropAssets || []) this._registerAssetInLibrary(a);
+  }
+
+  /** Library entries not yet used by this map; picking one copies it into the map (so the map stays self-contained). */
+  _libraryOnlyEntries() {
+    const have = new Set((this.mapState.customPropAssets || []).flatMap((a) => [a.id, a.glbBase64].filter(Boolean)));
+    return loadGlbLibrary().filter((e) => !have.has(e.id) && !have.has(e.glbBase64));
+  }
+
+  _ensureLibraryAssetInMap(entry) {
+    if (!entry) return null;
+    if (!Array.isArray(this.mapState.customPropAssets)) this.mapState.customPropAssets = [];
+    const existing = this.mapState.customPropAssets.find((a) => a.id === entry.id || (a.glbBase64 && a.glbBase64 === entry.glbBase64));
+    if (existing) return existing;
+    const asset = {
+      id: entry.id,
+      name: entry.name,
+      category: entry.category,
+      kind: 'glb_textured',
+      glbBase64: entry.glbBase64,
+      glbByteLength: entry.glbByteLength,
+      fitSize: entry.fitSize || 6.0,
+      thumbnailDataUrl: entry.thumbnailDataUrl || ''
+    };
+    this.mapState.customPropAssets.push(asset);
+    return asset;
+  }
+
   async importGlbPropFromBuffer(arrayBuffer, fileName = 'object.glb') {
     const byteLength = arrayBuffer?.byteLength || 0;
     const isLarge = byteLength > GLB_LARGE_FILE_WARN_BYTES;
@@ -1088,6 +1139,7 @@ export class MapEditorApp {
       kind: 'glb_textured',
       glbBase64,
       glbByteLength: byteLength,
+      category: normalizeGlbCategory(this.propImportCategory),
       fitSize,
       vertices: mesh.vertices,
       faces: mesh.faces,
@@ -1097,6 +1149,7 @@ export class MapEditorApp {
     };
     if (!Array.isArray(this.mapState.customPropAssets)) this.mapState.customPropAssets = [];
     this.mapState.customPropAssets.push(asset);
+    this._registerAssetInLibrary(asset);
     this.activePropType = id;
     this._renderSidebarInspector?.();
     this._rebuildGhostPreviewMesh?.();
@@ -1844,35 +1897,50 @@ export class MapEditorApp {
         </div>
       `;
     } else if (this.activeMainTab === 'props') {
+      this._syncMapAssetsToLibrary();
+      const libEntries = loadGlbLibrary();
+      const libById = new Map(libEntries.map((e) => [e.id, e]));
       const allProps = [
-        ...DECORATIVE_PROPS_CATALOG.map((p) => ({ ...p, isCustom: false })),
+        ...DECORATIVE_PROPS_CATALOG.map((p) => ({ ...p, isCustom: false, category: 'Built-in' })),
         ...this.mapState.customPropAssets.map((ca) => ({
           id: ca.id,
           name: ca.name,
           badge: '📦',
           defaultColor: '#38bdf8',
           dataUrl: ca.dataUrl || '',
-          thumbnailDataUrl: ca.thumbnailDataUrl || '',
+          thumbnailDataUrl: ca.thumbnailDataUrl || libById.get(ca.id)?.thumbnailDataUrl || '',
+          category: normalizeGlbCategory(ca.category || libById.get(ca.id)?.category),
           isCustom: true
+        })),
+        ...this._libraryOnlyEntries().map((e) => ({
+          id: e.id,
+          name: e.name,
+          badge: '📦',
+          defaultColor: '#38bdf8',
+          thumbnailDataUrl: e.thumbnailDataUrl || '',
+          category: normalizeGlbCategory(e.category),
+          isCustom: false,
+          isLibraryOnly: true
         }))
       ];
-      this.sidebarEl.innerHTML = `
-        <div class="space-y-3">
-          <h2 class="text-xs font-extrabold uppercase tracking-wider text-purple-300">🗿 Decorative Objects</h2>
-
-          <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5 space-y-1.5">
-            <span class="block text-[11px] font-bold text-purple-300">Object Palette (${allProps.length})</span>
-            <div id="props-palette-grid" class="grid grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1">
-              ${allProps
-                .map((p) => {
-                  const isSel = this.activePropType === p.id;
-                  const imgSrc = p.thumbnailDataUrl || p.dataUrl;
-                  const preview = imgSrc
-                    ? `<img src="${imgSrc}" class="w-11 h-11 object-contain rounded" alt="" />`
-                    : renderDecorativePropThumbnailSvg(p);
-                  return `
+      const allCats = ['Built-in', ...getGlbLibraryCategories(libEntries)];
+      const q = (this.propSearch || '').trim().toLowerCase();
+      const catFilter = this.propCategoryFilter || 'All';
+      const shownProps = allProps.filter((p) => (catFilter === 'All' || p.category === catFilter) && (!q || p.name.toLowerCase().includes(q)));
+      const groups = new Map();
+      for (const p of shownProps) {
+        if (!groups.has(p.category)) groups.set(p.category, []);
+        groups.get(p.category).push(p);
+      }
+      const propCard = (p) => {
+        const isSel = this.activePropType === p.id;
+        const imgSrc = p.thumbnailDataUrl || p.dataUrl;
+        const preview = imgSrc
+          ? `<img src="${imgSrc}" class="w-11 h-11 object-contain rounded" alt="" />`
+          : (p.isLibraryOnly ? '<div class="text-2xl">📦</div>' : renderDecorativePropThumbnailSvg(p));
+        return `
                   <div class="relative">
-                    <button type="button" data-prop-id="${p.id}" title="${p.name}"
+                    <button type="button" data-prop-id="${p.id}" ${p.isLibraryOnly ? 'data-prop-lib="1"' : ''} title="${p.name}"
                       class="prop-palette-btn w-full flex flex-col items-center justify-between rounded-xl border p-1.5 transition cursor-pointer ${
                         isSel
                           ? 'border-amber-400 bg-amber-500/25 shadow-lg'
@@ -1881,12 +1949,35 @@ export class MapEditorApp {
                       <div class="flex h-12 items-center justify-center">${preview}</div>
                       <span class="mt-0.5 w-full truncate text-center text-[9.5px] font-semibold ${isSel ? 'text-amber-200' : 'text-slate-300'}">${p.name}</span>
                     </button>
-                    ${p.isCustom ? `<button type="button" data-del-custom-prop="${p.id}" title="Delete imported object" class="absolute top-0.5 right-0.5 z-10 flex h-5 w-5 items-center justify-center rounded bg-rose-700 hover:bg-rose-600 text-[11px] font-bold text-white shadow cursor-pointer">✕</button>` : ''}
+                    ${p.isCustom ? `<button type="button" data-del-custom-prop="${p.id}" title="Remove from this map (stays in the shared library)" class="absolute top-0.5 right-0.5 z-10 flex h-5 w-5 items-center justify-center rounded bg-rose-700 hover:bg-rose-600 text-[11px] font-bold text-white shadow cursor-pointer">✕</button>` : ''}
                   </div>`;
-                })
-                .join('')}
+      };
+      const sectionsHtml = [...groups.entries()]
+        .map(([cat, items]) => {
+          const collapsed = !q && this._collapsedPropCats.has(cat);
+          return `<div class="rounded-lg border border-slate-800">
+              <button type="button" data-prop-cat-toggle="${cat}" class="flex w-full items-center justify-between px-2 py-1 text-[10.5px] font-extrabold text-purple-200 cursor-pointer">
+                <span>${collapsed ? '▶' : '▼'} ${cat}</span><span class="text-slate-500">${items.length}</span></button>
+              ${collapsed ? '' : `<div class="grid grid-cols-3 gap-2 p-1.5">${items.map(propCard).join('')}</div>`}
+            </div>`;
+        })
+        .join('');
+      const palettePanelHtml = `
+          <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5 space-y-1.5">
+            <span class="block text-[11px] font-bold text-purple-300">Object Library (${shownProps.length}/${allProps.length}) <span class="font-normal text-slate-500">· shared with the animation lab</span></span>
+            <div class="flex gap-1.5">
+              <input id="input-prop-search" type="search" placeholder="Search…" value="${(this.propSearch || '').replace(/"/g, '&quot;')}" class="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-purple-400" />
+              <select id="select-prop-cat-filter" class="rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[11px] font-bold text-slate-200 cursor-pointer">
+                ${['All', ...allCats].map((c) => `<option value="${c}" ${c === catFilter ? 'selected' : ''}>${c}</option>`).join('')}
+              </select>
             </div>
-          </div>
+            <div id="props-palette-grid" class="space-y-1.5 max-h-72 overflow-y-auto pr-1">${sectionsHtml || '<div class="text-[11px] text-slate-500 p-2">No objects match.</div>'}</div>
+          </div>`;
+      this.sidebarEl.innerHTML = `
+        <div class="space-y-3">
+          <h2 class="text-xs font-extrabold uppercase tracking-wider text-purple-300">🗿 Decorative Objects</h2>
+
+          ${palettePanelHtml}
 
           <div>
             <label class="block text-[11px] text-slate-400 mb-1">Action</label>
@@ -1918,7 +2009,8 @@ export class MapEditorApp {
           </div>
 
           <div class="rounded-xl border border-purple-500/40 bg-purple-950/20 p-3 flex items-center justify-between">
-            <span class="text-xs font-bold text-purple-200">📦 Custom 3D File</span>
+            <span class="text-xs font-bold text-purple-200">📦 Custom 3D File
+              <select id="select-prop-import-cat" title="Category for the next import" class="ml-1 rounded border border-purple-400/50 bg-slate-950 px-1 py-0.5 text-[10px] text-purple-100">${allCats.filter((c) => c !== 'Built-in').map((c) => `<option value="${c}" ${c === this.propImportCategory ? 'selected' : ''}>${c}</option>`).join('')}</select></span>
             <label class="rounded-lg border border-purple-400/70 bg-purple-500/25 hover:bg-purple-500/40 px-2.5 py-1 text-[11px] font-bold text-purple-100 cursor-pointer">
               + Upload .GLB/.OBJ/.JSON/PNG
               <input id="input-upload-custom-prop" type="file" accept=".glb,.obj,.json,image/*" class="hidden" />
@@ -2265,10 +2357,32 @@ export class MapEditorApp {
     });
 
     // Decorative Props controls
+    sb.querySelector('#input-prop-search')?.addEventListener('input', (e) => {
+      this.propSearch = e.target.value;
+      const pos = e.target.selectionStart;
+      this._renderSidebarInspector();
+      const again = this.sidebarEl?.querySelector('#input-prop-search');
+      if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (_) {} }
+    });
+    sb.querySelector('#select-prop-cat-filter')?.addEventListener('change', (e) => {
+      this.propCategoryFilter = e.target.value;
+      this._renderSidebarInspector();
+    });
+    sb.querySelector('#select-prop-import-cat')?.addEventListener('change', (e) => {
+      this.propImportCategory = e.target.value;
+    });
+    sb.querySelectorAll('[data-prop-cat-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const c = btn.getAttribute('data-prop-cat-toggle');
+        if (this._collapsedPropCats.has(c)) this._collapsedPropCats.delete(c); else this._collapsedPropCats.add(c);
+        this._renderSidebarInspector();
+      });
+    });
     sb.querySelectorAll('.prop-palette-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const propId = btn.getAttribute('data-prop-id');
         if (!propId) return;
+        if (btn.hasAttribute('data-prop-lib')) this._ensureLibraryAssetInMap(loadGlbLibrary().find((e) => e.id === propId));
         this.activePropType = propId;
         const def = DECORATIVE_PROPS_CATALOG.find((p) => p.id === this.activePropType);
         if (def?.defaultColor) this.propColorHex = def.defaultColor;

@@ -8,7 +8,7 @@
  * Editing a building that still uses the old built-in tower converts the tower into parts first
  * (legacyPartsFromDef), so nothing changes behaviour by merely opening this panel.
  */
-import { newPart, legacyPartsFromDef, fireStatsAtLevel, FIRE_STAT_KEYS } from '../../data/buildingParts.js';
+import { newPart, legacyPartsFromDef, fireStatsAtLevel, getBuildingLevelCount, FIRE_STAT_KEYS } from '../../data/buildingParts.js';
 
 const STAT_LABELS = {
   range: 'Range (m)',
@@ -37,29 +37,37 @@ function numField(attrs, label, value, step, min = 0) {
 export function renderFirePointsHtml(bDef, sharedWatchtower, selectedId = null) {
   const fps = firePointsOf(bDef, sharedWatchtower);
   const sel = fps.find((p) => p.id === selectedId) || fps[0] || null;
-  const maxLevel = Math.max(1, bDef.maxLevel | 0 || 1);
+  const maxLevel = getBuildingLevelCount(bDef);
   const btn = 'rounded-lg border px-2 py-0.5 text-[10px] font-extrabold cursor-pointer transition';
   let body = '<div class="text-[10.5px] text-slate-400">No fire points: this building does not shoot. Add one, then place it on the building in the animation lab (Rig mode).</div>';
   if (sel) {
-    const levelRows = [];
-    for (let lv = 1; lv <= Math.max(maxLevel, sel.minLevel || 1); lv++) {
-      if (lv < (sel.minLevel || 1)) {
-        levelRows.push(`<div class="flex items-center gap-2 text-[10.5px] text-slate-600"><span class="w-10 font-bold">Lv ${lv}</span>not present yet</div>`);
-      } else if (lv === (sel.minLevel || 1)) {
-        levelRows.push(`<div class="flex items-center gap-2 text-[10.5px] text-emerald-300"><span class="w-10 font-bold">Lv ${lv}</span>appears here with the base stats above</div>`);
-      } else if (sel.levelStats && sel.levelStats[lv]) {
-        const eff = fireStatsAtLevel(sel, lv);
-        levelRows.push(`<div class="rounded-lg border border-sky-500/40 bg-sky-950/20 p-1.5 flex flex-col gap-1">
-          <div class="flex items-center justify-between"><span class="text-[10.5px] font-bold text-sky-300">Lv ${lv} modifier</span>
-            <button type="button" data-fp-del-mod="${lv}" class="${btn} border-rose-500/60 bg-rose-950/60 text-rose-200 hover:bg-rose-800/70">Delete modifier</button></div>
-          <div class="grid grid-cols-3 gap-1.5">${FIRE_STAT_KEYS.map((k) => numField(`data-fp-mod="${k}" data-fp-lv="${lv}"`, STAT_LABELS[k], eff[k], STAT_STEP[k])).join('')}</div>
-          <div class="text-[9.5px] text-slate-500">Only the stats you change are overridden; the rest follow the previous level.</div></div>`);
-      } else {
-        levelRows.push(`<div class="flex items-center gap-2 text-[10.5px] text-slate-400"><span class="w-10 font-bold">Lv ${lv}</span>
-          <span>same as before</span>
-          <button type="button" data-fp-add-mod="${lv}" class="${btn} border-sky-400/60 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25">+ Modify at Lv ${lv}</button></div>`);
-      }
-    }
+    // Per-level modifiers: one compact row per modifier + ONE dropdown to add another (only levels that have none yet).
+    const minLv = sel.minLevel || 1;
+    const modLevels = Object.keys(sel.levelStats || {}).map(Number).filter((n) => Number.isFinite(n)).sort((x, y) => x - y);
+    const freeLevels = [];
+    for (let lv = minLv + 1; lv <= maxLevel; lv++) if (!modLevels.includes(lv)) freeLevels.push(lv);
+    const rows = modLevels.map((lv) => {
+      const own = sel.levelStats[lv] || {};
+      const keys = FIRE_STAT_KEYS.filter((k) => own[k] !== undefined);
+      const addable = FIRE_STAT_KEYS.filter((k) => own[k] === undefined);
+      const beyond = lv > maxLevel ? '<span class="text-[9px] text-amber-400">beyond max level</span>' : '';
+      return `<div class="rounded-lg border border-sky-500/40 bg-sky-950/20 p-1.5 flex flex-col gap-1">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10.5px] font-bold text-sky-300">Lv ${lv} ${beyond}</span>
+          <span class="flex items-center gap-1">
+            ${addable.length ? `<select data-fp-mod-addstat="${lv}" class="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[10px] text-slate-200"><option value="">+ stat…</option>${addable.map((k) => `<option value="${k}">${STAT_LABELS[k]}</option>`).join('')}</select>` : ''}
+            <button type="button" data-fp-del-mod="${lv}" title="Delete modifier" class="${btn} border-rose-500/60 bg-rose-950/60 text-rose-200 hover:bg-rose-800/70">×</button>
+          </span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">${keys.map((k) => numField(`data-fp-mod="${k}" data-fp-lv="${lv}"`, STAT_LABELS[k], own[k], STAT_STEP[k])).join('')}</div></div>`;
+    });
+    const levelRows = [
+      `<div class="text-[10.5px] text-emerald-300">Appears at Lv ${minLv} with the base stats above.</div>`,
+      ...rows,
+      freeLevels.length
+        ? `<select data-fp-add-mod class="rounded border border-sky-400/60 bg-sky-500/10 px-2 py-1 text-[10.5px] font-bold text-sky-300"><option value="">+ Add modifier at level…</option>${freeLevels.map((lv) => `<option value="${lv}">Level ${lv}</option>`).join('')}</select>`
+        : '<div class="text-[10px] text-slate-500">All levels already have a modifier (or the building has no higher level).</div>'
+    ];
     body = `
       <div class="flex items-center gap-2">
         <select data-fp-select class="flex-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs font-bold text-slate-100">
@@ -75,7 +83,7 @@ export function renderFirePointsHtml(bDef, sharedWatchtower, selectedId = null) 
       </div>
       <div class="text-[10px] font-extrabold text-amber-300">Base stats (at the level it appears)</div>
       <div class="grid grid-cols-3 gap-1.5">${FIRE_STAT_KEYS.map((k) => numField(`data-fp-field="${k}"`, STAT_LABELS[k], sel[k], STAT_STEP[k])).join('')}</div>
-      <div class="text-[10px] font-extrabold text-sky-300">Building levels</div>
+      <div class="text-[10px] font-extrabold text-sky-300">Level modifiers</div>
       <div class="flex flex-col gap-1">${levelRows.join('')}</div>`;
   }
   return `<div class="rounded-xl border border-amber-500/40 bg-slate-950/75 p-2.5 flex flex-col gap-2" data-fp-root="1">
@@ -142,13 +150,21 @@ export function bindFirePointsEvents(rootEl, ctx) {
     });
   });
 
-  root.querySelectorAll('[data-fp-add-mod]').forEach((b0) => {
-    b0.addEventListener('click', () => {
+  root.querySelector('[data-fp-add-mod]')?.addEventListener('change', (e) => {
+    const { p } = current();
+    const lv = e.target.value;
+    if (!p || !lv) return;
+    p.levelStats = p.levelStats || {};
+    p.levelStats[lv] = { damage: fireStatsAtLevel(p, Number(lv)).damage };   // starts with one stat; add more with "+ stat"
+    done(true);
+  });
+  root.querySelectorAll('[data-fp-mod-addstat]').forEach((sel0) => {
+    sel0.addEventListener('change', () => {
       const { p } = current();
-      if (!p) return;
-      const lv = b0.getAttribute('data-fp-add-mod');
-      p.levelStats = p.levelStats || {};
-      p.levelStats[lv] = { damage: fireStatsAtLevel(p, Number(lv)).damage };   // starts as a no-op override of one stat; edit what you need
+      const lv = sel0.getAttribute('data-fp-mod-addstat');
+      const k = sel0.value;
+      if (!p?.levelStats?.[lv] || !k) return;
+      p.levelStats[lv][k] = fireStatsAtLevel(p, Number(lv))[k];
       done(true);
     });
   });

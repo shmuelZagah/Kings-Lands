@@ -274,12 +274,7 @@ export class StudioApp {
           for (const [id, u] of Object.entries(this._buildingsStudioView?.units || {})) {
             if (u?.isBuildingEntity && Array.isArray(u.parts)) {
               u._partsDirty = true;
-              const bDef = blds?.[id];
-              if (bDef && !bDef.hasBuiltInTurret) {
-                const hasWt = u.parts.some((p) => p.id === 'watchtower');
-                bDef.hasWatchtowerSupport = hasWt;
-                if (!hasWt) bDef.watchtowerLevel = 0;
-              }
+              if (blds?.[id]) blds[id].parts = JSON.parse(JSON.stringify(u.parts.map((q) => ({ ...q }))));
             }
           }
           this._pushBuildingRig();
@@ -1002,10 +997,6 @@ export class StudioApp {
         this._buildingModelFactory.buildingsSource = freshBuildingsData;
         bDef = freshBuildingsData?.buildings?.[bId] || bDef;
         const lvNow = this.buildingPreviewLevel || 1;
-        const hasStoredParts = Array.isArray(bDef.parts);
-        const hasWt = hasStoredParts
-          ? bDef.parts.some((p) => p.id === 'watchtower' && isPartEffectivelyActive(bDef.parts, p, lvNow) && !this._hiddenPartIds?.has(p.id))
-          : (bDef.hasWatchtowerSupport !== false && ((bDef.watchtowerLevel | 0) > 0 || Boolean(bDef.hasBuiltInTurret)));
         const bActor = modelProvider.createBuildingModel(bId, {
           buildingDefOverride: { ...bDef, studioRig: undefined },   // the Studio applies the rig through the joints itself
           team: this.currentTeamId || 1,
@@ -1013,7 +1004,6 @@ export class StudioApp {
           footprintRadiusMeters: bDef.footprintRadiusMeters || 5,
           isCompleted: true,
           skipParts: true,   // parts are Studio joints here (drawn as markers)
-          hasWatchtower: hasWt,
           hp: bDef.maxHp || 1200,
           maxHp: bDef.maxHp || 1200
         });

@@ -64,6 +64,11 @@ export class ConstructionSystem {
     return parts.filter((p) => p.kind === kind && isPartEffectivelyActive(parts, p, lv)).map((p) => ({ ...p, pos: resolvePartPosition(parts, p) }));
   }
 
+  /** True when the building has at least one fire point active at its current level (this is what `hasWatchtower` means now). */
+  _hasActiveFirePoint(building) {
+    return this._activeStoredParts(building, 'fire_point').length > 0;
+  }
+
   /** Part offset (metres, building-local: +Z = the facing direction, +X = to its right) -> world offset in fixed point. */
   _localOffsetToWorldFx(building, lx, lz) {
     const dir = (building.facingDir ?? (building.team === 1 ? 256 : 768)) & ANGLE_MASK;
@@ -334,8 +339,7 @@ export class ConstructionSystem {
       level: 1,
       xp: 0,
       xpToNextLevel: (def.xpPerLevel | 0) || 600,
-      hasWatchtower: Boolean(def.hasWatchtowerSupport !== false && def.hasBuiltInTurret),
-      turretCooldownTicks: 0,
+      hasWatchtower: false,
       manualTargetEntityId: -1,
       garrisonCompanyIds: [],
       maxGarrison: (def.maxGarrison | 0) || 0,
@@ -351,6 +355,7 @@ export class ConstructionSystem {
       activeGarrisonExits: []
     };
 
+    building.hasWatchtower = this._hasActiveFirePoint(building);
     this.buildings.set(id, building);
     this.sortedBuildingIds.push(id);
     this.sortedBuildingIds.sort((a, b) => a - b);

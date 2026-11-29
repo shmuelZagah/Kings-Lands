@@ -35,9 +35,11 @@ const vec = (v, d) => (Array.isArray(v) && v.length === 3 && v.every((n) => Numb
 
 /**
  * Single source of truth for how many levels a building has.
- * Reads `bDef?.maxLevel`, defaults to 1 if unset/null, clamps integer to [1, 10].
+ * A building without "Has levels" (`canAutoLevel` falsy) has exactly 1 level whatever `maxLevel` says; otherwise it is
+ * `bDef.maxLevel` (1 if unset), clamped to [1, 10]. No minimum of 3 anywhere.
  */
 export function getBuildingLevelCount(bDef) {
+  if (bDef && bDef.canAutoLevel === false) return 1;
   const raw = bDef?.maxLevel;
   if (raw === null || raw === undefined || raw === '') return 1;
   const n = Number(raw);

@@ -124,7 +124,7 @@ export class TimelineEditor {
     if (this.isBuildingSession) {
       this.animMode = 'keyframes';
       const list = this.callbacks.getActionList?.();
-      return Array.isArray(list) && list.length ? list : ['build_construct', 'idle', 'level_up', 'recruit_spawn', 'damage_stage_1', 'damage_stage_2', 'collapse_destroy', 'victory_cheer'];
+      return Array.isArray(list) && list.length ? list : ['build_construct', 'idle', 'recruit_spawn', 'damage_stage_1', 'damage_stage_2', 'collapse_destroy', 'victory_cheer'];
     }
     if (this.animMode !== 'keyframes') {
       const mList = this.callbacks.getMoveList?.();

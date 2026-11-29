@@ -534,11 +534,6 @@ export class SceneManager {
           );
         }
       }
-
-      actor.turretGroup.visible =
-        Boolean(b.isCompleted && b.hasWatchtower) &&
-        b.type !== 'watchtower' &&
-        b.type !== 'ballista_tower';
     }
 
     for (const [id, actor] of this.buildingActors.entries()) {

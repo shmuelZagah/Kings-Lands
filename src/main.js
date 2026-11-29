@@ -408,6 +408,7 @@ function launchMapEditor(options = {}) {
       launchPreGameLobby();
     }
   });
+  window.__mapEditor = activeMapEditor;   // diagnostics (tests)
 }
 
 function initBattlefieldApp(customMatchSetup = null) {

@@ -135,7 +135,7 @@ export class WorkerPlacementController {
         facingDir: this.placementFacingDir,
         footprintRadiusMeters: def.footprintRadiusMeters || 5,
         isCompleted: true,
-        hasWatchtower: Boolean(def.hasBuiltInTurret)
+        hasWatchtower: Array.isArray(def.parts) && def.parts.some((p) => p.kind === 'fire_point' && (p.minLevel | 0 || 1) <= 1)
       },
       { isGhost: true }
     );

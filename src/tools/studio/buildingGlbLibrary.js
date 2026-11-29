@@ -123,7 +123,8 @@ function sanitizeLibraryEntry(raw) {
     fitSize: Math.max(0.1, Number(raw.fitSize) || 4),
     originalTriangles: Math.max(0, Number(raw.originalTriangles) || 0),
     triangles: Math.max(0, Number(raw.triangles) || 0),
-    detail: raw.detail || 'medium',
+    detail: raw.detail || 'original',
+    thumbnailDataUrl: typeof raw.thumbnailDataUrl === 'string' ? raw.thumbnailDataUrl : '',
     addedAt: Number(raw.addedAt) || Date.now()
   };
 }
@@ -186,6 +187,7 @@ export function upsertGlbLibraryEntry(rawEntry, storageOverride) {
       ...prev,
       ...clean,
       id: prev.id,
+      thumbnailDataUrl: clean.thumbnailDataUrl || prev.thumbnailDataUrl || '',
       addedAt: Date.now()
     };
     current.splice(existingIdx, 1);
@@ -230,7 +232,7 @@ export function syncLibraryFromBuildings(buildingsData, storageOverride) {
         fitSize: p.model.fitSize || 4,
         originalTriangles: p.model.originalTriangles || 0,
         triangles: p.model.triangles || 0,
-        detail: p.model.detail || 'medium',
+        detail: p.model.detail || 'original',
         addedAt: Date.now()
       });
       if (entry) {
@@ -246,6 +248,39 @@ export function syncLibraryFromBuildings(buildingsData, storageOverride) {
     return res.entries;
   }
   return current;
+}
+
+/**
+ * Objects imported in the map editor (`customPropAssets` of saved maps) become library entries too, so both tools
+ * share one object library. Same dedupe rule: never a second entry for the same id or the same glb.
+ */
+export function syncLibraryFromMaps(savedMaps, storageOverride) {
+  const current = loadGlbLibrary(storageOverride);
+  const knownB64 = new Set(current.map((e) => e.glbBase64));
+  const knownIds = new Set(current.map((e) => e.id));
+  let changed = false;
+  for (const m of Array.isArray(savedMaps) ? savedMaps : []) {
+    for (const a of m?.customPropAssets || []) {
+      if (a?.kind !== 'glb_textured' || !a.glbBase64 || knownB64.has(a.glbBase64) || knownIds.has(a.id)) continue;
+      const entry = sanitizeLibraryEntry({
+        id: a.id,
+        name: a.name,
+        category: a.category || 'General',
+        glbBase64: a.glbBase64,
+        glbByteLength: a.glbByteLength,
+        fitSize: a.fitSize || 6,
+        thumbnailDataUrl: a.thumbnailDataUrl || '',
+        detail: 'original',
+        addedAt: Date.now()
+      });
+      if (!entry) continue;
+      current.push(entry);
+      knownB64.add(entry.glbBase64);
+      knownIds.add(entry.id);
+      changed = true;
+    }
+  }
+  return changed ? saveGlbLibrary(current, storageOverride).entries : current;
 }
 
 export function countGlbSceneTriangles(scene) {

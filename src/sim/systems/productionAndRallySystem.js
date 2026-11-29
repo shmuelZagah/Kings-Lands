@@ -172,10 +172,7 @@ export class ProductionAndRallySystem {
     building.maxHp = (building.maxHp + hpBonus) | 0;
     building.hp = Math.min(building.maxHp, (building.hp + hpBonus) | 0);
 
-    const wtLevel = def.watchtowerLevel !== undefined ? (def.watchtowerLevel | 0) : 3;
-    if (def.hasWatchtowerSupport !== false && wtLevel > 0 && building.level >= wtLevel) {
-      building.hasWatchtower = true;
-    }
+    building.hasWatchtower = this.cs._hasActiveFirePoint(building);
 
     this.pendingLevelUpEvents.push({
       buildingId: building.id,
@@ -279,7 +276,7 @@ export class ProductionAndRallySystem {
       b.isAutoConstructingSlot = true;
       b.workDonePermille = 0;
       b.totalWorkPermille = (buildTicks * PERMILLE_ONE) | 0;
-      b.hasWatchtower = Boolean(targetDef.hasBuiltInTurret);
+      b.hasWatchtower = this.cs._hasActiveFirePoint(b);
       b.maxGarrison = (targetDef.maxGarrison | 0) || 0;
       b.productionQueue.length = 0;
       return true;

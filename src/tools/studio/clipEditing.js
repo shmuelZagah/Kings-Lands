@@ -154,7 +154,13 @@ export function ensureKeyframeClip(data, unitId, faction, base, scope, variantId
     return { name: target, clip: normalizeKeyframeClip(anims.keyframes[target], base), created: false };
   }
   const sourceName = readClipName(data, unitId, faction, base, scope, variantIdx);
-  const source = anims.keyframes[sourceName] || anims.keyframes[readClipName(data, unitId, faction, base, scope, 1)];
+  let source = anims.keyframes[sourceName] || anims.keyframes[readClipName(data, unitId, faction, base, scope, 1)];
+  // A building's per-level version (`<clip>_lv<N>`) starts as a copy of the base clip it overrides.
+  const lvMatch = /^(.+)_lv\d+$/.exec(base);
+  if (!source && lvMatch) {
+    const baseName = readClipName(data, unitId, faction, lvMatch[1], scope, 1);
+    source = anims.keyframes[baseName] || anims.keyframes[lvMatch[1]] || null;
+  }
   const clip = normalizeKeyframeClip(source ? clone(source) : defaultKeyframeClip(base), base);
   anims.keyframes[target] = clip;
   if (scope !== 'global' && (variantIdx | 0) <= 1) publishFields(data, unitId, faction, base, target);

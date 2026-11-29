@@ -2,7 +2,6 @@ import { dataRegistry } from '../data/dataRegistry.js';
 import { createPrimitiveGeometry } from '../tools/studio/buildingGlbLibrary.js';
 import { isPartEffectivelyActive } from '../data/buildingParts.js';
 import { sampleClipPose } from './keyframeSampler.js';
-import { getCumulativeBuildingUpgradesAtLevel } from '../tools/units_buildings/buildingStudioAdapter.js';
 /**
  * Kings Lands — 3D Building Actor Factory, Occluded Rings & Rally Flags
  * (src/render/buildingModelFactory.js)
@@ -185,16 +184,6 @@ export class BuildingModelFactory {
   /**
    * Building skins: `buildingSkins[buildingId] = { active: 'default' | skinId, items: { skinId: { name, fitRadius, mesh:{vertices,faces,colors} } } }`
    */
-  /** Guard tower shows only once the building reaches its unlock level (`watchtowerLevel`). */
-  _watchtowerUnlocked(type, bld, bDefIn = null) {
-    if (!bld || !bld.hasWatchtower) return false;
-    const bDef = bDefIn || this._getBuildingsData()?.buildings?.[type] || null;
-    if (Array.isArray(bDef?.parts)) return false;   // stored parts replace the built-in tower (a tower is then just a model part)
-    if (!bDef || bDef.hasBuiltInTurret) return true;
-    const wtLv = bDef.watchtowerLevel !== undefined ? (bDef.watchtowerLevel | 0) : 3;
-    return Math.max(1, (bld.level | 0) || 1) >= Math.max(1, wtLv);
-  }
-
   getActiveSkin(type, skinIdOverride = null) {
     const entry = this.skinsSource
       ? this.skinsSource.buildingSkins?.[type]
@@ -411,27 +400,48 @@ export class BuildingModelFactory {
 
     // 2. Cumulative Level Upgrades & Level-Up Celebration Animation
     const curLevel = Math.max(1, (bldState.level | 0) || 1);
-    if (curLevel > (actor.lastRenderedLevel || 1)) {
+    // Sample synchronized building keyframe animation from buildingVisuals.json / Studio edits
+    const kfBag = this._getBuildingVisualsData()?.animations?.keyframes || {};
+    // Clip lookup per building level: `<type>_human_<clip>_lv<N>` / `<type>_<clip>_lv<N>` / `building_<clip>_lv<N>` first (N >= 2),
+    // then the base clip. `levelOnly` = only the level's own version (no fallback), used for the "enter level N" animation.
+    const resolveBldClip = (clipBase, levelOnly = false, level = curLevel) => {
+      if (level >= 2) {
+        const lv = `_lv${level}`;
+        const own =
+          kfBag[`${actor.type}_human_${clipBase}${lv}`] ||
+          kfBag[`${actor.type}_${clipBase}${lv}`] ||
+          kfBag[`building_${clipBase}${lv}`] ||
+          null;
+        if (own || levelOnly) return own;
+      } else if (levelOnly) {
+        return null;
+      }
+      return (
+        kfBag[`${actor.type}_human_${clipBase}`] ||
+        kfBag[`${actor.type}_${clipBase}`] ||
+        kfBag[`building_${clipBase}`] ||
+        kfBag[clipBase] ||
+        null
+      );
+    };
+
+
+    // Upgrade in progress: the level entry clip (`build_construct_lv<N+1>`) plays over the whole upgrade time (start -> finish).
+    const upgrading = bldState.activeOptionId === '__instant_upgrade__' && bldState.isCompleted !== false;
+    const entryLv = curLevel + 1;
+    const entryClip = upgrading ? resolveBldClip('build_construct', true, entryLv) : null;
+    if (entryClip) actor.entryPlayedLevel = entryLv;
+    if (curLevel > (actor.lastRenderedLevel || 1) && actor.entryPlayedLevel !== curLevel) {
       actor.levelUpAnimTimer = 1.1;
     }
     actor.lastRenderedLevel = curLevel;
-    if (actor.partsEnabled && actor.partsRoot && curLevel !== actor.partsLevel) {   // parts appear / disappear with the building level
+    const partsLv = entryClip ? entryLv : curLevel;   // the new level's parts exist while their entry animation plays
+    if (actor.partsEnabled && actor.partsRoot && partsLv !== actor.partsLevel) {   // parts appear / disappear with the building level
       actor.partsRoot.clear();
-      actor.partsLevel = curLevel;
-      this._addModelParts(actor.partsRoot, actor.type, curLevel, actor.partMats, false);
+      actor.partsLevel = partsLv;
+      this._addModelParts(actor.partsRoot, actor.type, partsLv, actor.partMats, false);
     }
 
-    const cum = getCumulativeBuildingUpgradesAtLevel(bDef, curLevel);
-    if (actor.levelBannersGroup) actor.levelBannersGroup.visible = Boolean(cum.banners);
-    if (actor.levelTrimGroup) actor.levelTrimGroup.visible = Boolean(cum.trim);
-    if (actor.levelBraziersGroup) actor.levelBraziersGroup.visible = Boolean(cum.braziers);
-    if (actor.levelButtressesGroup) actor.levelButtressesGroup.visible = Boolean(cum.buttresses);
-    if (actor.turretGroup) {
-      actor.turretGroup.visible =
-        this._watchtowerUnlocked(actor.type, bldState, bDef) &&
-        actor.type !== 'watchtower' &&
-        actor.type !== 'ballista_tower';
-    }
 
     // 3. Construction, Level-Up Pulse & Damage Stage Visuals
     const isComp = bldState.isCompleted !== undefined ? Boolean(bldState.isCompleted) : !bldState.isConstructing;
@@ -448,17 +458,9 @@ export class BuildingModelFactory {
       scaleY = baseProgress * (1.0 + pulse * 1.3);
     }
 
-    // Sample synchronized building keyframe animation from buildingVisuals.json / Studio edits
-    const kfBag = this._getBuildingVisualsData()?.animations?.keyframes || {};
-    const resolveBldClip = (clipBase) =>
-      kfBag[`${actor.type}_human_${clipBase}`] ||
-      kfBag[`${actor.type}_${clipBase}`] ||
-      kfBag[`building_${clipBase}`] ||
-      kfBag[clipBase] ||
-      null;
-
     const hpRatio = (bldState.maxHp | 0) > 0 ? (bldState.hp || 0) / bldState.maxHp : 1.0;
     let activeClipBase = 'idle';
+    let levelEntryClip = 0;
     let normT = 0;
     actor._animClock = ((actor._animClock || 0) + dtSeconds) % 60;
 
@@ -470,9 +472,15 @@ export class BuildingModelFactory {
       const c = resolveBldClip('victory_cheer');
       const dur = Math.max(0.2, Number(c?.duration) || 1.4);
       normT = (actor._animClock % dur) / dur;
-    } else if ((actor.levelUpAnimTimer || 0) > 0) {
-      activeClipBase = 'level_up';
+    } else if (entryClip) {
+      activeClipBase = 'build_construct';
+      normT = Math.max(0, Math.min(1, (bldState.progressPermille | 0) / 1000));
+      levelEntryClip = entryLv;
+    } else if ((actor.levelUpAnimTimer || 0) > 0 && resolveBldClip('build_construct', true)) {
+      // Entering level N plays that level's own `build_construct` version (there is no separate level_up clip any more).
+      activeClipBase = 'build_construct';
       normT = Math.max(0, Math.min(1, 1.0 - (actor.levelUpAnimTimer / 1.1)));
+      levelEntryClip = curLevel;
     } else if (hpRatio < 0.35) {
       activeClipBase = 'damage_stage_2';
       normT = 1.0;
@@ -486,7 +494,7 @@ export class BuildingModelFactory {
       normT = (actor._animClock % dur) / dur;
     }
 
-    const activeBldClip = resolveBldClip(activeClipBase);
+    const activeBldClip = resolveBldClip(activeClipBase, Boolean(levelEntryClip), levelEntryClip || curLevel);
     actor._activeClipKey = `building_${activeClipBase}`;
     const sampledPose = activeBldClip ? sampleClipPose(activeBldClip, normT) : null;
 
@@ -591,8 +599,8 @@ export class BuildingModelFactory {
       const holder = holderOf(p);
       if (p.model?.type === 'glb') {
         if (!isGhost) {   // textured template is parsed asynchronously (same loader as the map editor's objects)
-          import('../tools/map_editor/mapStateManager.js')
-            .then((m) => { const fit = Math.max(0.1, Number(p.model.fitSize) || 4); return m.loadTexturedGlbTemplate({ id: `${p.model.ref || p.id}__fit_${fit}`, glbBase64: p.model.glbBase64, fitSize: fit }); })
+          import('../tools/studio/buildingGlbRender.js')   // render-time detail reduction (the stored glb is never degraded)
+            .then((m) => m.loadBuildingGlbTemplate(p.model))
             .then((tpl) => { if (tpl) holder.add(tpl.clone(true)); })
             .catch(() => {});
         }
@@ -716,79 +724,8 @@ export class BuildingModelFactory {
     flashRingGroup.visible = false;
     group.add(flashRingGroup);
 
-    const turretGroup = new THREE.Group();
-    const wtDef = this._getBuildingsData()?.buildings?.[type] || null;
-    const wtFx = Number.isFinite(Number(wtDef?.watchtowerX)) ? Number(wtDef.watchtowerX) : 0.56;
-    const wtFz = Number.isFinite(Number(wtDef?.watchtowerZ)) ? Number(wtDef.watchtowerZ) : -0.52;
-    const towerX = r * wtFx;
-    const towerZ = doorSign * r * wtFz;
-    const towerShaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.1, 1.35, 8.2, 8),
-      mats.stone
-    );
-    towerShaft.position.set(towerX, 4.1, towerZ);
-    turretGroup.add(towerShaft);
-
-    const towerRoof = new THREE.Mesh(new THREE.ConeGeometry(1.65, 2.5, 8), mats.teamRoof);
-    towerRoof.position.set(towerX, 9.4, towerZ);
-    turretGroup.add(towerRoof);
-
     const bDef = this._getBuildingsData()?.buildings?.[type] || null;
     const initLevel = Math.max(1, (bld.level | 0) || 1);
-    const initCum = getCumulativeBuildingUpgradesAtLevel(bDef, initLevel);
-    const hBody = type === 'citadel' ? 7.2 : 4.6;
-
-    // Cumulative Level Feature 1: Royal Banners & Flags (typically unlocked at Lv.2 and kept at Lv.3+)
-    // (Royal banners / flags on buildings were removed on purpose: kept as an empty, hidden group for older callers.)
-    const levelBannersGroup = new THREE.Group();
-    levelBannersGroup.name = 'level_banners';
-    levelBannersGroup.visible = false;
-    group.add(levelBannersGroup);
-
-    // Cumulative Level Feature 2: Gilded Roof & Crest Trim (typically unlocked at Lv.3 and kept at Lv.4+)
-    const levelTrimGroup = new THREE.Group();
-    levelTrimGroup.name = 'level_trim';
-    const spireCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), mats.gold);
-    spireCrest.position.set(0, hBody + 2.4, 0);
-    levelTrimGroup.add(spireCrest);
-    const trimRing = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.68, r * 0.72, 0.24, 8), mats.gold);
-    trimRing.position.set(0, hBody + 0.15, 0);
-    levelTrimGroup.add(trimRing);
-    levelTrimGroup.visible = !isGhost && Boolean(initCum.trim);
-    group.add(levelTrimGroup);
-
-    // Cumulative Level Feature 3: Entrance War Braziers
-    const levelBraziersGroup = new THREE.Group();
-    levelBraziersGroup.name = 'level_braziers';
-    for (const side of [-1, 1]) {
-      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.22, 0.75, 8), mats.iron);
-      bowl.position.set(side * 1.65, 0.4, doorSign * (r * 0.78));
-      levelBraziersGroup.add(bowl);
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.65, 6), mats.ember);
-      flame.position.set(side * 1.65, 0.95, doorSign * (r * 0.78));
-      levelBraziersGroup.add(flame);
-    }
-    levelBraziersGroup.visible = !isGhost && Boolean(initCum.braziers);
-    group.add(levelBraziersGroup);
-
-    // Cumulative Level Feature 4: Reinforced Stone Buttresses
-    const levelButtressesGroup = new THREE.Group();
-    levelButtressesGroup.name = 'level_buttresses';
-    for (const [bx, bz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
-      const pil = new THREE.Mesh(new THREE.BoxGeometry(0.65, hBody * 0.85, 0.65), mats.whiteStone);
-      pil.position.set(bx * (r * 0.64), hBody * 0.42, bz * (r * 0.58));
-      levelButtressesGroup.add(pil);
-    }
-    levelButtressesGroup.visible = !isGhost && Boolean(initCum.buttresses);
-    group.add(levelButtressesGroup);
-
-    turretGroup.visible =
-      !isGhost &&
-      this._watchtowerUnlocked(type, bld) &&
-      type !== 'watchtower' &&
-      type !== 'ballista_tower';
-    group.add(turretGroup);
-
     const scaffoldGroup = new THREE.Group();
     let progressBarFill = null;
     const h = type === 'citadel' ? 8.5 : 5.2;
@@ -861,13 +798,8 @@ export class BuildingModelFactory {
       partsEnabled: !options.skipParts && !isGhost,
       doorLeafL: doorLeaves?.doorLeafL || null,
       doorLeafR: doorLeaves?.doorLeafR || null,
-      levelBannersGroup,
-      levelTrimGroup,
-      levelBraziersGroup,
-      levelButtressesGroup,
       lastRenderedLevel: initLevel,
       levelUpAnimTimer: 0,
-      turretGroup,
       scaffoldGroup,
       progressBarFill,
       hpBarGroup,

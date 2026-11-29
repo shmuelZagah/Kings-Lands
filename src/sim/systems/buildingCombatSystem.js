@@ -14,13 +14,10 @@
  * 4. Ammo Resupply: Archers out of combat near completed military/supply buildings replenish arrows.
  */
 
-import { simBuildings, simUnitStats } from '../simConfig.js';
 import { fireStatsAtLevel } from '../../data/buildingParts.js';
 import { FX_ONE, mulDiv, fxHypot, xorshift32, fxRandomRange } from '../../core/fx.js';
 
 const TOWER_HEIGHT_RANGE_BONUS_FX = 6 * FX_ONE; // +6m range bonus from tower elevation
-const TURRET_RELOAD_MIN_TICKS = 44;
-const TURRET_RELOAD_MAX_TICKS = 58;
 const OUT_OF_COMBAT_TICKS_REQUIRED = 60; // 3.0 seconds at 20 TPS
 const INFIRMARY_REINFORCE_INTERVAL_TICKS = 70; // 3.5 seconds at 20 TPS (Phase 6.1 doubled interval)
 
@@ -511,21 +508,9 @@ export class BuildingCombatSystem {
 
   stepBuildingTurretAndAuras(gameState, b, AnimState, UnitTypeIndex = { archer: 3 }) {
     const def = this.cs.buildingDefs[b.type];
-    const isSharedBuildingTurret = b.type !== "citadel" && b.type !== "watchtower" && b.type !== "ballista_tower";
-    const sharedWt = simBuildings()?.sharedBuildingWatchtower || {};
-    const mountedBallistaStat =
-      b.type === "ballista_tower" && def?.mountedBallistaUnitId
-        ? simUnitStats()?.units?.[def.mountedBallistaUnitId]
-        : null;
-    const baseRangeMeters = isSharedBuildingTurret
-      ? (sharedWt.rangeMeters | 0) || 28
-      : (def?.turretRangeMeters | 0) || (mountedBallistaStat?.attackRangeMeters | 0) || 28;
-    const elevBonusFx = ((def?.garrisonElevationRangeBonusMeters ?? sharedWt.elevationRangeBonusMeters ?? 6) * FX_ONE) | 0;
-    const maxLockRangeFx = (baseRangeMeters * FX_ONE + elevBonusFx) | 0;
-
-    // 1a. Building parts: stored fire points (any point of the building, no tower needed) - see src/data/buildingParts.js
+    // 1. Fire points (the only way a building shoots) - see src/data/buildingParts.js
     const firePoints = this.cs._activeStoredParts?.(b, 'fire_point') || [];
-    if (Array.isArray(def?.parts)) {
+    {
       if (!b.fireCooldowns) b.fireCooldowns = {};
       for (const fp of firePoints) {
         const st = fireStatsAtLevel(fp, b.level | 0 || 1);
@@ -545,97 +530,6 @@ export class BuildingCombatSystem {
           toXFx: target.x, toYFx: (target.y + FX_ONE) | 0, toZFx: target.z,
           isBallista: b.type === 'ballista_tower', extraArrows: Math.max(0, volley - 1)
         });
-      }
-    }
-
-    // 1. Base Tower / Citadel Stronghold / Shared Upgraded Building Turret Shot
-    if (!Array.isArray(def?.parts) && b.hasWatchtower) {
-      if (b.turretCooldownTicks > 0) {
-        b.turretCooldownTicks = (b.turretCooldownTicks - 1) | 0;
-      } else {
-        const baseDamage = isSharedBuildingTurret
-          ? (sharedWt.damage | 0) || (6 + b.level * 2)
-          : (def?.turretDamage | 0) || (mountedBallistaStat?.rangedDamage | 0) || (6 + b.level * 2);
-        const reloadMin = isSharedBuildingTurret
-          ? (sharedWt.reloadMinTicks | 0) || TURRET_RELOAD_MIN_TICKS
-          : (def?.turretReloadMinTicks | 0) || (mountedBallistaStat?.reloadMinTicks | 0) || TURRET_RELOAD_MIN_TICKS;
-        const reloadMax = isSharedBuildingTurret
-          ? (sharedWt.reloadMaxTicks | 0) || TURRET_RELOAD_MAX_TICKS
-          : (def?.turretReloadMaxTicks | 0) || (mountedBallistaStat?.reloadMaxTicks | 0) || TURRET_RELOAD_MAX_TICKS;
-        const volleyCount = Math.max(
-          1,
-          isSharedBuildingTurret
-            ? (sharedWt.volleyCount | 0) || 1
-            : (def?.turretVolleyCount | 0) || 1
-        );
-        const rangeFx = (baseRangeMeters * FX_ONE) | 0;
-
-        const targetEnemy = this._findClosestEnemyForTurret(
-          gameState,
-          b,
-          rangeFx,
-          maxLockRangeFx
-        );
-
-        if (targetEnemy) {
-          const entitiesMap = gameState.entities;
-          const targetComp = gameState.companies?.get(targetEnemy.squadIndex);
-
-          // Apply volley shots across distinct members of the attacking squad (a single-unit Hero takes at most 1 hit per volley, reduced by Hero armor %)
-          const maxHitsThisVolley =
-            targetEnemy.isHero || targetEnemy.unitTypeIdx === 5 || (targetComp && targetComp.memberIds.length <= 1)
-              ? 1
-              : volleyCount;
-          for (let v = 0; v < maxHitsThisVolley; v++) {
-            let victim = targetEnemy;
-            if (v > 0 && targetComp && targetComp.memberIds.length > 0) {
-              const candId =
-                targetComp.memberIds[(gameState.tick + v * 3) % targetComp.memberIds.length];
-              const candEnt = entitiesMap.get(candId);
-              if (candEnt && candEnt.hp > 0 && !candEnt.isGarrisoned) {
-                const dCand = fxHypot((candEnt.x - b.xFx) | 0, (candEnt.z - b.zFx) | 0);
-                if (dCand <= maxLockRangeFx) {
-                  victim = candEnt;
-                }
-              }
-            }
-
-            if (victim && victim.hp > 0) {
-              const isHeroVictim = Boolean(victim.isHero || victim.unitTypeIdx === 5);
-              const armorPct = isHeroVictim ? Math.max(0, Math.min(80, (victim.armor ?? 15) | 0)) : 0;
-              const resolvedTurretDmg = isHeroVictim
-                ? Math.max(4, Math.round((baseDamage * 0.55 * (100 - armorPct)) / 100))
-                : baseDamage;
-              victim.hp = Math.max(0, (victim.hp - resolvedTurretDmg) | 0);
-              victim.ticksSinceLastHit = 0;
-              if (targetComp) {
-                targetComp.ticksSinceLastCombat = 0;
-              }
-              if (victim.hp <= 0) {
-                victim.animState = AnimState.DIE;
-              }
-            }
-          }
-
-          b.turretCooldownTicks = fxRandomRange(gameState, reloadMin, reloadMax);
-
-          const tOff = Array.isArray(def?.turretOffset) ? def.turretOffset : [0, b.type === 'citadel' ? 11 : 8, 0];
-          const offXFx = Math.round((Number(tOff[0]) || 0) * FX_ONE) | 0;
-          const offYFx = Math.round((Number(tOff[1]) || (b.type === 'citadel' ? 11 : 8)) * FX_ONE) | 0;
-          const offZFx = Math.round((Number(tOff[2]) || 0) * FX_ONE) | 0;
-          gameState.pendingEvents.push({
-            tick: gameState.tick,
-            kind: 'TOWER_SHOT',
-            fromXFx: (b.xFx + offXFx) | 0,
-            fromYFx: (b.yFx + offYFx) | 0,
-            fromZFx: (b.zFx + offZFx) | 0,
-            toXFx: targetEnemy.x,
-            toYFx: (targetEnemy.y + FX_ONE) | 0,
-            toZFx: targetEnemy.z,
-            isBallista: b.type === 'ballista_tower',
-            extraArrows: Math.max(0, volleyCount - 1)
-          });
-        }
       }
     }
 

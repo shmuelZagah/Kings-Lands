@@ -1,18 +1,16 @@
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { ANIMATION_LAB_NAME } from '../../data/labNames.js';
-import { BUILDING_LEVEL_UPGRADE_FEATURES, ensureBuildingLevelUpgradesConfig, getCumulativeBuildingUpgradesAtLevel } from './buildingStudioAdapter.js';
-import { renderFirePointsHtml } from './firePointsPanel.js';
+import { renderFirePointsHtml, firePointsOf } from './firePointsPanel.js';
+import { getBuildingLevelCount } from '../../data/buildingParts.js';
 /**
  * Kings Lands — Buildings Tab Renderer for Units & Buildings Lab
  * (src/tools/units_buildings/buildingsTabRenderer.js)
  *
  * 100% English, concise labels (1-2 words per field) covering:
- * 1. Explicit toggle buttons on every building:
- *    - `Has Watchtower` (`hasWatchtowerSupport`)
- *    - `Has Levels` (`canAutoLevel`)
+ * 1. Explicit toggle buttons on every building: `Has Levels` (`canAutoLevel`) and `Has fire points` (shows the fire points panel).
  * 2. Building owns unit recruitment (`options`), including `Unlock Level`, `Train Time (s)`, `XP Reward`, and `Cost`.
- * 3. Editable `Turret / Ballista Socket (X, Y, Z)` (`turretOffset`) on the building roof/tower.
- * 4. Shared Universal Building Watchtower (`sharedBuildingWatchtower`) + Special Buildings (`watchtower`, `ballista_tower`, `infirmary`, `banner_house`).
+ * 3. Fire points (arrow shooting points) are the only way a building shoots (see firePointsPanel.js).
+ * 4. Special Buildings (`ballista_tower`, `infirmary`, `banner_house`) settings.
  */
 
 function bldNumInput(field, label, value, step = 1, min = 0, max = 99999) {
@@ -128,26 +126,14 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
   const bDef = stateManager.buildingsData.buildings?.[buildingId];
   if (!bDef) return `<div class="p-4 text-xs text-slate-400">Select a building from the list.</div>`;
 
-  const sharedWt = stateManager.buildingsData.sharedBuildingWatchtower || {
-    rangeMeters: 28,
-    damage: 10,
-    reloadMinTicks: 44,
-    reloadMaxTicks: 58,
-    volleyCount: 1,
-    elevationRangeBonusMeters: 6
-  };
-
   const allUnits = Object.values(stateManager.unitStatsData.units || {});
   const buildTimeSec = Math.round(((bDef.buildTimeTicks || 900) / 20) * 10) / 10;
   const arrowProtPct = Math.round((bDef.arrowProtectionPermille ?? 700) / 10);
   const meleeProtPct = Math.round((bDef.meleeProtectionPermille ?? 350) / 10);
   const options = Array.isArray(bDef.options) ? bDef.options : [];
   const hasLevels = Boolean(bDef.canAutoLevel);
-  const hasWatchtower =
-    bDef.hasWatchtowerSupport !== undefined
-      ? Boolean(bDef.hasWatchtowerSupport)
-      : (bDef.watchtowerLevel | 0) > 0 || Boolean(bDef.hasBuiltInTurret);
-  const tOff = Array.isArray(bDef.turretOffset) ? bDef.turretOffset : [0, 8.0, 0];
+  const hasFirePoints = firePointsOf(bDef).length > 0;
+  const levelCount = getBuildingLevelCount(bDef);
 
   return `
     <div class="flex flex-col gap-3 p-3 text-left" dir="ltr">
@@ -182,9 +168,9 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
         </div>
       </div>
 
-      <!-- Two Explicit Toggles: Has Levels & Has Watchtower + Leveling / Turret Socket -->
+      <!-- Two Explicit Toggles: Has Levels & Has fire points -->
       <div class="rounded-xl border border-sky-500/40 bg-slate-950/75 p-2.5 flex flex-col gap-2">
-        <span class="text-xs font-black text-sky-300">Levels & Watchtower Toggles</span>
+        <span class="text-xs font-black text-sky-300">Levels & Fire Points</span>
         <div class="grid grid-cols-2 gap-2">
           <button
             type="button"
@@ -200,26 +186,23 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
           </button>
           <button
             type="button"
-            id="ub-bld-toggle-has-wt"
+            id="ub-bld-toggle-has-fp"
             class="flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs font-extrabold transition cursor-pointer ${
-              hasWatchtower
+              hasFirePoints
                 ? 'border-amber-400 bg-amber-500/20 text-amber-200 shadow'
                 : 'border-slate-700 bg-slate-900 text-slate-400'
             }"
           >
-            <span>🗼 Has Watchtower</span>
-            <span class="rounded px-1.5 py-0.5 text-[10px] ${hasWatchtower ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'}">${hasWatchtower ? 'ON' : 'OFF'}</span>
+            <span>🏹 Has fire points</span>
+            <span class="rounded px-1.5 py-0.5 text-[10px] ${hasFirePoints ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'}">${hasFirePoints ? 'ON' : 'OFF'}</span>
           </button>
         </div>
 
         ${
           hasLevels
             ? (() => {
-                const maxLv = Math.max(2, Math.min(10, (bDef.maxLevel | 0) || 3));
+                const maxLv = levelCount;
                 const activeLv = Math.max(1, Math.min(maxLv, previewLevel | 0));
-                const upgMap = ensureBuildingLevelUpgradesConfig(bDef);
-                const cumNow = getCumulativeBuildingUpgradesAtLevel(bDef, activeLv);
-                const curStepCfg = activeLv >= 2 ? (upgMap[String(activeLv)] || {}) : {};
                 const lvButtonsHtml =
                   `<select id="ub-bld-preview-level-select" class="w-full rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-sky-300">
                         ${Array.from({ length: maxLv }, (_, idx) => {
@@ -227,33 +210,6 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
                           return `<option value="${lv}" ${lv === activeLv ? 'selected' : ''}>Level ${lv} ${lv >= 2 ? `(Upgrade Lv.${lv - 1} → Lv.${lv})` : '(Base Building)'}</option>`;
                         }).join('')}
                       </select>`;
-
-                const featHtml =
-                  activeLv === 1
-                    ? `<div class="text-[10px] text-slate-400">Level 1 is the base structure. Select <b>Lv.2 .. Lv.${maxLv}</b> above to configure cumulative visual upgrades & animations added at each level.</div>`
-                    : `<div class="flex flex-col gap-1 pt-1">
-                        <div class="text-[10px] font-bold text-amber-300">Cumulative Upgrades at Lv.${activeLv} (Transition Lv.${activeLv - 1} → Lv.${activeLv}):</div>
-                        ${BUILDING_LEVEL_UPGRADE_FEATURES.map((f) => {
-                          const unlockedEarlier = cumNow.unlockedAt[f.id] && cumNow.unlockedAt[f.id] < activeLv;
-                          const checkedHere = Boolean(curStepCfg[f.id]);
-                          return `
-                            <label class="flex items-center justify-between rounded border px-2 py-1 text-[10.5px] cursor-pointer ${
-                              unlockedEarlier
-                                ? 'border-emerald-500/40 bg-emerald-950/20 text-emerald-200'
-                                : checkedHere
-                                  ? 'border-sky-400/60 bg-sky-500/15 text-sky-200 font-bold'
-                                  : 'border-slate-800 bg-slate-900/70 text-slate-300'
-                            }">
-                              <span>${f.label}</span>
-                              ${
-                                unlockedEarlier
-                                  ? `<span class="text-[9.5px] font-bold text-emerald-400">✓ Inherited (Lv.${cumNow.unlockedAt[f.id]})</span>`
-                                  : `<input type="checkbox" data-bld-level-feat="${f.id}" data-bld-level-num="${activeLv}" ${checkedHere ? 'checked' : ''} class="accent-sky-400" />`
-                              }
-                            </label>
-                          `;
-                        }).join('')}
-                      </div>`;
 
                 return `
                   <div class="grid grid-cols-3 gap-2 pt-1">
@@ -263,41 +219,18 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
                     ${bldNumInput('xpPerLevel', 'XP / Level', bDef.xpPerLevel ?? 650, 50, 100, 5000)}
                     ${bldNumInput('hpPerLevelBonus', 'HP / Level', bDef.hpPerLevelBonus ?? 250, 50, 0, 2000)}
                   </div>
-                  <div class="border-t border-slate-800 pt-2 flex flex-col gap-1.5">
-                    <div class="flex items-center justify-between">
-                      <span class="text-[10px] font-extrabold text-sky-300">Preview & Configure Building Level</span>
-                      <span class="text-[9.5px] text-slate-400">Cumulative Visuals</span>
-                    </div>
+                  ${maxLv > 1 ? `<div class="border-t border-slate-800 pt-2 flex flex-col gap-1.5">
+                    <span class="text-[10px] font-extrabold text-sky-300">Preview Building Level</span>
                     ${lvButtonsHtml}
-                    ${featHtml}
-                  </div>
+                  </div>` : ''}
                 `;
               })()
             : ''
         }
 
-        ${
-          hasWatchtower && !Array.isArray(bDef.parts)
-            ? `
-          <div class="border-t border-slate-800 pt-2 flex flex-col gap-1.5">
-            <div class="grid grid-cols-3 gap-1.5">
-              ${bldNumInput('watchtowerX', 'Tower X (×radius)', bDef.watchtowerX ?? 0.56, 0.05, -1.5, 1.5)}
-              ${bldNumInput('watchtowerZ', 'Tower Z (×radius)', bDef.watchtowerZ ?? -0.52, 0.05, -1.5, 1.5)}
-              <div class="text-[9.5px] text-slate-400 self-end">Tower appears only from "Tower at Lv"</div>
-            </div>
-            <div class="grid grid-cols-4 gap-1.5">
-              ${bldNumInput('watchtowerLevel', 'Tower at Lv', Math.max(1, bDef.watchtowerLevel || 1), 1, 1, 10)}
-              ${bldNumInput('turretOffset.0', 'Muzzle X', tOff[0] ?? 0, 0.2, -10, 10)}
-              ${bldNumInput('turretOffset.1', 'Muzzle Y', tOff[1] ?? 8.0, 0.2, 1, 25)}
-              ${bldNumInput('turretOffset.2', 'Muzzle Z', tOff[2] ?? 0, 0.2, -10, 10)}
-            </div>
-          </div>
-        `
-            : ''
-        }
       </div>
 
-      ${renderFirePointsHtml(bDef, sharedWt, uiState.selectedFirePointId)}
+      ${hasFirePoints ? renderFirePointsHtml(bDef, null, uiState.selectedFirePointId) : ''}
 
       ${(() => {
         const sk = dataRegistry.getBuildingSkin(bDef.id);
@@ -379,48 +312,16 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
         </div>
       </div>
 
-      <!-- Universal Watchtower of All Upgraded Buildings -->
-      <div class="rounded-xl border border-amber-400/40 bg-slate-950/75 p-2.5 flex flex-col gap-2">
-        <span class="text-xs font-black text-amber-300">Shared Building Watchtower (All Buildings)</span>
-        <div class="grid grid-cols-4 gap-1.5">
-          <label class="flex flex-col gap-0.5">
-            <span class="text-[10px] text-slate-400">Range (m)</span>
-            <input type="number" data-shared-wt="rangeMeters" value="${sharedWt.rangeMeters ?? 28}" min="5" max="120" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
-          </label>
-          <label class="flex flex-col gap-0.5">
-            <span class="text-[10px] text-slate-400">Damage</span>
-            <input type="number" data-shared-wt="damage" value="${sharedWt.damage ?? 10}" min="1" max="500" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
-          </label>
-          <label class="flex flex-col gap-0.5">
-            <span class="text-[10px] text-slate-400">Reload (t)</span>
-            <input type="number" data-shared-wt="reloadMinTicks" value="${sharedWt.reloadMinTicks ?? 44}" min="5" max="200" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
-          </label>
-          <label class="flex flex-col gap-0.5">
-            <span class="text-[10px] text-slate-400">Volley</span>
-            <input type="number" data-shared-wt="volleyCount" value="${sharedWt.volleyCount ?? 1}" min="1" max="10" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
-          </label>
-        </div>
-      </div>
-
       <!-- Special Building Parameters (Watchtower / Ballista Tower / Citadel / Infirmary / Banner House) -->
       ${
-        buildingId === 'watchtower' || buildingId === 'ballista_tower' || buildingId === 'citadel'
+        buildingId === 'watchtower' || buildingId === 'ballista_tower'
           ? `
         <div class="rounded-xl border border-amber-500/60 bg-amber-500/10 p-2.5 flex flex-col gap-2">
           <span class="text-xs font-black text-amber-300">
-            ${buildingId === 'ballista_tower' ? 'Ballista Tower & Garrison Settings' : buildingId === 'watchtower' ? 'Watchtower & Garrison Settings' : 'Citadel Stronghold Turret'}
+            ${buildingId === 'ballista_tower' ? 'Ballista Tower & Garrison Settings' : 'Watchtower & Garrison Settings'}
           </span>
           <div class="grid grid-cols-3 gap-2">
-            ${bldNumInput('turretRangeMeters', 'Range (m)', bDef.turretRangeMeters ?? 28, 1, 5, 180)}
-            ${bldNumInput('turretDamage', 'Damage', bDef.turretDamage ?? 12, 1, 1, 500)}
-            ${bldNumInput('turretVolleyCount', 'Volley', bDef.turretVolleyCount ?? 1, 1, 1, 12)}
-            ${bldNumInput('turretReloadMinTicks', 'Reload Min', bDef.turretReloadMinTicks ?? 40, 2, 4, 200)}
-            ${bldNumInput('turretReloadMaxTicks', 'Reload Max', bDef.turretReloadMaxTicks ?? 54, 2, 4, 240)}
-            ${
-              buildingId !== 'citadel'
-                ? bldNumInput('maxGarrison', 'Max Squads (0=No Slits)', bDef.maxGarrison ?? 0, 1, 0, 6)
-                : bldNumInput('garrisonElevationRangeBonusMeters', 'Height Bonus (m)', bDef.garrisonElevationRangeBonusMeters ?? 6, 1, 0, 40)
-            }
+            ${bldNumInput('maxGarrison', 'Max Squads (0=No Slits)', bDef.maxGarrison ?? 0, 1, 0, 6)}
           </div>
           ${
             buildingId === 'ballista_tower'

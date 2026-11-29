@@ -34,3 +34,10 @@ Only buildings with STORED `parts` use them (buildings without are untouched, so
 - **Studio (animation lab, Rig):** add / move / group / delete model parts, groups, the exit point; move fire points (it cannot add or delete them or edit stats).
 - **Units & Buildings lab, Buildings tab, "Fire points":** add / delete fire points, base stats, the level a point first appears (`minLevel`) and per-level modifiers (`levelStats`, only the edited stats). Editing a building that still has the old built-in tower converts it to stored parts first.
 - Rendering in the game: model parts follow the body, nested by group; appear when the building reaches their level (also when it levels up while the match runs); the old built-in tower is not drawn once a building has stored parts; parts keep their proportions while the body rises during construction and appear at 70% progress.
+
+## Levels, level clips and glb detail (round 12)
+- Number of levels: `getBuildingLevelCount(bDef)` (src/data/buildingParts.js) — 1 when "Has levels" is off, else `maxLevel` (1–10). Every level selector uses it.
+- Fire points are the only way a building shoots; `b.hasWatchtower` means "has an active fire point at its level". The old tower fields no longer exist (migrated into `parts`).
+- Level decorations (gilded roof, braziers, buttresses) were removed.
+- Clips: no `level_up`. `build_construct` is the level entry. Per-level versions are stored as `<type>_human_<clip>_lv<N>` (N >= 2); the game uses the level version if it exists, else the base clip. Entering level N plays `build_construct_lv<N>` only if it exists.
+- glb parts: the stored model is full quality (max 16,000 tris at import); `model.detail` (`original|high|medium|low|custom` + `customBudget`) is applied at render time (`src/tools/studio/buildingGlbRender.js`).

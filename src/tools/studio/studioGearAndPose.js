@@ -29,6 +29,7 @@ import {
   normalizeGlbCategory,
   prepareGlbAssetForImport,
   syncLibraryFromBuildings,
+  syncLibraryFromMaps,
   upsertGlbLibraryEntry
 } from './buildingGlbLibrary.js';
 /**
@@ -56,6 +57,7 @@ import {
  */
 
 import * as THREE from 'three';
+import { getSavedMapsList } from '../map_editor/mapStateManager.js';
 import { updateBowstringRig } from '../../render/modelFactory.js';
 import { buildSculptedArrowGeometry, spawn3DSpellEffect } from '../../render/worldEffectsRenderer.js';
 import { Animator3D } from '../../render/animator3d.js';
@@ -198,7 +200,7 @@ export const studioGearAndPoseMethods = {
       this._rigImportState = {
         file: null,
         name: '',
-        detail: 'medium',
+        detail: 'original',
         custom: '',
         fitSize: 4,
         category: 'General',
@@ -212,6 +214,7 @@ export const studioGearAndPoseMethods = {
     if (!this._glbLibrarySynced) {
       this._glbLibrarySynced = true;
       syncLibraryFromBuildings(this.ubStateManager?.buildingsData);
+      try { syncLibraryFromMaps(getSavedMapsList()); } catch (_) {}   // objects imported in the map editor
     }
     return loadGlbLibrary();
   },
@@ -781,19 +784,6 @@ export const studioGearAndPoseMethods = {
         o.material.needsUpdate = true;
       });
     }
-    const bId = u.buildingId || this.currentUnitId;
-    if (this._studioBuildingActor?.turretGroup && bId !== 'watchtower' && bId !== 'ballista_tower') {
-      const wtPart = parts.find((p) => p.id === 'watchtower');
-      if (wtPart) {
-        const wtVisible = isPartEffectivelyActive(parts, wtPart, lv) && !isPartHiddenByEye(parts, wtPart, this._hiddenPartIds);
-        this._studioBuildingActor.turretGroup.visible = wtVisible;
-      } else {
-        const bDef = this.ubStateManager?.buildingsData?.buildings?.[bId];
-        if (Array.isArray(bDef?.parts)) {
-          this._studioBuildingActor.turretGroup.visible = false;
-        }
-      }
-    }
   },
 
   /** Attach rendered meshes for building `model` parts (GLB + custom primitive shapes) without duplicating on rebuild. */
@@ -817,9 +807,8 @@ export const studioGearAndPoseMethods = {
           if (ch.isMesh && !ch.userData?._studioPartVisual) ch.visible = false;
         }
         const fitSize = Math.max(0.1, Number(p.model.fitSize) || 4);
-        const cacheId = `${p.model.ref || p.id}__fit_${fitSize}`;
-        import('../map_editor/mapStateManager.js')
-          .then((m) => m.loadTexturedGlbTemplate({ id: cacheId, glbBase64: p.model.glbBase64, fitSize }))
+        import('./buildingGlbRender.js')
+          .then((m) => m.loadBuildingGlbTemplate(p.model, fitSize))
           .then((tpl) => {
             if (!tpl || this.currentUnitGroup !== group || gen !== this._attachPartGen || !joint.parent) return;
             this._clearPartJointVisuals(joint);
@@ -870,8 +859,6 @@ export const studioGearAndPoseMethods = {
       const prepared = await prepareGlbAssetForImport(file, {
         name: customName,
         category: targetCat,
-        detail: imp.detail || 'medium',
-        customBudget: imp.custom || '',
         fitSize
       });
       if (prepared.glbByteLength > 3 * 1024 * 1024) {
@@ -1129,7 +1116,7 @@ export const studioGearAndPoseMethods = {
   },
 
   _setPartField(field, raw) {
-    if (!['name', 'enabled', 'minLevel', 'maxLevel', 'fitSize'].includes(field)) return;
+    if (!['name', 'enabled', 'minLevel', 'maxLevel', 'fitSize', 'detail', 'customBudget'].includes(field)) return;
     const u = this.unitsData?.units?.[this.currentUnitId];
     const p = (u?.parts || []).find((q) => q.id === this.selectedSocketName);
     if (!p) return;
@@ -1138,11 +1125,13 @@ export const studioGearAndPoseMethods = {
     if (field === 'name') p.name = String(raw).trim() || p.id;
     else if (field === 'enabled') p.enabled = Boolean(raw);
     else if (field === 'fitSize') { if (!(Number(raw) > 0.05) || !p.model) return; p.model.fitSize = Number(raw); }
+    else if (field === 'detail') { if (!p.model) return; p.model.detail = String(raw); if (raw !== 'custom') delete p.model.customBudget; else if (!(Number(p.model.customBudget) >= 200)) p.model.customBudget = 6000; }
+    else if (field === 'customBudget') { if (!p.model) return; p.model.customBudget = Number(raw); }
     else if (field === 'maxLevel') p.maxLevel = raw === '' ? null : Number(raw);
     else p[field] = Number(raw);
     const bad = validateParts({ parts: u.parts }).filter((i) => i.level === 'error');
     if (bad.length) { Object.assign(p, JSON.parse(before)); this._toast(bad[0].message, 4000); this._renderRigPanel(); return; }
-    this._partsChanged({ respawn: field === 'fitSize' });
+    this._partsChanged({ respawn: field === 'fitSize' || field === 'detail' || field === 'customBudget' });
     this._applyPartLevelVisibility();
   },
 
@@ -1252,12 +1241,19 @@ export const studioGearAndPoseMethods = {
     this._toast(added.length ? `Carrying: ${added.map((a) => `${a.id} on ${a.socket}`).join(', ')}` : 'Nothing to stow (the other loadouts hold no other weapon, or no free carry point).');
   },
 
+  /** Buildings: at preview level N >= 2 every clip also gets its own "Level N version" (`<clip>_lv<N>`), edited like any other clip. */
+  _withLevelClips(list) {
+    const lv = Math.max(1, this.buildingPreviewLevel | 0 || 1);
+    if (lv < 2) return list;
+    return list.flatMap((c) => [c, `${c}_lv${lv}`]);
+  },
+
   /** Actions this unit can play = granted by what it carries (weaponRules.js), plus any it already uses (flagged). */
   /** Actions of the gear set being edited: what the weapons in its hands open (+ default attack). Another set's weapons do not count. */
   _moveList() {
     const data = this.unitsData, u = data.units?.[this.currentUnitId];
     if (this.entityCategory === "buildings" || u?.isBuildingEntity) {
-      return Array.isArray(u?.allowedBuildingClips) ? [...u.allowedBuildingClips] : [...BUILDING_STUDIO_CLIPS];
+      return this._withLevelClips(Array.isArray(u?.allowedBuildingClips) ? [...u.allowedBuildingClips] : [...BUILDING_STUDIO_CLIPS]);
     }
     const isMounted = Boolean(u?.mountHierarchy || u?.locomotionAnim?.includes("gallop"));
     const list = isMounted
@@ -1285,10 +1281,11 @@ export const studioGearAndPoseMethods = {
     if (this.entityCategory === "buildings" || u?.isBuildingEntity) {
       const bClips = Array.isArray(u?.allowedBuildingClips) ? u.allowedBuildingClips : BUILDING_STUDIO_CLIPS;
       const why = {};
-      for (const bClip of bClips) {
-        why[bClip] = ["Building animation clip"];
+      const withLv = this._withLevelClips([...bClips]);
+      for (const bClip of withLv) {
+        why[bClip] = [/_lv\d+$/.test(bClip) ? "Level version (inherits the base clip until you edit it)" : "Building animation clip"];
       }
-      return { list: [...bClips], notes: {}, why };
+      return { list: withLv, notes: {}, why };
     }
     const { actions, why } = grantedActions(data, asLoadout(u, this.currentLoadout), ACTION_CLIPS);
     const set = new Set(actions);
@@ -1690,7 +1687,7 @@ export const studioGearAndPoseMethods = {
             }).join('')}
           </select>
         </div>
-        <div class="text-[11px] text-slate-300">Select a building joint (${shownJoints}) to animate construction, level-up transitions, and destruction.</div>
+        <div class="text-[11px] text-slate-300">Select a building joint (${shownJoints}) to animate construction (level entry), idle and destruction.</div>
       </div>
       ${this._skinsGridHtml()}`;
       const tabBtn = this.rootContainer.querySelector('#tab-gear'); if (tabBtn) tabBtn.textContent = 'Skins';
@@ -1700,6 +1697,8 @@ export const studioGearAndPoseMethods = {
         this._spawnStudioUnit();
         this._renderGearPanel();
         this._renderRigPanel();
+        this._actionListMemo = null;
+        this.timelineEditor?.refresh?.();
       });
       return;
     }

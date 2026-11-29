@@ -81,13 +81,14 @@ export const studioControlsAndLoopMethods = {
           const map = {
             build_construct: 'Construction (build_construct)',
             idle: 'Standing Idle (idle)',
-            level_up: 'Level Up / Upgrade (level_up)',
             recruit_spawn: 'Recruiting / Gate Open (recruit_spawn)',
             damage_stage_1: 'Damaged Stage 1 (damage_stage_1)',
             damage_stage_2: 'Damaged Stage 2 (damage_stage_2)',
             collapse_destroy: 'Collapse / Destroyed (collapse_destroy)',
             victory_cheer: 'Victory Cheer! 🎉 (victory_cheer)'
           };
+          const lvm = /^(.+)_lv(\d+)$/.exec(base);
+          if (lvm) return `${map[lvm[1]] || lvm[1]} · Level ${lvm[2]} version${lvm[1] === 'build_construct' ? ' (entering Lv.' + lvm[2] + ')' : ''}`;
           return map[base] || base;
         }
         return base;
@@ -148,6 +149,35 @@ export const studioControlsAndLoopMethods = {
           this._toast(`נמחקה וריאציה v${varIdx}`);
         }
         return ok;
+      },
+      getLevelVersionInfo: (base) => {
+        const lv = Math.max(1, this.buildingPreviewLevel | 0 || 1);
+        const m = /^(.+)_lv(\d+)$/.exec(base);
+        if (m) return { isLevelClip: true, level: Number(m[2]), baseClip: m[1] };
+        if (lv < 2) return null;
+        const exists = Boolean(this.unitsData.animations?.keyframes?.[`${this.currentUnitId}_${this.currentFaction}_${base}_lv${lv}`]);
+        return { isLevelClip: false, level: lv, exists };
+      },
+      onCreateLevelVersion: (base) => {
+        const lv = Math.max(2, this.buildingPreviewLevel | 0 || 2);
+        this._beginEdit('create-level-clip');
+        const name = `${base}_lv${lv}`;
+        const res = ensureKeyframeClip(data(), this.currentUnitId, this.currentFaction, name, 'unit', 1);
+        this.stateManager.scheduleSave();
+        this._actionListMemo = null;
+        this._toast(`Created Level ${lv} version (${res.name})`);
+        return name;
+      },
+      onDeleteLevelVersion: (base) => {
+        const m = /^(.+)_lv(\d+)$/.exec(base);
+        if (!m) return null;
+        this._beginEdit('delete-level-clip');
+        const kf = data().animations?.keyframes || {};
+        delete kf[`${this.currentUnitId}_${this.currentFaction}_${base}`];
+        this.stateManager.scheduleSave();
+        this._actionListMemo = null;
+        this._toast(`Deleted Level ${m[2]} version - the base clip is used again`);
+        return m[1];
       },
       ensureClip: (base) => {
         const tl = this.timelineEditor;
@@ -652,6 +682,8 @@ export const studioControlsAndLoopMethods = {
         this._spawnStudioUnit();
         this._renderRigPanel();
         this._renderGearPanel();
+        this._actionListMemo = null;
+        this.timelineEditor?.refresh?.();
         return;
       }
       const en = e.target.closest('[data-part-enabled]');

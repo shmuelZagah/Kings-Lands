@@ -263,6 +263,20 @@ const LEGACY_SPELL_ID_ALIASES = Object.freeze({
 const normalizeSpellId = (spellId) => (spellId ? LEGACY_SPELL_ID_ALIASES[spellId] || spellId : null);
 const r4 = (n) => Math.round(Number(n) * 10000) / 10000;
 
+const LEGACY_BUILDING_TOWER_KEYS = [
+  'hasBuiltInTurret',
+  'turretRangeMeters',
+  'turretDamage',
+  'turretReloadMinTicks',
+  'turretReloadMaxTicks',
+  'turretVolleyCount',
+  'turretOffset',
+  'garrisonElevationRangeBonusMeters',
+  'watchtowerLevel',
+  'watchtowerX',
+  'watchtowerZ',
+  'hasWatchtowerSupport'
+];
 normalizeAndSyncBundle(
   {
     unitsVisuals: BASELINE_UNITS_VISUALS,
@@ -335,20 +349,6 @@ function sanitizeHeroParameters(h) {
   }
 }
 
-const LEGACY_BUILDING_TOWER_KEYS = [
-  'hasBuiltInTurret',
-  'turretRangeMeters',
-  'turretDamage',
-  'turretReloadMinTicks',
-  'turretReloadMaxTicks',
-  'turretVolleyCount',
-  'turretOffset',
-  'garrisonElevationRangeBonusMeters',
-  'watchtowerLevel',
-  'watchtowerX',
-  'watchtowerZ',
-  'hasWatchtowerSupport'
-];
 
 function hasLegacyTowerConfig(bDef) {
   if (!bDef || typeof bDef !== 'object') return false;
