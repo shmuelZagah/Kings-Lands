@@ -195,6 +195,8 @@ export class TimelineEditor {
 
   getPropValue(joint, prop, t = this.scrubNormTime) { return KT.sampleProp(this._track(joint), prop, t); }
 
+  getPropQuat(joint, t = this.scrubNormTime) { return KT.sampleRotQuat(this._track(joint), t); }
+
   _before(tag) { this.callbacks.onBeforeEdit?.(tag); }
 
   _modified() { this.callbacks.onTimelineModified?.(); }
@@ -290,13 +292,13 @@ export class TimelineEditor {
    *  - animated property -> write / update the key at the playhead
    *  - static property   -> change the constant for the whole clip
    */
-  editProp(joint, prop, value) {
+  editProp(joint, prop, value, q = null) {
     if (!this.canKeyframe()) return false;
     const clip = this.getWriteClip();
     if (!clip) return false;
     const track = this._writeTrack(joint);
-    if (KT.isAnimated(track, prop) || this.scrubNormTime > KT.EPS_T) KT.setKey(track, prop, this.scrubNormTime, value, { clampEnd: Boolean(clip.clampWhenFinished) });
-    else KT.setStatic(track, prop, value);
+    if (KT.isAnimated(track, prop) || this.scrubNormTime > KT.EPS_T) KT.setKey(track, prop, this.scrubNormTime, value, { clampEnd: Boolean(clip.clampWhenFinished), q });
+    else KT.setStatic(track, prop, value, q);
     this._cleanup(joint);
     this._renderSheet();
     this._modified();
@@ -318,7 +320,8 @@ export class TimelineEditor {
       if (!ok) return false;
       this._before('stopwatch');
       const value = this.getPropValue(joint, prop, t);
-      KT.clearProp(this._writeTrack(joint), prop, value);
+      const q = prop === 'rot' ? this.getPropQuat(joint, t) : null;
+      KT.clearProp(this._writeTrack(joint), prop, value, q);
       this._cleanup(joint);
       this.selectedKeys = new Set([...this.selectedKeys].filter((id) => !id.startsWith(`${joint}|${prop}|`)));
     } else {
@@ -326,7 +329,8 @@ export class TimelineEditor {
       const clip = this.getWriteClip();
       if (!clip) return false;
       const value = this.getPropValue(joint, prop, t);
-      KT.setKey(this._writeTrack(joint), prop, t, value, { clampEnd: Boolean(clip.clampWhenFinished) });
+      const q = prop === 'rot' ? this.getPropQuat(joint, t) : null;
+      KT.setKey(this._writeTrack(joint), prop, t, value, { clampEnd: Boolean(clip.clampWhenFinished), q });
     }
     this.expanded.add(joint);
     this._selectRow(joint, prop);
@@ -346,13 +350,14 @@ export class TimelineEditor {
         if (!KT.isAnimated(track, prop)) continue;
         const a = KT.sampleProp(track, prop, 0);
         const b = KT.sampleProp(track, prop, 1);
-        if ([0, 1, 2].some((i) => Math.abs(a[i] - b[i]) > 1e-4)) todo.push({ joint, prop, a });
+        const qa = prop === 'rot' ? KT.sampleRotQuat(track, 0) : null;
+        if ([0, 1, 2].some((i) => Math.abs(a[i] - b[i]) > 1e-4)) todo.push({ joint, prop, a, q: qa });
       }
     }
     if (!todo.length) return 0;
     this._before('loop');
     const w = this.getWriteClip();
-    for (const { joint, prop, a } of todo) KT.setKey(this._writeTrack(joint), prop, 1, a, { clampEnd: false });
+    for (const { joint, prop, a, q } of todo) KT.setKey(this._writeTrack(joint), prop, 1, a, { clampEnd: false, q });
     this.refresh();
     this._modified();
     return todo.length;
@@ -370,11 +375,17 @@ export class TimelineEditor {
   _mirrorOne(src, dst, clip) {
     const from = clip.tracks?.[src];
     if (!from || !from.length) return false;
-    clip.tracks[dst] = from.map((k) => ({
-      ...JSON.parse(JSON.stringify(k)),
-      pos: [-k.pos[0], k.pos[1], k.pos[2]],
-      rot: [k.rot[0], -k.rot[1], -k.rot[2]]
-    }));
+    clip.tracks[dst] = from.map((k) => {
+      const cloned = {
+        ...JSON.parse(JSON.stringify(k)),
+        pos: [-k.pos[0], k.pos[1], k.pos[2]],
+        rot: [k.rot[0], -k.rot[1], -k.rot[2]]
+      };
+      if (Array.isArray(cloned.q) && cloned.q.length === 4) {
+        cloned.q = [cloned.q[0], -cloned.q[1], -cloned.q[2], cloned.q[3]];
+      }
+      return cloned;
+    });
     return true;
   }
 
@@ -486,13 +497,29 @@ export class TimelineEditor {
     if (items.length > 0) {
       const t0 = Math.min(...items.map((i) => i.t));
       this.clipboard = {
-        items: items.map((i) => ({ joint: i.joint, prop: i.prop, dt: i.t - t0, value: [...i.key[i.prop]], easing: i.key.easing || 'smooth' }))
+        items: items.map((i) => ({
+          joint: i.joint,
+          prop: i.prop,
+          dt: i.t - t0,
+          value: [...i.key[i.prop]],
+          q: i.prop === 'rot' && Array.isArray(i.key.q) ? [...i.key.q] : null,
+          easing: i.key.easing || 'smooth'
+        }))
       };
       return items.length;
     }
     const joint = this.selectedJointName;
     const props = this.selectedRow && this.selectedRow.joint === joint && this.selectedRow.prop ? [this.selectedRow.prop] : KT.PROPS;
-    this.clipboard = { items: props.map((p) => ({ joint, prop: p, dt: 0, value: this.getPropValue(joint, p), easing: 'smooth' })) };
+    this.clipboard = {
+      items: props.map((p) => ({
+        joint,
+        prop: p,
+        dt: 0,
+        value: this.getPropValue(joint, p),
+        q: p === 'rot' ? this.getPropQuat(joint) : null,
+        easing: 'smooth'
+      }))
+    };
     return props.length;
   }
 
@@ -516,7 +543,7 @@ export class TimelineEditor {
       const t = this.scrubNormTime + item.dt;
       if (t > 1 + 1e-6 || (names && !names.includes(joint))) continue;
       const track = this._writeTrack(joint);
-      const key = KT.setKey(track, item.prop, t, item.value, { clampEnd: Boolean(clip.clampWhenFinished) });
+      const key = KT.setKey(track, item.prop, t, item.value, { clampEnd: Boolean(clip.clampWhenFinished), q: item.q || null });
       key.easing = item.easing;
       pasted.add(kid(joint, item.prop, key.t));
       this.expanded.add(joint);

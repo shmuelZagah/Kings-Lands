@@ -15,8 +15,9 @@ import { resolveBuildingClip } from '../tools/studio/clipResolver.js';   // the 
  */
 
 import * as THREE from 'three';
-import { toFx, toFloat } from '../core/fx.js';
-import { sampleTerrainHeightFx } from '../sim/gameState.js';
+import { sampleTerrainMeshHeightMeters } from '../sim/gameState.js';
+import { applyObjectQuat, composeQuat, eulerXYZToQuat } from '../tools/studio/rotationMath.js';
+import { assetMemoryManager } from '../data/assetMemoryManager.js';
 import {
   BUILDINGS_WITH_DOORS,
   addCourtyardGateFence,
@@ -147,7 +148,8 @@ export function mergeStaticGroupMeshesByMaterial(group, { castShadow = true, rec
 
 export class BuildingModelFactory {
   constructor() {
-    this._sharedMaterials = new Map();
+    this._sharedMaterials = assetMemoryManager.materials;
+    this._skinGeoCache = assetMemoryManager.geometries;
     this.buildingsSource = null;
     this.buildingVisualsSource = null;
     this.skinsSource = null;
@@ -160,12 +162,7 @@ export class BuildingModelFactory {
   }
 
   clearCaches() {
-    if (this._skinGeoCache) {
-      for (const geo of this._skinGeoCache.values()) {
-        try { geo.dispose?.(); } catch (_) {}
-      }
-      this._skinGeoCache.clear();
-    }
+    assetMemoryManager.invalidateGeometryPrefix('bldskin:');
   }
 
   _getBuildingsData() {
@@ -197,8 +194,8 @@ export class BuildingModelFactory {
   }
 
   _skinGeometry(type, skin) {
-    this._skinGeoCache = this._skinGeoCache || new Map();
-    const key = `${type}:${skin.id}:${skin.mesh.faces.length}:${skin.mesh.vertices.length}`;
+    this._skinGeoCache = this._skinGeoCache || assetMemoryManager.geometries;
+    const key = `bldskin:${type}:${skin.id}:${skin.mesh.faces.length}:${skin.mesh.vertices.length}`;
     let geo = this._skinGeoCache.get(key);
     if (geo) return geo;
     const { vertices, faces, colors } = skin.mesh;
@@ -371,7 +368,7 @@ export class BuildingModelFactory {
       if (hasWorldCoords) {
         const sx = worldCenterX + Math.cos(midAngle) * innerR;
         const sz = worldCenterZ - Math.sin(midAngle) * innerR;
-        const segGroundY = toFloat(sampleTerrainHeightFx(toFx(sx), toFx(sz), true));
+        const segGroundY = sampleTerrainMeshHeightMeters(sx, sz, true);
         segMesh.position.y = segGroundY - centerGroundY + 0.22;
       }
 
@@ -481,24 +478,40 @@ export class BuildingModelFactory {
     const sampledPose = activeBldClip ? sampleClipPose(activeBldClip, normT) : null;
 
     if (actor.bodyGroup) {
-      // Rig-mode edit from the Studio (building definition `studioRig.torso`): the rest rotation/size of the whole body.
+      // Rig-mode edits from the Studio (pelvis + torso `studioRig` relative to default [0, 0.12, 0]): rest transform of the whole body.
+      const rigP = bDef?.studioRig?.pelvis;
       const rigT = bDef?.studioRig?.torso;
-      const rigS = rigT?.scale || [1, 1, 1];
-      actor.bodyGroup.scale.set(scaleXZ * (rigS[0] ?? 1), scaleY * (rigS[1] ?? 1), scaleXZ * (rigS[2] ?? 1));
+      const rigPS = rigP?.scale || [1, 1, 1];
+      const rigTS = rigT?.scale || [1, 1, 1];
+      actor.bodyGroup.scale.set(
+        scaleXZ * (rigPS[0] ?? 1) * (rigTS[0] ?? 1),
+        scaleY * (rigPS[1] ?? 1) * (rigTS[1] ?? 1),
+        scaleXZ * (rigPS[2] ?? 1) * (rigTS[2] ?? 1)
+      );
       if (actor.partsRoot) {   // parts keep their proportions while the body rises (the body is squashed in Y by the build progress)
         actor.partsRoot.scale.set(1, 1 / Math.max(0.05, scaleY), 1);
         actor.partsRoot.visible = isComp || hasBuildClip || baseProgress >= 0.7;   // they appear when the building is nearly done
       }
+      const rigPPos = rigP?.pos ? [rigP.pos[0] || 0, (rigP.pos[1] ?? 0.12) - 0.12, rigP.pos[2] || 0] : [0, 0, 0];
+      const rigTPos = rigT?.pos ? [rigT.pos[0] || 0, (rigT.pos[1] ?? 0.12) - 0.12, rigT.pos[2] || 0] : [0, 0, 0];
+      const pPos = sampledPose?.pelvis?.pos || [0, 0, 0];
       const tPos = sampledPose?.torso?.pos || [0, 0, 0];
-      const tRot = sampledPose?.torso?.rot || [0, 0, 0];
-      const pRot = sampledPose?.pelvis?.rot || [0, 0, 0];
-      actor.bodyGroup.position.set(tPos[0] || 0, tPos[1] || 0, tPos[2] || 0);   // no clamp: the Studio shows the same (build_construct rises from -1.2)
-      const rigR = rigT?.rot || [0, 0, 0];
-      actor.bodyGroup.rotation.set(
-        (tRot[0] || 0) + (pRot[0] || 0) + (rigR[0] || 0),
-        (tRot[1] || 0) + (pRot[1] || 0) + (rigR[1] || 0),
-        (tRot[2] || 0) + (pRot[2] || 0) + (rigR[2] || 0)
-      );
+      actor.bodyGroup.position.set(
+        (rigPPos[0] || 0) + (rigTPos[0] || 0) + (pPos[0] || 0) + (tPos[0] || 0),
+        (rigPPos[1] || 0) + (rigTPos[1] || 0) + (pPos[1] || 0) + (tPos[1] || 0),
+        (rigPPos[2] || 0) + (rigTPos[2] || 0) + (pPos[2] || 0) + (tPos[2] || 0)
+      );   // no clamp: matches Studio exact offset relative to ground
+
+      const qRigP = rigP?.rot ? eulerXYZToQuat(rigP.rot) : [0, 0, 0, 1];
+      const qRigT = rigT?.rot ? eulerXYZToQuat(rigT.rot) : [0, 0, 0, 1];
+      const qPelvis = sampledPose?.pelvis?.hasQuat
+        ? [sampledPose.pelvis.qx, sampledPose.pelvis.qy, sampledPose.pelvis.qz, sampledPose.pelvis.qw]
+        : sampledPose?.pelvis?.rot ? eulerXYZToQuat(sampledPose.pelvis.rot) : [0, 0, 0, 1];
+      const qTorso = sampledPose?.torso?.hasQuat
+        ? [sampledPose.torso.qx, sampledPose.torso.qy, sampledPose.torso.qz, sampledPose.torso.qw]
+        : sampledPose?.torso?.rot ? eulerXYZToQuat(sampledPose.torso.rot) : [0, 0, 0, 1];
+      const qBody = composeQuat(composeQuat(qRigP, qPelvis), composeQuat(qRigT, qTorso));
+      applyObjectQuat(actor.bodyGroup, qBody);
       if (!sampledPose && bldState.isCompleted) {
         if (hpRatio < 0.35) {
           actor.bodyGroup.rotation.z = 0.045;
@@ -516,7 +529,12 @@ export class BuildingModelFactory {
         const rest = holder.userData.rest;
         const tr = sampledPose?.[id];
         holder.position.set(rest.pos[0] + (tr?.pos?.[0] || 0), rest.pos[1] + (tr?.pos?.[1] || 0), rest.pos[2] + (tr?.pos?.[2] || 0));
-        holder.rotation.set(rest.rot[0] + (tr?.rot?.[0] || 0), rest.rot[1] + (tr?.rot?.[1] || 0), rest.rot[2] + (tr?.rot?.[2] || 0));
+        const qRest = eulerXYZToQuat(rest.rot);
+        const qDelta = tr?.hasQuat
+          ? [tr.qx, tr.qy, tr.qz, tr.qw]
+          : eulerXYZToQuat(tr?.rot || [0, 0, 0]);
+        const qOut = composeQuat(qRest, qDelta);
+        applyObjectQuat(holder, qOut);
       }
     }
 

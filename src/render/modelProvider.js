@@ -13,6 +13,9 @@ import { dataRegistry } from '../data/dataRegistry.js';
 import { partsActiveAtLevel } from '../data/buildingParts.js';
 import { applySkinColors, getFactionColors } from '../tools/studio/skinUtils.js';
 import { MAIN_LOADOUT, equipmentOf } from '../tools/studio/weaponRules.js';
+import { assetMemoryManager } from '../data/assetMemoryManager.js';
+
+export { assetMemoryManager };
 
 let _combinedVisuals = dataRegistry.getCombinedVisuals();
 const _modelFactory = new ModelFactory(_combinedVisuals);
@@ -286,9 +289,14 @@ export function createHeroModel(
   return group;
 }
 
+export function getAssetMemoryManager() {
+  return assetMemoryManager;
+}
+
 export const modelProvider = {
   getModelFactory,
   getBuildingModelFactory,
+  getAssetMemoryManager,
   getCombinedVisuals,
   subscribe,
   refreshFromRegistry,

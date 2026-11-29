@@ -15,6 +15,7 @@
 
 import * as THREE from 'three';
 import { initGlbLibrary, loadGlbLibrary, upsertGlbLibraryEntry, getGlbLibraryCategories, normalizeGlbCategory, deleteGlbCategory } from '../studio/buildingGlbLibrary.js';
+import { assetMemoryManager } from '../../data/assetMemoryManager.js';
 import { toFx, toFloat } from '../../core/fx.js';
 import { sampleTerrainHeightFx } from '../../sim/nav/grid.js';
 import { generateDeterministicTreesFx, generateDeterministicMinesFx } from '../../sim/world/worldGen.js';
@@ -1067,13 +1068,16 @@ export class MapEditorApp {
 
   /** The one shared object library (same store as the animation lab's GLB library): everything imported here is visible there. */
   _registerAssetInLibrary(asset) {
-    if (!asset || asset.kind !== 'glb_textured' || !asset.glbBase64) return;
+    if (!asset || asset.kind !== 'glb_textured') return;
+    if (!asset.glbBase64 && !asset.hash && !asset.remoteUrl) return;
     const res = upsertGlbLibraryEntry({
       id: asset.id,
       name: asset.name,
       category: normalizeGlbCategory(asset.category),
+      hash: asset.hash || asset.assetHash,
       glbBase64: asset.glbBase64,
       glbByteLength: asset.glbByteLength,
+      remoteUrl: asset.remoteUrl,
       fitSize: asset.fitSize,
       thumbnailDataUrl: asset.thumbnailDataUrl || '',
       detail: 'original'
@@ -1086,23 +1090,29 @@ export class MapEditorApp {
     for (const a of this.mapState.customPropAssets || []) this._registerAssetInLibrary(a);
   }
 
-  /** Library entries not yet used by this map; picking one copies it into the map (so the map stays self-contained). */
+  /** Library entries not yet used by this map; copying metadata + hash shares the binary locally. */
   _libraryOnlyEntries() {
-    const have = new Set((this.mapState.customPropAssets || []).flatMap((a) => [a.id, a.glbBase64].filter(Boolean)));
-    return loadGlbLibrary().filter((e) => !have.has(e.id) && !have.has(e.glbBase64));
+    const haveIds = new Set((this.mapState.customPropAssets || []).map((a) => a.id).filter(Boolean));
+    const haveHashes = new Set((this.mapState.customPropAssets || []).map((a) => a.hash).filter(Boolean));
+    return loadGlbLibrary().filter((e) => !haveIds.has(e.id) && (!e.hash || !haveHashes.has(e.hash)));
   }
 
   _ensureLibraryAssetInMap(entry) {
     if (!entry) return null;
     if (!Array.isArray(this.mapState.customPropAssets)) this.mapState.customPropAssets = [];
-    const existing = this.mapState.customPropAssets.find((a) => a.id === entry.id || (a.glbBase64 && a.glbBase64 === entry.glbBase64));
+    const existing = this.mapState.customPropAssets.find(
+      (a) => a.id === entry.id || (entry.hash && a.hash === entry.hash) || (a.glbBase64 && entry.glbBase64 && a.glbBase64 === entry.glbBase64)
+    );
     if (existing) return existing;
+    const cachedB64 = entry.glbBase64 || assetMemoryManager.getBase64Sync(entry.hash || entry.id);
     const asset = {
       id: entry.id,
       name: entry.name,
       category: entry.category,
       kind: 'glb_textured',
-      glbBase64: entry.glbBase64,
+      hash: entry.hash || assetMemoryManager.resolveHash(entry),
+      ...(entry.remoteUrl ? { remoteUrl: entry.remoteUrl } : {}),
+      ...(cachedB64 ? { glbBase64: cachedB64 } : {}),
       glbByteLength: entry.glbByteLength,
       fitSize: entry.fitSize || 6.0,
       thumbnailDataUrl: entry.thumbnailDataUrl || ''
@@ -1131,15 +1141,18 @@ export class MapEditorApp {
     });
     const id = `custom_prop_glb_${Date.now()}_${this._nextUidCounter++}`;
     const name = String(fileName || 'object').replace(/\.[^.]+$/, '') || 'Custom Object';
+    const category = normalizeGlbCategory(this.propImportCategory);
     const thumbnailDataUrl = renderStaticMeshThumbnailDataUrl(mesh);
+    const reg = assetMemoryManager.registerBinary(arrayBuffer, { id, name, category, fitSize, thumbnailDataUrl });
     const glbBase64 = arrayBufferToBase64(arrayBuffer);
     const asset = {
       id,
       name,
       kind: 'glb_textured',
+      hash: reg?.hash || '',
       glbBase64,
       glbByteLength: byteLength,
-      category: normalizeGlbCategory(this.propImportCategory),
+      category,
       fitSize,
       vertices: mesh.vertices,
       faces: mesh.faces,
@@ -1178,11 +1191,13 @@ export class MapEditorApp {
     const id = `custom_res_${rType}_${Date.now()}_${this._nextUidCounter++}`;
     const name = String(fileName || 'resource').replace(/\.[^.]+$/, '') || 'Custom Resource';
     const thumbnailDataUrl = renderStaticMeshThumbnailDataUrl(mesh);
+    const reg = assetMemoryManager.registerBinary(arrayBuffer, { id, name, category: 'Resources', fitSize: targetSize, thumbnailDataUrl });
     const glbBase64 = arrayBufferToBase64(arrayBuffer);
     const entry = {
       id,
       name,
       kind: 'glb_textured',
+      hash: reg?.hash || '',
       glbBase64,
       glbByteLength: byteLength,
       fitSize: targetSize,

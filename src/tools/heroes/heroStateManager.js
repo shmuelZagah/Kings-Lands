@@ -684,7 +684,7 @@ export class HeroStateManager {
 
   snapshot() {
     this.syncFromStudioView();
-    return dataRegistry.snapshotText();
+    return dataRegistry.snapshotText({ heroes: this.data });
   }
 
   restoreSnapshot(text) {

@@ -374,6 +374,7 @@ export class StudioApp {
     this._rigLibCategoryFilter = 'All';
     this._rigPrimitiveColor = '#94a3b8';
     this._studioBuildingActor = null;
+    this._studioPartsRoot = null;
     this._rigPanelCollapsed = (() => {
       try {
         return typeof window !== 'undefined' && window.localStorage?.getItem(RIG_COLLAPSE_STORAGE_KEY) === '1';
@@ -617,6 +618,7 @@ export class StudioApp {
     this._rigTargetParentId = undefined;
     this._rigRightTab = 'add';
     this._studioBuildingActor = null;
+    this._studioPartsRoot = null;
 
     const tabUnits = this.rootContainer.querySelector("#st-tab-units");
     const tabHeroes = this.rootContainer.querySelector("#st-tab-heroes");
@@ -1020,7 +1022,7 @@ export class StudioApp {
         this._studioBuildingActor = bActor;
         const s = STUDIO_BUILDING_SCALE;
         bActor.group.scale.set(s, s, s);
-        bActor.group.position.y = -0.20;
+        bActor.group.position.y = -0.24;
         const socks = this.currentUnitGroup.userData?.sockets || {};
         if (socks.pelvis) {
           for (const ch of [...socks.pelvis.children]) {
@@ -1038,10 +1040,24 @@ export class StudioApp {
             }
           }
           socks.torso.add(bActor.group);
+          const studioPartsRoot = new THREE.Group();
+          studioPartsRoot.name = 'studio_parts_root';
+          studioPartsRoot.position.y = -0.24;
+          socks.torso.add(studioPartsRoot);
+          this._studioPartsRoot = studioPartsRoot;
+          for (const p of unitDef.parts || []) {
+            const pj = !p.parent ? socks[p.id] : null;
+            if (pj && pj.parent === socks.torso) {
+              studioPartsRoot.add(pj);
+            }
+          }
+        } else {
+          this._studioPartsRoot = null;
         }
       } catch (e) {
         console.warn('Building 3D studio preview attach warning:', e);
         this._studioBuildingActor = null;
+        this._studioPartsRoot = null;
       }
       this._applyPartLevelVisibility();
       this._attachPartModels();
@@ -1052,6 +1068,7 @@ export class StudioApp {
       }
     } else {
       this._studioBuildingActor = null;
+      this._studioPartsRoot = null;
       this._clearBuildingFootprintDisplay();
       this._lastFramedBuildingId = null;
     }

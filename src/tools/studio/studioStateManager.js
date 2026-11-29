@@ -183,9 +183,9 @@ export class StudioStateManager {
     }
   }
 
-  /** Undo / Redo: swap in a serialized snapshot from `dataRegistry`. */
+  /** Undo / Redo: swap in a serialized snapshot including live uncommitted `this.data`. */
   snapshot() {
-    return dataRegistry.snapshotText();
+    return dataRegistry.snapshotText({ unitsVisuals: this.data });
   }
 
   restoreSnapshot(text) {

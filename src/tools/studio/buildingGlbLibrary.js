@@ -6,7 +6,16 @@
  */
 
 import * as THREE from 'three';
-import { openGlbLibraryDb, idbGetAllEntries, idbApplyDiff, entrySignature } from './glbLibraryIdb.js';
+import {
+  openGlbLibraryDb,
+  idbGetAllEntries,
+  idbApplyDiff,
+  entrySignature
+} from './glbLibraryIdb.js';
+import {
+  assetMemoryManager,
+  stripAssetToMetadata
+} from '../../data/assetMemoryManager.js';
 
 export const GLB_LIBRARY_STORAGE_KEY = 'kings_lands_studio_glb_library_v1';
 
@@ -109,32 +118,75 @@ function getStorage(storageOverride) {
   }
 }
 
+function attachLazyBase64Getter(entry) {
+  if (!entry || typeof entry !== 'object') return entry;
+  Object.defineProperty(entry, 'glbBase64', {
+    enumerable: false,
+    configurable: true,
+    get() {
+      return assetMemoryManager.getBase64Sync(this.hash || this.id) || '';
+    }
+  });
+  return entry;
+}
+
+function toIndexRecord(entry) {
+  return stripAssetToMetadata(entry, { keepInlineBase64: false, stripFallbackMesh: true });
+}
+
 function sanitizeLibraryEntry(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const glbBase64 = typeof raw.glbBase64 === 'string' ? raw.glbBase64 : '';
-  if (!glbBase64) return null;
   const id = String(raw.id || `lib_${Date.now().toString(36)}`).trim();
   if (!id) return null;
-  return {
+
+  let hash = typeof raw.hash === 'string' ? raw.hash : (typeof raw.assetHash === 'string' ? raw.assetHash : '');
+  let glbByteLength = Math.max(0, Number(raw.glbByteLength) || 0);
+
+  if (raw.glbBuffer instanceof ArrayBuffer && raw.glbBuffer.byteLength > 0) {
+    const reg = assetMemoryManager.registerBinary(raw.glbBuffer, { ...raw, id, hash });
+    if (reg) {
+      hash = reg.hash;
+      glbByteLength = reg.byteLength;
+    }
+  } else if (typeof raw.glbBase64 === 'string' && raw.glbBase64.length > 0) {
+    const reg = assetMemoryManager.registerBase64(raw.glbBase64, { ...raw, id, hash });
+    if (reg) {
+      hash = reg.hash;
+      glbByteLength = reg.byteLength;
+    }
+  }
+
+  const remoteUrl = typeof raw.remoteUrl === 'string' ? raw.remoteUrl.trim() : '';
+  const indexUrl = typeof raw.indexUrl === 'string' ? raw.indexUrl.trim() : '';
+  if (!hash && !remoteUrl && !indexUrl) return null;
+
+  const entry = {
     id,
     name: String(raw.name || id).trim() || id,
     category: normalizeGlbCategory(raw.category),
-    glbBase64,
-    glbByteLength: Math.max(0, Number(raw.glbByteLength) || Math.floor(glbBase64.length * 0.75)),
+    hash,
+    glbByteLength,
     fitSize: Math.max(0.1, Number(raw.fitSize) || 4),
     originalTriangles: Math.max(0, Number(raw.originalTriangles) || 0),
     triangles: Math.max(0, Number(raw.triangles) || 0),
     detail: raw.detail || 'original',
+    ...(remoteUrl ? { remoteUrl } : {}),
+    ...(indexUrl ? { indexUrl } : {}),
+    ...(raw.etag ? { etag: String(raw.etag) } : {}),
     thumbnailDataUrl: typeof raw.thumbnailDataUrl === 'string' ? raw.thumbnailDataUrl : '',
     addedAt: Number(raw.addedAt) || Date.now()
   };
+
+  assetMemoryManager.registerMetadata(entry);
+  return attachLazyBase64Getter(entry);
 }
 
 // ---- Storage backends -------------------------------------------------------------------------------------------
-// 1. IndexedDB (default in a browser): in-memory cache for synchronous reads + serialised write-behind. No 5 MB limit.
-//    `initGlbLibrary()` loads it and moves whatever the old localStorage key held into it (once), then frees that key.
-// 2. A passed `storageOverride` (tests) or no IndexedDB: the old localStorage behaviour, with an in-memory fallback when full.
-const _memoryLibrary = new Map();   // storage object -> entries (localStorage backend, when the write was refused)
+// 1. IndexedDB v2 (default in browser): metadata entries in `'entries'`, raw ArrayBuffers in `'blobs'`.
+//    `initGlbLibrary()` loads blobs into AssetMemoryManager, migrates any legacy base64 entries -> `'blobs'`,
+//    and clears old `localStorage` blobs automatically.
+// 2. Passed `storageOverride` (tests) or no IndexedDB: metadata index stored in `storageOverride`, binaries in AssetMemoryManager.
+const _memoryLibrary = new Map();   // storage object -> entries (localStorage backend, when write was refused)
 let _idbState = null;               // { db, cache: entry[], sigs: Map<id, sig>, queue: Promise, lastError }
 let _initPromise = null;
 let _lastIdbError = '';
@@ -150,23 +202,44 @@ function readLocalStorageEntries(storage) {
   } catch { return []; }
 }
 
-/** Opens the IndexedDB library (idempotent). Resolves true when the IndexedDB backend is active. */
+/** Opens IndexedDB v2 library & binds AssetMemoryManager (idempotent). */
 export function initGlbLibrary(options = {}) {
   if (_initPromise && !options.force) return _initPromise;
   _initPromise = (async () => {
     try {
       const db = await openGlbLibraryDb(options.indexedDB);
-      const stored = (await idbGetAllEntries(db)).map(sanitizeLibraryEntry).filter(Boolean);
+      await assetMemoryManager.bindIdb(db);
+      const rawStored = await idbGetAllEntries(db);
+      const stored = rawStored.map(sanitizeLibraryEntry).filter(Boolean);
+      const hadLegacyInlineBase64 = rawStored.some((e) => typeof e?.glbBase64 === 'string' && e.glbBase64.length > 0);
+
       const storage = options.storage !== undefined ? options.storage : getStorage();
       const old = readLocalStorageEntries(storage);
       const ids = new Set(stored.map((e) => e.id));
-      const b64 = new Set(stored.map((e) => e.glbBase64));
-      const migrate = old.filter((e) => !ids.has(e.id) && !b64.has(e.glbBase64));
-      const state = { db, cache: [...stored, ...migrate], sigs: new Map(), queue: Promise.resolve(), lastError: '' };
-      for (const e of stored) state.sigs.set(e.id, entrySignature(e));
-      if (migrate.length) await idbApplyDiff(db, migrate, []);
-      for (const e of migrate) state.sigs.set(e.id, entrySignature(e));
-      if (old.length) { try { storage.removeItem(GLB_LIBRARY_STORAGE_KEY); } catch { /* ignore */ } }   // migrated: frees the quota
+      const hashes = new Set(stored.map((e) => e.hash).filter(Boolean));
+      const migrate = old.filter((e) => !ids.has(e.id) && (!e.hash || !hashes.has(e.hash)));
+
+      const allEntries = [...stored, ...migrate];
+      const state = { db, cache: allEntries, sigs: new Map(), queue: Promise.resolve(), lastError: '' };
+
+      // Strip legacy inline base64 from 'entries' store once migrated into 'blobs'
+      const puts = [];
+      for (const e of stored) {
+        const clean = toIndexRecord(e);
+        state.sigs.set(e.id, entrySignature(clean));
+      }
+      if (hadLegacyInlineBase64 || migrate.length) {
+        for (const e of allEntries) {
+          const clean = toIndexRecord(e);
+          puts.push(clean);
+          state.sigs.set(e.id, entrySignature(clean));
+        }
+        await idbApplyDiff(db, puts, []);
+        await assetMemoryManager.flushIdb();
+      }
+      if (old.length) {
+        try { storage.removeItem(GLB_LIBRARY_STORAGE_KEY); } catch { /* ignore */ }
+      }
       _idbState = state;
       return true;
     } catch (err) {
@@ -183,19 +256,25 @@ if (typeof window !== 'undefined' && typeof indexedDB !== 'undefined') initGlbLi
 function idbPersist(normalized) {
   const st = _idbState;
   st.cache = normalized;
-  const next = new Map(normalized.map((e) => [e.id, entrySignature(e)]));
-  const puts = normalized.filter((e) => st.sigs.get(e.id) !== next.get(e.id));
+  const cleanList = normalized.map((e) => toIndexRecord(e));
+  const next = new Map(cleanList.map((e) => [e.id, entrySignature(e)]));
+  const puts = cleanList.filter((e) => st.sigs.get(e.id) !== next.get(e.id));
   const dels = [...st.sigs.keys()].filter((id) => !next.has(id));
   st.sigs = next;
   st.queue = st.queue
-    .then(() => idbApplyDiff(st.db, puts, dels))
+    .then(() => Promise.all([idbApplyDiff(st.db, puts, dels), assetMemoryManager.flushIdb()]))
     .then(() => { st.lastError = ''; })
     .catch((err) => { st.lastError = err?.message || String(err); });
   return st.queue;
 }
 
-/** Resolves when every queued IndexedDB write has finished (tests, "save before leaving"). */
-export function flushGlbLibrary() { return _idbState ? _idbState.queue : Promise.resolve(); }
+/** Resolves when every queued IndexedDB metadata & blob write has finished. */
+export function flushGlbLibrary() {
+  return Promise.all([
+    _idbState ? _idbState.queue : Promise.resolve(),
+    assetMemoryManager.flushIdb()
+  ]);
+}
 
 export function loadGlbLibrary(storageOverride) {
   if (storageOverride === undefined && _idbState) {
@@ -203,7 +282,9 @@ export function loadGlbLibrary(storageOverride) {
   }
   const storage = getStorage(storageOverride);
   if (!storage) return [];
-  if (_memoryLibrary.has(storage)) return _memoryLibrary.get(storage).slice().sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+  if (_memoryLibrary.has(storage)) {
+    return _memoryLibrary.get(storage).slice().sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+  }
   try {
     const raw = storage.getItem(GLB_LIBRARY_STORAGE_KEY);
     if (!raw) return [];
@@ -228,8 +309,10 @@ export function saveGlbLibrary(entries, storageOverride) {
   }
   const storage = getStorage(storageOverride);
   if (!storage) return { ok: true, entries: normalized };
+  // Store lightweight metadata + hash in localStorage; raw binary stays in AssetMemoryManager / IDB
+  const metadataOnly = normalized.map((e) => toIndexRecord(e));
   try {
-    storage.setItem(GLB_LIBRARY_STORAGE_KEY, JSON.stringify(normalized));
+    storage.setItem(GLB_LIBRARY_STORAGE_KEY, JSON.stringify(metadataOnly));
     _memoryLibrary.delete(storage);
     return { ok: true, entries: normalized };
   } catch (err) {
@@ -285,18 +368,19 @@ export function upsertGlbLibraryEntry(rawEntry, storageOverride) {
   if (!clean) return { ok: false, error: 'Invalid GLB library entry', entries: loadGlbLibrary(storageOverride) };
   const current = loadGlbLibrary(storageOverride);
   const existingIdx = current.findIndex(
-    (e) => e.id === clean.id || e.glbBase64 === clean.glbBase64
+    (e) => e.id === clean.id || (clean.hash && e.hash === clean.hash)
   );
   let savedEntry = clean;
   if (existingIdx >= 0) {
     const prev = current[existingIdx];
-    savedEntry = {
+    savedEntry = attachLazyBase64Getter({
       ...prev,
       ...clean,
       id: prev.id,
+      hash: clean.hash || prev.hash || '',
       thumbnailDataUrl: clean.thumbnailDataUrl || prev.thumbnailDataUrl || '',
       addedAt: Date.now()
-    };
+    });
     current.splice(existingIdx, 1);
   }
   const next = [savedEntry, ...current];
@@ -317,26 +401,31 @@ export function setGlbLibraryThumbnail(id, thumbnailDataUrl, storageOverride) {
 export function deleteGlbLibraryEntry(id, storageOverride) {
   if (!id) return { ok: false, entries: loadGlbLibrary(storageOverride) };
   const current = loadGlbLibrary(storageOverride);
+  const removed = current.find((e) => e.id === id);
   const next = current.filter((e) => e.id !== id);
+  if (removed?.hash && !next.some((e) => e.hash === removed.hash)) {
+    assetMemoryManager.deleteBinary(removed.hash);
+  }
+  assetMemoryManager.invalidateAsset(id);
   return saveGlbLibrary(next, storageOverride);
 }
 
 /**
  * Discovers any GLB parts already saved inside buildings and ensures they are listed
- * in the reusable GLB library (never duplicates matching glbBase64 or id).
+ * in the reusable GLB library (never duplicates matching hash or id).
  */
 export function syncLibraryFromBuildings(buildingsData, storageOverride) {
   const bMap = buildingsData?.buildings;
   if (!bMap || typeof bMap !== 'object') return loadGlbLibrary(storageOverride);
   const current = loadGlbLibrary(storageOverride);
-  const knownB64 = new Set(current.map((e) => e.glbBase64));
+  const knownHashes = new Set(current.map((e) => e.hash).filter(Boolean));
   const knownIds = new Set(current.map((e) => e.id));
   let changed = false;
 
   for (const bDef of Object.values(bMap)) {
     for (const p of bDef?.parts || []) {
-      if (p?.kind !== 'model' || p.model?.type !== 'glb' || !p.model?.glbBase64) continue;
-      if (knownB64.has(p.model.glbBase64)) continue;
+      if (p?.kind !== 'model' || p.model?.type !== 'glb') continue;
+      if (!p.model?.glbBase64 && !p.model?.hash && !p.model?.remoteUrl) continue;
       const baseId = String(p.model.ref || p.id || `glb_${knownIds.size + 1}`);
       let id = baseId;
       for (let i = 2; knownIds.has(id); i++) id = `${baseId}_${i}`;
@@ -344,20 +433,22 @@ export function syncLibraryFromBuildings(buildingsData, storageOverride) {
         id,
         name: p.model.name || p.name || id,
         category: p.model.category || 'General',
+        hash: p.model.hash || p.model.assetHash,
         glbBase64: p.model.glbBase64,
         glbByteLength: p.model.glbByteLength,
+        remoteUrl: p.model.remoteUrl,
         fitSize: p.model.fitSize || 4,
         originalTriangles: p.model.originalTriangles || 0,
         triangles: p.model.triangles || 0,
         detail: p.model.detail || 'original',
         addedAt: Date.now()
       });
-      if (entry) {
-        current.push(entry);
-        knownB64.add(entry.glbBase64);
-        knownIds.add(entry.id);
-        changed = true;
-      }
+      if (!entry) continue;
+      if (entry.hash && knownHashes.has(entry.hash)) continue;
+      current.push(entry);
+      if (entry.hash) knownHashes.add(entry.hash);
+      knownIds.add(entry.id);
+      changed = true;
     }
   }
   if (changed) {
@@ -369,35 +460,70 @@ export function syncLibraryFromBuildings(buildingsData, storageOverride) {
 
 /**
  * Objects imported in the map editor (`customPropAssets` of saved maps) become library entries too, so both tools
- * share one object library. Same dedupe rule: never a second entry for the same id or the same glb.
+ * share one object library. Same dedupe rule: never a second entry for the same id or hash.
  */
 export function syncLibraryFromMaps(savedMaps, storageOverride) {
   const current = loadGlbLibrary(storageOverride);
-  const knownB64 = new Set(current.map((e) => e.glbBase64));
+  const knownHashes = new Set(current.map((e) => e.hash).filter(Boolean));
   const knownIds = new Set(current.map((e) => e.id));
   let changed = false;
   for (const m of Array.isArray(savedMaps) ? savedMaps : []) {
     for (const a of m?.customPropAssets || []) {
-      if (a?.kind !== 'glb_textured' || !a.glbBase64 || knownB64.has(a.glbBase64) || knownIds.has(a.id)) continue;
+      if (a?.kind !== 'glb_textured') continue;
+      if (!a.glbBase64 && !a.hash && !a.remoteUrl) continue;
+      if (knownIds.has(a.id)) continue;
       const entry = sanitizeLibraryEntry({
         id: a.id,
         name: a.name,
         category: a.category || 'General',
+        hash: a.hash || a.assetHash,
         glbBase64: a.glbBase64,
         glbByteLength: a.glbByteLength,
+        remoteUrl: a.remoteUrl,
         fitSize: a.fitSize || 6,
         thumbnailDataUrl: a.thumbnailDataUrl || '',
         detail: 'original',
         addedAt: Date.now()
       });
       if (!entry) continue;
+      if (entry.hash && knownHashes.has(entry.hash)) continue;
       current.push(entry);
-      knownB64.add(entry.glbBase64);
+      if (entry.hash) knownHashes.add(entry.hash);
       knownIds.add(entry.id);
       changed = true;
     }
   }
   return changed ? saveGlbLibrary(current, storageOverride).entries : current;
+}
+
+/**
+ * Syncs a Cloud Index manifest (array, `{ assets }`, or URL) into metadata storage WITHOUT downloading GLB payloads upfront.
+ */
+export async function syncGlbCloudIndex(manifestOrUrl, { storageOverride, fetchFn = null } = {}) {
+  const { items } = await assetMemoryManager.syncCloudIndex(manifestOrUrl, { fetchFn });
+  const current = loadGlbLibrary(storageOverride);
+  const byId = new Map(current.map((e) => [e.id, e]));
+  let changed = false;
+  for (const meta of items) {
+    const clean = sanitizeLibraryEntry(meta);
+    if (!clean) continue;
+    const prev = byId.get(clean.id);
+    if (!prev || entrySignature(toIndexRecord(prev)) !== entrySignature(toIndexRecord(clean))) {
+      byId.set(clean.id, attachLazyBase64Getter({ ...(prev || {}), ...clean }));
+      changed = true;
+    }
+  }
+  const merged = [...byId.values()];
+  return changed ? saveGlbLibrary(merged, storageOverride) : { ok: true, entries: merged };
+}
+
+/** Exports metadata-only cloud index JSON for all library assets (zero binary blobs included). */
+export function exportGlbAssetIndex(storageOverride) {
+  return assetMemoryManager.exportAssetIndex(loadGlbLibrary(storageOverride));
+}
+
+export async function resolveGlbEntryBuffer(entryOrRef, options = {}) {
+  return assetMemoryManager.resolveModelBuffer(entryOrRef, options);
 }
 
 export function countGlbSceneTriangles(scene) {
@@ -480,7 +606,8 @@ export async function exportStaticMeshToGlbBuffer(mesh) {
 
 /**
  * Reads a `.glb` File, caps overly dense imports at 16,000 triangles (preserving full original
- * PBR textures when already within budget), and returns ready-to-store data.
+ * PBR textures when already within budget), registers the binary locally in AssetMemoryManager,
+ * and returns ready-to-store metadata + local cache reference.
  */
 export async function prepareGlbAssetForImport(file, {
   name = '',
@@ -489,10 +616,9 @@ export async function prepareGlbAssetForImport(file, {
 } = {}) {
   if (!file) throw new Error('No .glb file provided');
   const buf = await file.arrayBuffer();
-  const [{ readGlb }, { buildStaticMeshFromScene }, { arrayBufferToBase64 }] = await Promise.all([
+  const [{ readGlb }, { buildStaticMeshFromScene }] = await Promise.all([
     import('../import/glbReader.js'),
-    import('../import/glbToUnit.js'),
-    import('../map_editor/mapStateManager.js')
+    import('../import/glbToUnit.js')
   ]);
 
   const scene = await readGlb(buf);
@@ -518,16 +644,28 @@ export async function prepareGlbAssetForImport(file, {
     decimated = true;
   }
 
-  return {
-    id: `glb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+  const id = `glb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const reg = assetMemoryManager.registerBinary(finalBuf, {
+    id,
     name: cleanName,
     category: cleanCategory,
-    glbBase64: arrayBufferToBase64(finalBuf),
+    fitSize: effFitSize,
+    originalTriangles,
+    triangles: finalTriangles,
+    detail: 'original'
+  });
+
+  return attachLazyBase64Getter({
+    id,
+    name: cleanName,
+    category: cleanCategory,
+    hash: reg?.hash || '',
     glbByteLength: finalBuf.byteLength,
     fitSize: effFitSize,
     originalTriangles,
     triangles: finalTriangles,
     detail: 'original',
     decimated
-  };
+  });
 }
+

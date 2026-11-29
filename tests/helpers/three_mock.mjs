@@ -22,6 +22,7 @@ export class Vector3 {
   distanceTo(v) { return Math.hypot(this.x - v.x, this.y - v.y, this.z - v.z); }
   distanceToSquared(v) { const dx = this.x - v.x, dy = this.y - v.y, dz = this.z - v.z; return dx*dx + dy*dy + dz*dz; }
   normalize() { const l = this.length() || 1; this.x /= l; this.y /= l; this.z /= l; return this; }
+  toArray() { return [this.x, this.y, this.z]; }
   lerpVectors(a, b, t) { this.x = a.x + (b.x - a.x)*t; this.y = a.y + (b.y - a.y)*t; this.z = a.z + (b.z - a.z)*t; return this; }
   applyMatrix4(m) {
     const e = m.elements;
@@ -44,6 +45,8 @@ export class Euler {
 }
 export class Quaternion {
   constructor(x = 0, y = 0, z = 0, w = 1) { this.x = x; this.y = y; this.z = z; this.w = w; }
+  set(x, y, z, w) { this.x = x; this.y = y; this.z = z; this.w = w; return this; }
+  normalize() { const l = Math.hypot(this.x, this.y, this.z, this.w) || 1; this.x /= l; this.y /= l; this.z /= l; this.w /= l; return this; }
   setFromEuler(e) { this.x = e.x; this.y = e.y; this.z = e.z; this.w = 1; return this; }
   setFromUnitVectors() { return this; }
   copy(q) { this.x = q.x; this.y = q.y; this.z = q.z; this.w = q.w; return this; }
@@ -125,6 +128,7 @@ export class Color {
 export class Object3D {
   constructor() {
     this.uuid = 'obj_' + (_uuid++);
+    this.isObject3D = true;
     this.name = '';
     this.position = new Vector3();
     this.rotation = new Euler();

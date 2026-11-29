@@ -76,6 +76,13 @@ import { EQUIPMENT_SOCKETS, HAND_SOCKETS, STOW_SOCKETS, STOW_DEFAULTS, MAIN_LOAD
 import { runHealthCheck } from './healthCheck.js';
 import { createPortraitStudio, canvasToPngBytes, makeZip, downloadBytes, PORTRAIT_DEFAULTS } from './portraitRenderer.js';
 import * as KT from './keyTracks.js';
+import {
+  applyOrthogonalAxisDelta,
+  eulerXYZToQuat,
+  quatToEulerXYZ,
+  relativeQuat,
+  unwrapDegNear
+} from './rotationMath.js';
 import { createClipVariation, deleteClipVariation, ensureKeyframeClip, ensureProceduralClip, readClipName } from './clipEditing.js';
 import { FACTION_TEAM_COLORS, getFactions, getFactionLabel, getFactionColors, isSharedUnitsFaction, applySkinColors, disposeVisual, ownMaterial } from './skinUtils.js';
 
@@ -230,8 +237,8 @@ export const studioGearAndPoseMethods = {
     }
     const stored = loadGlbLibrary();
     const ids = new Set(stored.map((e) => e.id));
-    const b64 = new Set(stored.map((e) => e.glbBase64));
-    const unsaved = this._glbMemory.filter((e) => !ids.has(e.id) && !b64.has(e.glbBase64));
+    const hashes = new Set(stored.map((e) => e.hash).filter(Boolean));
+    const unsaved = this._glbMemory.filter((e) => !ids.has(e.id) && (!e.hash || !hashes.has(e.hash)));
     if (unsaved.length && !this._warnedLibUnsaved) {
       this._warnedLibUnsaved = true;
       this._toast(`${unsaved.length} library object(s) could not be saved (browser storage is full) and live only in this session. Free space (delete unused objects/maps) to keep them.`, 9000);
@@ -260,9 +267,29 @@ export const studioGearAndPoseMethods = {
       || null;
     if (!obj) return null;
     const DEG = 180 / Math.PI;
+    const rawDeg = [obj.rotation.x * DEG, obj.rotation.y * DEG, obj.rotation.z * DEG];
+    const q = [obj.quaternion.x, obj.quaternion.y, obj.quaternion.z, obj.quaternion.w];
+    const sameObj = this._rigRotTrackObj === obj;
+    const sameQ = sameObj && this._rigSyncedQuat &&
+      [0, 1, 2, 3].every((i) => Math.abs(this._rigSyncedQuat[i] - q[i]) < 1e-4);
+    let rotDeg;
+    if (sameQ && this._rigUiRotDeg) {
+      rotDeg = [...this._rigUiRotDeg];
+    } else {
+      rotDeg = sameObj && this._rigUiRotDeg
+        ? [
+            unwrapDegNear(rawDeg[0], this._rigUiRotDeg[0]),
+            unwrapDegNear(rawDeg[1], this._rigUiRotDeg[1]),
+            unwrapDegNear(rawDeg[2], this._rigUiRotDeg[2])
+          ]
+        : rawDeg;
+      this._rigRotTrackObj = obj;
+      this._rigUiRotDeg = [...rotDeg];
+      this._rigSyncedQuat = q;
+    }
     return {
       pos: [obj.position.x, obj.position.y, obj.position.z],
-      rotDeg: [obj.rotation.x * DEG, obj.rotation.y * DEG, obj.rotation.z * DEG],
+      rotDeg,
       scale: [obj.scale.x, obj.scale.y, obj.scale.z]
     };
   },
@@ -297,7 +324,22 @@ export const studioGearAndPoseMethods = {
       if (val <= 0.01) return;
       obj.scale[key] = val;
     } else if (group === 'rot') {
-      obj.rotation[key] = (val * Math.PI) / 180;
+      const tr = this._getRigTransformSnapshot();
+      const prevDeg = tr?.rotDeg?.[axis] ?? ((obj.rotation[key] * 180) / Math.PI);
+      const deltaRad = ((val - prevDeg) * Math.PI) / 180;
+      const curQ = [obj.quaternion.x, obj.quaternion.y, obj.quaternion.z, obj.quaternion.w];
+      const nextQ = applyOrthogonalAxisDelta(curQ, axis, deltaRad, 'local');
+      obj.quaternion.set(nextQ[0], nextQ[1], nextQ[2], nextQ[3]);
+      if (!obj.isObject3D && obj.rotation?.setFromQuaternion) {
+        obj.rotation.setFromQuaternion(obj.quaternion, obj.rotation.order || 'XYZ');
+      }
+      if (!this._rigUiRotDeg || this._rigRotTrackObj !== obj) {
+        const DEG = 180 / Math.PI;
+        this._rigRotTrackObj = obj;
+        this._rigUiRotDeg = [obj.rotation.x * DEG, obj.rotation.y * DEG, obj.rotation.z * DEG];
+      }
+      this._rigUiRotDeg[axis] = val;
+      this._rigSyncedQuat = [obj.quaternion.x, obj.quaternion.y, obj.quaternion.z, obj.quaternion.w];
     }
     this._onPoseEdited();
   },
@@ -504,7 +546,7 @@ export const studioGearAndPoseMethods = {
 
     const socks = this.currentUnitGroup?.userData?.sockets || {};
     const movingObj = socks[movingId];
-    const destObj = destId ? socks[destId] : socks.torso;
+    const destObj = destId ? socks[destId] : (this._studioPartsRoot || socks.torso);
     if (movingObj && destObj && this.currentUnitGroup) {
       this.currentUnitGroup.updateMatrixWorld(true);
       const localMat = new THREE.Matrix4().copy(destObj.matrixWorld).invert().multiply(movingObj.matrixWorld);
@@ -609,7 +651,7 @@ export const studioGearAndPoseMethods = {
       for (const rep of outcome.reparented) {
         const pNext = byIdNext.get(rep.id);
         const childObj = socks[rep.id];
-        const newParentObj = rep.newParent ? socks[rep.newParent] : socks.torso;
+        const newParentObj = rep.newParent ? socks[rep.newParent] : (this._studioPartsRoot || socks.torso);
         if (pNext && childObj && newParentObj) {
           const localMat = new THREE.Matrix4().copy(newParentObj.matrixWorld).invert().multiply(childObj.matrixWorld);
           const pos = new THREE.Vector3();
@@ -913,7 +955,8 @@ export const studioGearAndPoseMethods = {
           ref: prepared.id,
           name: prepared.name,
           category: prepared.category,
-          glbBase64: prepared.glbBase64,
+          hash: prepared.hash || '',
+          ...(prepared.glbBase64 ? { glbBase64: prepared.glbBase64 } : {}),
           glbByteLength: prepared.glbByteLength,
           fitSize: prepared.fitSize,
           originalTriangles: prepared.originalTriangles,
@@ -959,7 +1002,9 @@ export const studioGearAndPoseMethods = {
         ref: item.id,
         name: item.name,
         category: item.category,
-        glbBase64: item.glbBase64,
+        hash: item.hash || '',
+        ...(item.remoteUrl ? { remoteUrl: item.remoteUrl } : {}),
+        ...(item.glbBase64 ? { glbBase64: item.glbBase64 } : {}),
         glbByteLength: item.glbByteLength,
         fitSize: item.fitSize || 4,
         originalTriangles: item.originalTriangles || 0,
@@ -2050,6 +2095,7 @@ export const studioGearAndPoseMethods = {
       joint.rotation.set(...rest.rot);
       if (rest.scale) joint.scale.set(...rest.scale);
     }
+    this._rigSyncedQuat = null;
   },
 
   /** Show the pose at normalised time t – clean, weight 1, no blending – exactly what the keyframes say. */
@@ -2152,9 +2198,14 @@ export const studioGearAndPoseMethods = {
     const joint = sockets[jointName];
     const rest = restPoses[jointName];
     if (!joint || !rest) return null;
+    const qRest = eulerXYZToQuat(rest.rot);
+    const qPose = [joint.quaternion.x, joint.quaternion.y, joint.quaternion.z, joint.quaternion.w];
+    const qRel = relativeQuat(qRest, qPose);
+    const relEuler = quatToEulerXYZ(qRel);
     return {
       pos: round3v([joint.position.x - rest.pos[0], joint.position.y - rest.pos[1], joint.position.z - rest.pos[2]]),
-      rot: round3v([joint.rotation.x - rest.rot[0], joint.rotation.y - rest.rot[1], joint.rotation.z - rest.rot[2]])
+      rot: round3v(relEuler),
+      q: qRel.map((v) => Math.round(v * 1e6) / 1e6 + 0)
     };
   },
 
@@ -2247,10 +2298,15 @@ export const studioGearAndPoseMethods = {
     let wroteStatic = false;
     for (const prop of KT.PROPS) {
       const before = tl.getPropValue(joint, prop);
-      const moved = [0, 1, 2].some((i) => Math.abs(before[i] - pose[prop][i]) > 2e-4);
+      let moved = [0, 1, 2].some((i) => Math.abs(before[i] - pose[prop][i]) > 2e-4);
+      if (!moved && prop === 'rot' && Array.isArray(pose.q)) {
+        const qb = tl.getPropQuat ? tl.getPropQuat(joint) : eulerXYZToQuat(before);
+        const dot = Math.abs(qb[0] * pose.q[0] + qb[1] * pose.q[1] + qb[2] * pose.q[2] + qb[3] * pose.q[3]);
+        if (dot < 0.99999) moved = true;
+      }
       if (!moved) continue;
       if (!tl.isPropAnimated(joint, prop)) wroteStatic = true;
-      tl.editProp(joint, prop, pose[prop]);
+      tl.editProp(joint, prop, pose[prop], prop === 'rot' ? pose.q : undefined);
     }
     // When rotating weapon_socket_R or weapon_socket_L statically (no keyframes), also sync to restPoses/hierarchy
     // so the sword/weapon rotation updates across Idle, Walk, Hall of Heroes, Portraits, and Main Game!

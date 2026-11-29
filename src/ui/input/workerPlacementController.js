@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FX_ONE, ANGLE_STEPS, ANGLE_MASK, mulDiv, fxAtan2, toFx, toFloat } from '../../core/fx.js';
 import { CommandTypes } from '../../core/commandBus.js';
 import { EventTypes } from '../../core/eventBus.js';
-import { sampleTerrainHeightFx, classifyTileTypeFx } from '../../sim/gameState.js';
+import { sampleTerrainHeightFx, sampleTerrainMeshHeightMeters, classifyTileTypeFx } from '../../sim/gameState.js';
 import { NavTileType } from '../../sim/nav/grid.js';
 import { modelProvider } from '../../render/modelProvider.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
@@ -337,7 +337,7 @@ export class WorkerPlacementController {
       return true;
     }
 
-    const y = toFloat(sampleTerrainHeightFx(toFx(hit.x), toFx(hit.z), false, this.terrainRenderer?.worldSize || 4096));
+    const y = sampleTerrainMeshHeightMeters(hit.x, hit.z, false, this.terrainRenderer?.worldSize || 4096);
     this.cursorWorldPos.set(hit.x, y, hit.z);
     this.previewHolderGroup.position.copy(this.cursorWorldPos);
 
@@ -411,7 +411,7 @@ export class WorkerPlacementController {
         e.preventDefault();
         const hit = this.worldPicker.raycastTerrain(e);
         if (hit) {
-          const y = toFloat(sampleTerrainHeightFx(toFx(hit.x), toFx(hit.z), false, this.terrainRenderer?.worldSize || 4096));
+          const y = sampleTerrainMeshHeightMeters(hit.x, hit.z, false, this.terrainRenderer?.worldSize || 4096);
           this.cursorWorldPos.set(hit.x, y, hit.z);
           this.previewHolderGroup.position.copy(this.cursorWorldPos);
           this.isCurrentPlacementValid = this._validatePlacementClient(

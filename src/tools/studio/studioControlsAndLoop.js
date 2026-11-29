@@ -194,7 +194,11 @@ export const studioControlsAndLoopMethods = {
       getJointParents: () => {
         const socks = this.currentUnitGroup?.userData?.sockets || {};
         const out = {};
-        for (const [n, g] of Object.entries(socks)) { const pn = g.parent?.name; out[n] = pn && socks[pn] && pn !== n ? pn : null; }
+        for (const [n, g] of Object.entries(socks)) {
+          let p = g.parent;
+          while (p && p !== this.currentUnitGroup && (!socks[p.name] || p.name === n)) p = p.parent;
+          out[n] = p && p !== this.currentUnitGroup && socks[p.name] && p.name !== n ? p.name : null;
+        }
         return out;
       },
       getJointPose: (joint) => this._getJointPose(joint),
@@ -250,8 +254,10 @@ export const studioControlsAndLoopMethods = {
   /** Call right BEFORE a change. Continuous edits (dragging, typing) are merged into one step. */
   _beginEdit(tag) {
     const now = performance.now();
-    const merge = (tag === 'pose' || tag === 'proc') && tag === this._undoTag && now - this._undoTime < 700;
+    const ctx = `${this.entityCategory || ''}|${this.currentUnitId || ''}|${this.selectedSocketName || ''}|${this.editMode || ''}`;
+    const merge = (tag === 'pose' || tag === 'proc') && tag === this._undoTag && ctx === this._undoCtx && now - this._undoTime < 700;
     this._undoTag = tag;
+    this._undoCtx = ctx;
     this._undoTime = now;
     if (merge) return;
     this._undoStack.push(this.stateManager.snapshot());
@@ -1167,6 +1173,11 @@ export const studioControlsAndLoopMethods = {
     this._onKeyDown = (e) => {
       if (this.view !== 'studio' || e.altKey || e.metaKey) return;
       const tag = (e.target?.tagName || '').toLowerCase();
+      const inputType = tag === 'input' ? String(e.target?.type || 'text').toLowerCase() : '';
+      const isFreeText =
+        tag === 'textarea' ||
+        Boolean(e.target?.isContentEditable) ||
+        (tag === 'input' && /^(text|search|url|tel|email|password)$/.test(inputType));
       const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable;
       const tl = this.timelineEditor;
 
@@ -1179,10 +1190,20 @@ export const studioControlsAndLoopMethods = {
         this._toast('Draft saved');
         return;
       }
-      if (typing) return;   // inside a number box the browser's own Ctrl+Z / C / V must keep working
 
-      if (e.ctrlKey && (code === 'KeyY' || (code === 'KeyZ' && e.shiftKey))) { e.preventDefault(); this._redo(); return; }
-      if (ctrl && code === 'KeyZ') { e.preventDefault(); this._undo(); return; }
+      if (!isFreeText && e.ctrlKey && (code === 'KeyY' || (code === 'KeyZ' && e.shiftKey))) {
+        e.preventDefault();
+        if (typing) e.target?.blur?.();
+        this._redo();
+        return;
+      }
+      if (!isFreeText && ctrl && code === 'KeyZ') {
+        e.preventDefault();
+        if (typing) e.target?.blur?.();
+        this._undo();
+        return;
+      }
+      if (typing) return;   // inside inputs keep browser text editing shortcuts and ignore single-key tools
       const rigParts = this.editMode === 'rig' && this._isBuildingNow?.();
       if (ctrl && code === 'KeyD') {
         e.preventDefault();   // the browser would bookmark the page

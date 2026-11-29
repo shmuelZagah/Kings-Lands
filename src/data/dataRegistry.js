@@ -32,6 +32,7 @@ import { validateRegistryState } from '../tools/studio/healthCheck.js';
 import { buildSimSnapshot } from '../sim/simConfig.js';
 import { BASE_ONLY_RACE_IDS } from './dataLayout.js';
 import { legacyPartsFromDef } from './buildingParts.js';
+import { assetMemoryManager } from './assetMemoryManager.js';
 
 registerDefaultUnitsVisuals(defaultUnitsVisuals);
 
@@ -1070,10 +1071,78 @@ let _persistStatus = { ok: true, error: null, at: 0 };
 const _subscribers = new Set();
 let _simSnapshotCache = null;
 
+function stripGlbBlobsFromBuildingOverrides(buildingsMap) {
+  if (!buildingsMap || typeof buildingsMap !== 'object') return;
+  for (const bDef of Object.values(buildingsMap)) {
+    if (!Array.isArray(bDef?.parts)) continue;
+    for (const p of bDef.parts) {
+      if (p?.kind !== 'model' || p.model?.type !== 'glb') continue;
+      if (typeof p.model.glbBase64 === 'string' && p.model.glbBase64.length > 0) {
+        const reg = assetMemoryManager.registerBase64(p.model.glbBase64, {
+          id: p.model.ref || p.id,
+          name: p.model.name || p.name,
+          category: p.model.category,
+          fitSize: p.model.fitSize,
+          originalTriangles: p.model.originalTriangles,
+          triangles: p.model.triangles,
+          detail: p.model.detail
+        });
+        if (reg) {
+          p.model.hash = reg.hash;
+          p.model.glbByteLength = reg.byteLength;
+          delete p.model.glbBase64;
+        }
+      } else if (p.model.hash) {
+        assetMemoryManager.registerMetadata({
+          id: p.model.ref || p.id,
+          name: p.model.name || p.name,
+          category: p.model.category,
+          hash: p.model.hash,
+          glbByteLength: p.model.glbByteLength,
+          fitSize: p.model.fitSize,
+          remoteUrl: p.model.remoteUrl
+        });
+      }
+    }
+  }
+}
+
+function hydrateGlbRefsInBundle(bundle) {
+  const bMap = bundle?.buildings?.buildings;
+  if (!bMap || typeof bMap !== 'object') return;
+  for (const bDef of Object.values(bMap)) {
+    if (!Array.isArray(bDef?.parts)) continue;
+    for (const p of bDef.parts) {
+      if (p?.kind !== 'model' || p.model?.type !== 'glb') continue;
+      if (typeof p.model.glbBase64 === 'string' && p.model.glbBase64.length > 0) {
+        const reg = assetMemoryManager.registerBase64(p.model.glbBase64, {
+          id: p.model.ref || p.id,
+          name: p.model.name || p.name,
+          category: p.model.category,
+          fitSize: p.model.fitSize,
+          originalTriangles: p.model.originalTriangles,
+          triangles: p.model.triangles,
+          detail: p.model.detail
+        });
+        if (reg && !p.model.hash) {
+          p.model.hash = reg.hash;
+          p.model.glbByteLength = reg.byteLength;
+        }
+      } else if (p.model.hash) {
+        const cachedB64 = assetMemoryManager.getBase64Sync(p.model.hash);
+        if (cachedB64) p.model.glbBase64 = cachedB64;
+      }
+    }
+  }
+}
+
 function persistOverridesToStorage(bundle) {
   const storage = globalThis.localStorage;
   if (!storage) return { ok: true, bytes: 0 };
   const payload = buildOverridesPayload(bundle);
+  if (payload?.overrides?.buildings?.buildings) {
+    stripGlbBlobsFromBuildingOverrides(payload.overrides.buildings.buildings);
+  }
   if (!Object.keys(payload.overrides || {}).length) {
     try {
       storage.removeItem(DRAFT_STORAGE_KEY);
@@ -1178,6 +1247,7 @@ function loadInitialBundle() {
   }
 
   normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats: true });
+  hydrateGlbRefsInBundle(bundle);
   _lastValidation = validateRegistryState(bundle);
   _bundle = bundle;
 
@@ -1194,6 +1264,7 @@ function ensureLoaded() {
 
 function commitBundle(candidateBundle, { reason = 'save', persist = true, validate = true, syncFromStats = false } = {}) {
   normalizeAndSyncBundle(candidateBundle, { syncUnitVisualFromStats: syncFromStats });
+  hydrateGlbRefsInBundle(candidateBundle);
 
   const report = validate ? validateRegistryState(candidateBundle) : { ok: true, error: null, blockingIssues: [], issues: [], counts: { error: 0, warn: 0, info: 0 } };
   if (!report.ok) {
@@ -1427,7 +1498,7 @@ function getCombinedVisualsFromBundle(b) {
   };
 }
 
-function getSnapshotObject() {
+function getSnapshotObject(overrides = null) {
   const b = ensureLoaded();
   return {
     v: 1,
@@ -1435,12 +1506,12 @@ function getSnapshotObject() {
     fileVersions: { ...FILE_VERSIONS },
     timestamp: Date.now(),
     data: {
-      unitsVisuals: deepClone(b.unitsVisuals),
-      unitStats: deepClone(b.unitStats),
-      buildings: deepClone(b.buildings),
-      buildingVisuals: deepClone(b.buildingVisuals),
-      buildingSkins: deepClone(b.buildingSkins),
-      heroes: deepClone(b.heroes)
+      unitsVisuals: deepClone(overrides?.unitsVisuals || b.unitsVisuals),
+      unitStats: deepClone(overrides?.unitStats || b.unitStats),
+      buildings: deepClone(overrides?.buildings || b.buildings),
+      buildingVisuals: deepClone(overrides?.buildingVisuals || b.buildingVisuals),
+      buildingSkins: deepClone(overrides?.buildingSkins || b.buildingSkins),
+      heroes: deepClone(overrides?.heroes || b.heroes)
     }
   };
 }
@@ -2114,13 +2185,13 @@ export const dataRegistry = {
     return () => _subscribers.delete(cb);
   },
 
-  snapshot() {
-    return getSnapshotObject();
+  snapshot(overrides = null) {
+    return getSnapshotObject(overrides);
   },
 
   /** Snapshot as text for undo stacks (~10x smaller / faster than JSON.stringify(snapshot())). restoreSnapshot accepts it. */
-  snapshotText() {
-    return stringifyWithBlobs(getSnapshotObject());
+  snapshotText(overrides = null) {
+    return stringifyWithBlobs(getSnapshotObject(overrides));
   },
   /** Parse text produced by snapshotText() (resolves the mesh references). Plain JSON snapshots work too. */
   parseSnapshot(text) {

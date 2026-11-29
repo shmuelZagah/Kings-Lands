@@ -5,6 +5,7 @@ import { buildSculptedArrowGeometry } from './worldEffectsRenderer.js';
  */
 
 import * as THREE from 'three';
+import { assetMemoryManager } from '../data/assetMemoryManager.js';
 
 export const REQUIRED_UNIT_SOCKETS = Object.freeze([
   'torso',
@@ -90,10 +91,11 @@ function buildMeshGeometry(partDef) {
 
 export class AssetAdapter {
   constructor() {
-    this._geometryCache = new Map();
-    this._materialCache = new Map();
-    this._ringGeometryCache = new Map();
-    this._gltfCache = new Map();
+    this._geometryCache = assetMemoryManager.geometries;
+    this._materialCache = assetMemoryManager.materials;
+    this._ringGeometryCache = assetMemoryManager.ringGeometries;
+    this._patternCache = assetMemoryManager.patternTextures;
+    this._gltfCache = assetMemoryManager.gltfAssetCache;
     this._externalGltfLoader = null;
   }
 

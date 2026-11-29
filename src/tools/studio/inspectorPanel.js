@@ -5,9 +5,44 @@
  * Squad Bar Icons & Map Placeholder Symbols), and Colors tabs.
  */
 
+import {
+  applyOrthogonalAxisDelta,
+  composeQuat,
+  eulerXYZToQuat,
+  quatToEulerXYZ,
+  relativeQuat,
+  unwrapDegNear
+} from './rotationMath.js';
+
 const RAD = Math.PI / 180;
 const DEG = 180 / Math.PI;
 const AXES = ['x', 'y', 'z'];
+
+function readTargetQuat(t) {
+  if (!t) return [0, 0, 0, 1];
+  if (t.quaternion) return [t.quaternion.x, t.quaternion.y, t.quaternion.z, t.quaternion.w];
+  return eulerXYZToQuat([t.rotation?.x || 0, t.rotation?.y || 0, t.rotation?.z || 0]);
+}
+
+function writeTargetQuat(t, q) {
+  if (!t) return;
+  if (t.quaternion && typeof t.quaternion.set === 'function') {
+    t.quaternion.set(q[0], q[1], q[2], q[3]);
+    if (!t.isObject3D && t.rotation && typeof t.rotation.set === 'function') {
+      const e = quatToEulerXYZ(q);
+      t.rotation.set(e[0], e[1], e[2]);
+    }
+    return;
+  }
+  const e = quatToEulerXYZ(q);
+  t.rotation?.set?.(e[0], e[1], e[2]);
+}
+
+function sameQuat(a, b) {
+  if (!a || !b) return false;
+  const dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+  return Math.abs(Math.abs(dot) - 1) < 1e-5;
+}
 
 const AXIS_STYLE = [
   { label: 'X', text: 'text-rose-400', num: 'text-rose-300', accent: 'accent-rose-500' },
@@ -47,6 +82,8 @@ export class InspectorPanel {
     this.keyContext = null;
     this.copied = null;
     this.activeTab = 'transform';
+    this._uiRotDeg = [0, 0, 0];
+    this._syncedQuat = null;
 
     this._renderUI();
     this._bindEvents();
@@ -68,6 +105,8 @@ export class InspectorPanel {
     this.kind = kind;
     this.rest = rest;
     this.transformsEnabled = Boolean(transformsEnabled);
+    this._syncedQuat = null;
+    this._uiRotDeg = [0, 0, 0];
 
     const title = this._el('insp-title');
     title.textContent = kind === 'multi' ? name : kind === 'weapon_grip' ? `Grip: ${name}` : `Joint: ${name}`;
@@ -131,9 +170,20 @@ export class InspectorPanel {
 
   syncUI() {
     if (!this.activeTarget) return;
+    const qNow = readTargetQuat(this.activeTarget);
+    if (!this._syncedQuat || !sameQuat(qNow, this._syncedQuat)) {
+      const eul = quatToEulerXYZ(qNow);
+      const keepBranch = Boolean(this._syncedQuat);
+      this._uiRotDeg = [
+        unwrapDegNear(eul[0] * DEG, keepBranch ? this._uiRotDeg[0] : null),
+        unwrapDegNear(eul[1] * DEG, keepBranch ? this._uiRotDeg[1] : null),
+        unwrapDegNear(eul[2] * DEG, keepBranch ? this._uiRotDeg[2] : null)
+      ];
+      this._syncedQuat = [...qNow];
+    }
     const v = this._values();
     for (const f of FIELDS) {
-      let val = f.group === 'pos' ? v.pos[f.axis] : f.group === 'scl' ? v.scl[f.axis] : v.rot[f.axis] * DEG;
+      let val = f.group === 'pos' ? v.pos[f.axis] : f.group === 'scl' ? v.scl[f.axis] : this._uiRotDeg[f.axis];
       if (f.group !== 'scl' && Math.abs(val) < 5e-4) val = 0;
       const num = this._el(f.id);
       const rng = this._el(`${f.id}-range`);
@@ -336,13 +386,18 @@ export class InspectorPanel {
     this._el('insp-btn-copy').addEventListener('click', () => {
       if (!this.activeTarget) return;
       const v = this._values();
-      this.copied = this.rest
-        ? {
-            relative: true,
-            pos: v.pos.map((x, i) => x - this.rest.pos[i]),
-            rot: v.rot.map((x, i) => x - this.rest.rot[i])
-          }
-        : { relative: false, pos: v.pos, rot: v.rot };
+      if (this.rest) {
+        const qRel = relativeQuat(eulerXYZToQuat(this.rest.rot), readTargetQuat(this.activeTarget));
+        this.copied = {
+          relative: true,
+          pos: v.pos.map((x, i) => x - this.rest.pos[i]),
+          rot: quatToEulerXYZ(qRel),
+          q: qRel
+        };
+      } else {
+        const q = readTargetQuat(this.activeTarget);
+        this.copied = { relative: false, pos: v.pos, rot: v.rot, q };
+      }
       this._flash('insp-btn-copy', 'Copied');
     });
 
@@ -351,12 +406,16 @@ export class InspectorPanel {
       this.onForcePause?.();
       const c = this.copied;
       const basePos = c.relative && this.rest ? this.rest.pos : [0, 0, 0];
-      const baseRot = c.relative && this.rest ? this.rest.rot : [0, 0, 0];
       const pos = c.pos.map((x, i) => x + basePos[i]);
-      const rot = c.rot.map((x, i) => x + baseRot[i]);
+      const qRel = c.q || eulerXYZToQuat(c.rot);
+      const qGoal = c.relative && this.rest
+        ? composeQuat(eulerXYZToQuat(this.rest.rot), qRel)
+        : qRel;
       this.activeTarget.position.set(...pos);
-      this.activeTarget.rotation.set(...rot);
+      writeTargetQuat(this.activeTarget, qGoal);
+      this._syncedQuat = null;
       this.syncUI();
+      const rot = [this.activeTarget.rotation.x, this.activeTarget.rotation.y, this.activeTarget.rotation.z];
       this.onTransformChange?.(pos, rot);
       this._flash('insp-btn-paste', 'Pasted');
     });
@@ -382,7 +441,15 @@ export class InspectorPanel {
     const key = AXES[field.axis];
     if (field.group === 'pos') this.activeTarget.position[key] = value;
     else if (field.group === 'scl') { if (value > 0.01) this.activeTarget.scale[key] = value; else return; }
-    else this.activeTarget.rotation[key] = value * RAD;
+    else {
+      const prevDeg = this._uiRotDeg[field.axis] ?? 0;
+      const deltaRad = (value - prevDeg) * RAD;
+      this._uiRotDeg[field.axis] = value;
+      const qCurr = readTargetQuat(this.activeTarget);
+      const qNext = applyOrthogonalAxisDelta(qCurr, field.axis, deltaRad, 'local');
+      this._syncedQuat = [...qNext];
+      writeTargetQuat(this.activeTarget, qNext);
+    }
 
     const twin = this._el(source === 'num' ? `${field.id}-range` : field.id);
     twin.value = source === 'num' ? String(value) : value.toFixed(field.group === 'rot' ? 1 : 3);

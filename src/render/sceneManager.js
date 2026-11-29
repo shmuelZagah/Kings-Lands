@@ -459,8 +459,10 @@ export class SceneManager {
         actor = null;
       }
 
+      const groundY = this._sampleGroundHeightFast(b.x, b.z);
+
       if (!actor) {
-        actor = this.buildingModelFactory.createBuildingActor(b, { isGhost: false });
+        actor = this.buildingModelFactory.createBuildingActor({ ...b, y: groundY }, { isGhost: false });
         if (!b.isCompleted && b.type !== 'citadel_slot') {
           actor.flashTimer = 0.85;
         }
@@ -478,7 +480,7 @@ export class SceneManager {
         actor.group.visible = true;
       }
 
-      actor.group.position.set(b.x, b.y, b.z);
+      actor.group.position.set(b.x, groundY, b.z);
       const facingDir = b.facingDir ?? (b.team === 1 ? 256 : 768);
       const buildingYaw = this._facingDirToThreeYaw(facingDir);
       actor.group.rotation.y = buildingYaw;

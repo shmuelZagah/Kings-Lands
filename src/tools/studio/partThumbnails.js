@@ -69,10 +69,17 @@ export function primitiveThumbnail(shape, colorHex = '#94a3b8') {
 /** Async: decodes the saved .glb once and renders its thumbnail. Resolves '' when it cannot be drawn. */
 export function glbLibraryThumbnail(item) {
   if (!item?.id) return Promise.resolve('');
-  const key = `${item.id}|${item.glbByteLength || 0}`;
+  const key = `${item.hash || item.id}|${item.glbByteLength || 0}`;
   if (glbCache.has(key)) return glbCache.get(key);
   const p = Promise.resolve()
-    .then(() => loadTexturedGlbTemplate({ id: `${item.id}__thumb`, glbBase64: item.glbBase64, fitSize: item.fitSize || 4 }))
+    .then(() => loadTexturedGlbTemplate({
+      id: `${item.id}__thumb`,
+      hash: item.hash,
+      remoteUrl: item.remoteUrl,
+      indexUrl: item.indexUrl,
+      glbBase64: item.glbBase64,
+      fitSize: item.fitSize || 4
+    }))
     .then((tpl) => (tpl ? renderStaticMeshThumbnailDataUrl(meshDataFromObject3D(tpl)) : ''))
     .catch(() => '');
   glbCache.set(key, p);

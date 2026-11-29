@@ -209,7 +209,14 @@ export function validateParts(bDef, { knownPrefabs = null } = {}) {
       if (!p.model || !['glb', 'prefab', 'primitive'].includes(p.model.type)) err(`${tag}: model.type must be glb, prefab or primitive`);
       else if (p.model.type === 'primitive' && p.model.ref !== 'watchtower' && !PRIMITIVE_SHAPE_NAMES.includes(p.model.primitive?.shape)) err(`${tag}: unknown primitive shape "${p.model.primitive?.shape}"`);
       else if (p.model.type === 'glb') {
-        if (typeof p.model.glbBase64 !== 'string' || !p.model.glbBase64.length) err(`${tag}: glb model has no data`);
+        const hasGlbData =
+          (typeof p.model.glbBase64 === 'string' && p.model.glbBase64.length > 0) ||
+          (typeof p.model.hash === 'string' && p.model.hash.length > 0) ||
+          (typeof p.model.assetHash === 'string' && p.model.assetHash.length > 0) ||
+          (typeof p.model.remoteUrl === 'string' && p.model.remoteUrl.length > 0) ||
+          (typeof p.model.indexUrl === 'string' && p.model.indexUrl.length > 0) ||
+          (p.model.glbBuffer instanceof ArrayBuffer && p.model.glbBuffer.byteLength > 0);
+        if (!hasGlbData) err(`${tag}: glb model has no data`);
         if (p.model.detail !== undefined && p.model.detail !== null && !BUILDING_GLB_DETAIL_MODES.includes(p.model.detail)) {
           err(`${tag}: unknown glb detail preset "${p.model.detail}"`);
         } else if (p.model.detail === 'custom' && !(Number.isFinite(Number(p.model.customBudget)) && Number(p.model.customBudget) >= 200)) {

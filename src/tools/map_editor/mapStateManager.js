@@ -12,6 +12,14 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {
+  assetMemoryManager,
+  arrayBufferToBase64,
+  base64ToArrayBuffer,
+  stripAssetToMetadata
+} from '../../data/assetMemoryManager.js';
+
+export { arrayBufferToBase64, base64ToArrayBuffer };
 
 export const CUSTOM_MAP_STORAGE_KEY = 'kings_lands_custom_map_v1';
 export const SAVED_MAPS_LIST_STORAGE_KEY = 'kings_lands_saved_maps_list_v1';
@@ -487,7 +495,7 @@ export function setActiveCustomMapState(mapState) {
     try {
       globalThis.localStorage?.setItem(
         CUSTOM_MAP_STORAGE_KEY,
-        JSON.stringify(serializeMapState(_activeCustomMapState))
+        JSON.stringify(serializeMapState(_activeCustomMapState, { stripBlobs: true }))
       );
     } catch (_) {}
   }
@@ -525,21 +533,22 @@ export function saveMapToLibrary(mapState) {
   }
   const list = getSavedMapsList();
   const existingIdx = list.findIndex((m) => m.id === hydrated.id);
-  const serialized = serializeMapState(hydrated);
+  const serialized = serializeMapState(hydrated, { stripBlobs: true });
+  const serializedList = list.map((m) => serializeMapState(m, { stripBlobs: true }));
   if (existingIdx >= 0) {
-    list[existingIdx] = serialized;
+    serializedList[existingIdx] = serialized;
   } else {
-    list.push(serialized);
+    serializedList.push(serialized);
   }
-  _sessionSavedMapsCache = list;
+  _sessionSavedMapsCache = serializedList;
   try {
-    globalThis.localStorage?.setItem(SAVED_MAPS_LIST_STORAGE_KEY, JSON.stringify(list));
+    globalThis.localStorage?.setItem(SAVED_MAPS_LIST_STORAGE_KEY, JSON.stringify(serializedList));
   } catch (err) {
-    while (list.length > 1) {
-      const dropIdx = list[0].id === hydrated.id ? 1 : 0;
-      list.splice(dropIdx, 1);
+    while (serializedList.length > 1) {
+      const dropIdx = serializedList[0].id === hydrated.id ? 1 : 0;
+      serializedList.splice(dropIdx, 1);
       try {
-        globalThis.localStorage?.setItem(SAVED_MAPS_LIST_STORAGE_KEY, JSON.stringify(list));
+        globalThis.localStorage?.setItem(SAVED_MAPS_LIST_STORAGE_KEY, JSON.stringify(serializedList));
         break;
       } catch (_) {}
     }
@@ -745,12 +754,12 @@ export function hydrateMapState(raw) {
         }))
       : [],
     decorativeProps: Array.isArray(raw.decorativeProps) ? raw.decorativeProps : [],
-    customPropAssets: Array.isArray(raw.customPropAssets) ? raw.customPropAssets : [],
+    customPropAssets: Array.isArray(raw.customPropAssets) ? raw.customPropAssets.map((a) => _registerAndHydrateAsset(a)) : [],
     customResourceSkins: {
-      wood: Array.isArray(raw.customResourceSkins?.wood) ? raw.customResourceSkins.wood : [],
-      coins: Array.isArray(raw.customResourceSkins?.coins) ? raw.customResourceSkins.coins : [],
-      iron: Array.isArray(raw.customResourceSkins?.iron) ? raw.customResourceSkins.iron : [],
-      stone: Array.isArray(raw.customResourceSkins?.stone) ? raw.customResourceSkins.stone : []
+      wood: Array.isArray(raw.customResourceSkins?.wood) ? raw.customResourceSkins.wood.map((a) => _registerAndHydrateAsset(a)) : [],
+      coins: Array.isArray(raw.customResourceSkins?.coins) ? raw.customResourceSkins.coins.map((a) => _registerAndHydrateAsset(a)) : [],
+      iron: Array.isArray(raw.customResourceSkins?.iron) ? raw.customResourceSkins.iron.map((a) => _registerAndHydrateAsset(a)) : [],
+      stone: Array.isArray(raw.customResourceSkins?.stone) ? raw.customResourceSkins.stone.map((a) => _registerAndHydrateAsset(a)) : []
     },
     spawnPoints,
     spawns: {
@@ -760,7 +769,36 @@ export function hydrateMapState(raw) {
   };
 }
 
-export function serializeMapState(state) {
+function _registerAndHydrateAsset(asset) {
+  if (!asset || typeof asset !== 'object') return asset;
+  if (asset.glbBase64 && !asset.hash) {
+    const reg = assetMemoryManager.registerBase64(asset.glbBase64, asset);
+    if (reg) {
+      return { ...asset, hash: reg.hash, glbByteLength: reg.byteLength };
+    }
+  } else if (asset.glbBuffer instanceof ArrayBuffer && !asset.hash) {
+    const reg = assetMemoryManager.registerBinary(asset.glbBuffer, asset);
+    if (reg) {
+      return { ...asset, hash: reg.hash, glbByteLength: reg.byteLength };
+    }
+  } else if (asset.hash) {
+    assetMemoryManager.registerMetadata(asset);
+  }
+  return asset;
+}
+
+function _serializeAssetList(list = [], { stripBlobs = false } = {}) {
+  return (Array.isArray(list) ? list : []).map((a) => {
+    const hydrated = _registerAndHydrateAsset(a);
+    if (!stripBlobs || !hydrated || typeof hydrated !== 'object') return hydrated;
+    if (hydrated.kind === 'glb_textured' && (hydrated.hash || hydrated.glbBase64 || hydrated.remoteUrl)) {
+      return stripAssetToMetadata(hydrated, { keepInlineBase64: false, stripFallbackMesh: Boolean(hydrated.hash) });
+    }
+    return hydrated;
+  });
+}
+
+export function serializeMapState(state, { stripBlobs = false } = {}) {
   const h = hydrateMapState(state);
   const compactHeights = {};
   for (const [k, v] of Object.entries(h.heightOverrides || {})) {
@@ -770,7 +808,18 @@ export function serializeMapState(state) {
   for (const [k, v] of Object.entries(h.colorOverrides || {})) {
     compactColors[k] = Array.isArray(v) ? v.map((c) => Math.round(Number(c) * 1000) / 1000) : v;
   }
-  return { ...h, heightOverrides: compactHeights, colorOverrides: compactColors };
+  return {
+    ...h,
+    heightOverrides: compactHeights,
+    colorOverrides: compactColors,
+    customPropAssets: _serializeAssetList(h.customPropAssets, { stripBlobs }),
+    customResourceSkins: {
+      wood: _serializeAssetList(h.customResourceSkins?.wood, { stripBlobs }),
+      coins: _serializeAssetList(h.customResourceSkins?.coins, { stripBlobs }),
+      iron: _serializeAssetList(h.customResourceSkins?.iron, { stripBlobs }),
+      stone: _serializeAssetList(h.customResourceSkins?.stone, { stripBlobs })
+    }
+  };
 }
 
 export function sampleCustomMapHeightMeters(mapState, worldX, worldZ) {
@@ -831,33 +880,23 @@ export function sampleCustomMapVertexRgb(mapState, vertexIndex) {
 }
 
 // ============================================================================
-// 5. CACHED GEOMETRIES & MATERIALS + 3D MESH BUILDERS
+// 5. UNIFIED CACHED GEOMETRIES & MATERIALS + 3D MESH BUILDERS
+//    (All caches owned by single `assetMemoryManager`)
 // ============================================================================
-const _matCache = new Map();
-const _geomCache = new Map();
-
 function getCachedStandardMat(colorHex, roughness = 0.8, metalness = 0.1, emissiveHex = null) {
-  const key = `${colorHex}_${roughness}_${metalness}_${emissiveHex || ''}`;
-  let m = _matCache.get(key);
-  if (!m) {
+  const key = `mapstd:${colorHex}_${roughness}_${metalness}_${emissiveHex || ''}`;
+  return assetMemoryManager.getMaterial(key, () => {
     const opts = { color: colorHex, roughness, metalness };
     if (emissiveHex) {
       opts.emissive = emissiveHex;
       opts.emissiveIntensity = 0.28;
     }
-    m = new THREE.MeshStandardMaterial(opts);
-    _matCache.set(key, m);
-  }
-  return m;
+    return new THREE.MeshStandardMaterial(opts);
+  });
 }
 
 function getCachedGeom(key, factoryFn) {
-  let g = _geomCache.get(key);
-  if (!g) {
-    g = factoryFn();
-    _geomCache.set(key, g);
-  }
-  return g;
+  return assetMemoryManager.getGeometry(key, factoryFn);
 }
 
 function buildStaticGlbGeometry(meshData) {
@@ -910,12 +949,10 @@ function buildStaticGlbGeometry(meshData) {
 }
 
 function getGlbVertexColorMaterial() {
-  let mat = _matCache.get('__glb_vertex_colors__');
-  if (!mat) {
-    mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.08 });
-    _matCache.set('__glb_vertex_colors__', mat);
-  }
-  return mat;
+  return assetMemoryManager.getMaterial(
+    '__glb_vertex_colors__',
+    () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.08 })
+  );
 }
 
 export function renderStaticMeshThumbnailDataUrl(meshData) {
@@ -964,36 +1001,7 @@ export function renderStaticMeshThumbnailDataUrl(meshData) {
   }
 }
 
-const _texturedGlbSceneCache = new Map();
-const _texturedGlbPromiseCache = new Map();
 const _sharedGltfLoader = new GLTFLoader();
-
-export function arrayBufferToBase64(buffer) {
-  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  if (typeof Buffer !== 'undefined' && typeof btoa !== 'function') {
-    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
-  }
-  const chunkSize = 0x8000;
-  const parts = [];
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
-  }
-  return btoa(parts.join(''));
-}
-
-export function base64ToArrayBuffer(base64) {
-  if (!base64 || typeof base64 !== 'string') return null;
-  if (typeof Buffer !== 'undefined' && typeof atob !== 'function') {
-    const buf = Buffer.from(base64, 'base64');
-    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-  }
-  const binStr = atob(base64);
-  const bytes = new Uint8Array(binStr.length);
-  for (let i = 0; i < binStr.length; i++) {
-    bytes[i] = binStr.charCodeAt(i);
-  }
-  return bytes.buffer;
-}
 
 function textureImageHasAlpha(image) {
   if (!image || typeof document === 'undefined') return false;
@@ -1074,59 +1082,73 @@ export function fitGlbSceneToTargetSize(sceneRoot, targetSize = 5.5) {
   return wrapper;
 }
 
-function getOrLoadTexturedGlbTemplate(asset, defaultFitSize = 5.5) {
-  if (!asset?.id) return Promise.resolve(null);
-  if (_texturedGlbSceneCache.has(asset.id)) {
-    return Promise.resolve(_texturedGlbSceneCache.get(asset.id));
-  }
-  if (_texturedGlbPromiseCache.has(asset.id)) {
-    return _texturedGlbPromiseCache.get(asset.id);
-  }
-  const buf = asset.glbBuffer instanceof ArrayBuffer
-    ? asset.glbBuffer
-    : base64ToArrayBuffer(asset.glbBase64);
-  if (!buf) return Promise.resolve(null);
+function resolveTexturedGlbCacheKey(asset, defaultFitSize = 5.5) {
+  const fitSize = Number(asset?.fitSize) || defaultFitSize;
+  const hash = asset?.hash || assetMemoryManager.resolveHash(asset);
+  const baseKey = hash || asset?.id || asset?.ref || '';
+  return baseKey ? `${baseKey}__fit_${fitSize}` : '';
+}
 
+function getOrLoadTexturedGlbTemplate(asset, defaultFitSize = 5.5) {
+  if (!asset) return Promise.resolve(null);
   const fitSize = Number(asset.fitSize) || defaultFitSize;
-  const promise = new Promise((resolve) => {
+  const cacheKey = resolveTexturedGlbCacheKey(asset, defaultFitSize);
+  if (!cacheKey) return Promise.resolve(null);
+
+  const cached = assetMemoryManager.getGlbTemplate(cacheKey);
+  if (cached) return Promise.resolve(cached);
+
+  const inFlight = assetMemoryManager.getGlbPromise(cacheKey);
+  if (inFlight) return inFlight;
+
+  const aliases = [asset.id, asset.ref, asset.hash, asset.assetHash].filter(Boolean);
+  const promise = (async () => {
     try {
-      _sharedGltfLoader.parse(
-        buf,
-        '',
-        (gltf) => {
-          const root = gltf?.scene;
-          if (!root) {
-            resolve(null);
-            return;
-          }
-          configureTexturedGlbMaterials(root);
-          const fitted = fitGlbSceneToTargetSize(root, fitSize);
-          _texturedGlbSceneCache.set(asset.id, fitted);
-          resolve(fitted);
-        },
-        (err) => {
-          console.warn('GLTFLoader failed to parse textured prop/resource GLB, keeping vertex fallback:', err);
+      const buf = await assetMemoryManager.resolveModelBuffer(asset);
+      if (!buf) return null;
+      return await new Promise((resolve) => {
+        try {
+          _sharedGltfLoader.parse(
+            buf,
+            '',
+            (gltf) => {
+              const root = gltf?.scene;
+              if (!root) {
+                resolve(null);
+                return;
+              }
+              configureTexturedGlbMaterials(root);
+              const fitted = fitGlbSceneToTargetSize(root, fitSize);
+              assetMemoryManager.setGlbTemplate(cacheKey, fitted, aliases);
+              resolve(fitted);
+            },
+            (err) => {
+              console.warn('GLTFLoader failed to parse textured prop/resource GLB, keeping vertex fallback:', err);
+              resolve(null);
+            }
+          );
+        } catch (err) {
+          console.warn('GLTFLoader threw while parsing textured GLB, keeping vertex fallback:', err);
           resolve(null);
         }
-      );
-    } catch (err) {
-      console.warn('GLTFLoader threw while parsing textured GLB, keeping vertex fallback:', err);
-      resolve(null);
+      });
+    } finally {
+      assetMemoryManager.deleteGlbPromise(cacheKey);
     }
-  });
-  _texturedGlbPromiseCache.set(asset.id, promise);
+  })();
+
+  assetMemoryManager.setGlbPromise(cacheKey, promise, aliases);
   return promise;
 }
 
-/** Parsed, textured, size-fitted template of a glb asset ({id, glbBase64|glbBuffer, fitSize}); cached per id. */
+/** Parsed, textured, size-fitted template of a glb asset ({id, hash|glbBase64|glbBuffer|remoteUrl, fitSize}); cached in AssetMemoryManager. */
 export function loadTexturedGlbTemplate(asset, defaultFitSize = 5.5) {
   return getOrLoadTexturedGlbTemplate(asset, defaultFitSize);
 }
 
 export function clearTexturedGlbAssetCache(assetId) {
   if (!assetId) return;
-  _texturedGlbSceneCache.delete(assetId);
-  _texturedGlbPromiseCache.delete(assetId);
+  assetMemoryManager.invalidateAsset(assetId);
 }
 
 function createStaticGlbMeshInstance(asset) {
@@ -1143,7 +1165,8 @@ function createTexturedGlbInstance(asset, defaultFitSize = 5.5) {
   holder.userData.isGlbTextured = true;
   holder.userData.skipStaticMerge = true;
 
-  const cached = asset?.id ? _texturedGlbSceneCache.get(asset.id) : null;
+  const cacheKey = resolveTexturedGlbCacheKey(asset, defaultFitSize);
+  const cached = cacheKey ? assetMemoryManager.getGlbTemplate(cacheKey) : null;
   if (cached) {
     holder.add(cached.clone(true));
     return holder;
@@ -1173,10 +1196,18 @@ function createTexturedGlbInstance(asset, defaultFitSize = 5.5) {
   return holder;
 }
 
+function isGlbTexturedAsset(a) {
+  return Boolean(
+    a &&
+    a.kind === 'glb_textured' &&
+    (a.glbBase64 || a.glbBuffer instanceof ArrayBuffer || a.hash || a.assetHash || a.remoteUrl || a.indexUrl)
+  );
+}
+
 export function createTreeMeshBySkin(skinId = 'pine_emerald', scale = 1.0, rotY = 0, customResourceSkins = null) {
   const customWoodList = customResourceSkins?.wood || getActiveCustomMapState()?.customResourceSkins?.wood || [];
   const customSkin = customWoodList.find((s) => s.id === skinId);
-  if (customSkin && customSkin.kind === 'glb_textured' && (customSkin.glbBase64 || customSkin.glbBuffer)) {
+  if (isGlbTexturedAsset(customSkin)) {
     const group = new THREE.Group();
     group.userData.skipStaticMerge = true;
     const texturedObj = createTexturedGlbInstance(customSkin, customSkin.fitSize || 5.5);
@@ -1307,7 +1338,7 @@ export function createTreeMeshBySkin(skinId = 'pine_emerald', scale = 1.0, rotY 
 export function createMineMeshBySkin(type = 'coins', skinId = 'gold_vein', scale = 1.0, rotY = 0, customResourceSkins = null) {
   const customBucket = customResourceSkins?.[type] || getActiveCustomMapState()?.customResourceSkins?.[type] || [];
   const customSkin = customBucket.find((s) => s.id === skinId);
-  if (customSkin && customSkin.kind === 'glb_textured' && (customSkin.glbBase64 || customSkin.glbBuffer)) {
+  if (isGlbTexturedAsset(customSkin)) {
     const group = new THREE.Group();
     group.userData.skipStaticMerge = true;
     const texturedObj = createTexturedGlbInstance(customSkin, customSkin.fitSize || 5.0);
@@ -1420,7 +1451,7 @@ export function createDecorativePropMesh(propRecord, customPropAssets = []) {
     : (customPropAssets || []).find((a) => a.id === propType);
 
   if (customAsset) {
-    if (customAsset.kind === 'glb_textured' && (customAsset.glbBase64 || customAsset.glbBuffer)) {
+    if (isGlbTexturedAsset(customAsset)) {
       group.userData.skipStaticMerge = true;
       const texturedObj = createTexturedGlbInstance(customAsset, customAsset.fitSize || 6.0);
       if (texturedObj) group.add(texturedObj);

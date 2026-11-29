@@ -10,9 +10,9 @@ import {
   exportStaticMeshToGlbBuffer
 } from './buildingGlbLibrary.js';
 import {
-  base64ToArrayBuffer,
   loadTexturedGlbTemplate
 } from '../map_editor/mapStateManager.js';
+import { assetMemoryManager } from '../../data/assetMemoryManager.js';
 
 export const DETAIL_PRESETS = Object.freeze({
   original: null,
@@ -28,9 +28,6 @@ export const DETAIL_OPTIONS = Object.freeze([
   { id: 'low', label: 'Low · 4,000' },
   { id: 'custom', label: 'Custom' }
 ]);
-
-const _renderTemplateCache = new Map();
-const _renderPromiseCache = new Map();
 
 function hashBase64(b64) {
   const s = String(b64 || '');
@@ -65,19 +62,17 @@ export function buildDetailKey(detail = 'original', customBudget = '') {
 export function buildGlbRenderCacheKey(model, fitSizeOverride = null) {
   const fit = Math.max(0.1, Number(fitSizeOverride ?? model?.fitSize) || 4);
   const detailKey = buildDetailKey(model?.detail, model?.customBudget);
-  const refOrHash = model?.ref ? String(model.ref) : hashBase64(model?.glbBase64);
+  const refOrHash = model?.hash || assetMemoryManager.resolveHash(model) || (model?.ref ? String(model.ref) : hashBase64(model?.glbBase64));
   return `${refOrHash}__fit_${fit}__detail_${detailKey}`;
 }
 
 /**
  * Returns the binary GLB ArrayBuffer to parse for rendering at the requested detail level.
- * When `detail === 'original'` or triangle count is already <= budget, returns the original GLB buffer untouched.
+ * Resolves via local AssetMemoryManager (RAM -> IndexedDB -> inline glbBase64 -> remoteUrl).
  */
 export async function prepareGlbRenderBuffer(model, fitSizeOverride = null) {
   if (!model) return null;
-  const srcBuf = model.glbBuffer instanceof ArrayBuffer
-    ? model.glbBuffer
-    : base64ToArrayBuffer(model.glbBase64);
+  const srcBuf = await assetMemoryManager.resolveModelBuffer(model);
   if (!srcBuf) return null;
 
   const budget = resolveDetailBudget(model.detail, model.customBudget);
@@ -104,18 +99,30 @@ export async function prepareGlbRenderBuffer(model, fitSizeOverride = null) {
 
 /**
  * Loads (or returns cached) fitted Three.js GLB template for a building model part,
- * keyed by `${refOrHash}__fit_${fit}__detail_${detailKey}` and delegated to `loadTexturedGlbTemplate`.
+ * cached in unified `assetMemoryManager.glbTemplates`.
  */
 export function loadBuildingGlbTemplate(model, fitSizeOverride = null) {
-  if (!model || (!model.glbBase64 && !(model.glbBuffer instanceof ArrayBuffer))) {
+  const hasAnyRef = Boolean(
+    model &&
+    (model.glbBase64 ||
+      model.glbBuffer instanceof ArrayBuffer ||
+      model.hash ||
+      model.assetHash ||
+      model.ref ||
+      model.remoteUrl ||
+      model.indexUrl)
+  );
+  if (!hasAnyRef) {
     return Promise.resolve(null);
   }
   const cacheKey = buildGlbRenderCacheKey(model, fitSizeOverride);
-  if (_renderTemplateCache.has(cacheKey)) {
-    return Promise.resolve(_renderTemplateCache.get(cacheKey));
+  const cached = assetMemoryManager.getGlbTemplate(cacheKey);
+  if (cached) {
+    return Promise.resolve(cached);
   }
-  if (_renderPromiseCache.has(cacheKey)) {
-    return _renderPromiseCache.get(cacheKey);
+  const inFlight = assetMemoryManager.getGlbPromise(cacheKey);
+  if (inFlight) {
+    return inFlight;
   }
 
   const fit = Math.max(0.1, Number(fitSizeOverride ?? model.fitSize) || 4);
@@ -123,17 +130,20 @@ export function loadBuildingGlbTemplate(model, fitSizeOverride = null) {
     try {
       const glbBuffer = await prepareGlbRenderBuffer(model, fit);
       if (!glbBuffer) return null;
-      const tpl = await loadTexturedGlbTemplate({ id: cacheKey, glbBuffer, fitSize: fit }, fit);
-      if (tpl) _renderTemplateCache.set(cacheKey, tpl);
+      const tpl = await loadTexturedGlbTemplate({ id: cacheKey, hash: model.hash, glbBuffer, fitSize: fit }, fit);
+      if (tpl) {
+        assetMemoryManager.setGlbTemplate(cacheKey, tpl, [model.ref, model.hash].filter(Boolean));
+      }
       return tpl || null;
     } catch (err) {
       console.warn('[BuildingGlbRender] Failed preparing/loading GLB template:', err);
       return null;
     } finally {
-      _renderPromiseCache.delete(cacheKey);
+      assetMemoryManager.deleteGlbPromise(cacheKey);
     }
   })();
 
-  _renderPromiseCache.set(cacheKey, promise);
+  assetMemoryManager.setGlbPromise(cacheKey, promise, [model.ref, model.hash].filter(Boolean));
   return promise;
 }
+

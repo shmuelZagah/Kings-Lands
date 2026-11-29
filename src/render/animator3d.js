@@ -11,6 +11,14 @@ import {
   sampleChannelInto,
   sampleKeyframeTrackInto
 } from './keyframeSampler.js';
+import { applyObjectQuat, composeQuat, eulerXYZToQuat, quatSlerp, quatToEulerXYZ } from '../tools/studio/rotationMath.js';
+
+const _animQRest = [0, 0, 0, 1];
+const _animQRel = [0, 0, 0, 1];
+const _animQGoal = [0, 0, 0, 1];
+const _animQCurr = [0, 0, 0, 1];
+const _animQBlend = [0, 0, 0, 1];
+const _animEulOut = [0, 0, 0];
 
 export {
   AnimationLayers,
@@ -88,6 +96,7 @@ export class Animator3D {
       const rx = rest.rot[0] || 0;
       const ry = rest.rot[1] || 0;
       const rz = rest.rot[2] || 0;
+      const rq = eulerXYZToQuat([rx, ry, rz]);
       const entry = {
         name: jointName,
         joint,
@@ -97,18 +106,32 @@ export class Animator3D {
         rx,
         ry,
         rz,
+        rqx: rq[0],
+        rqy: rq[1],
+        rqz: rq[2],
+        rqw: rq[3],
         wx: px,
         wy: py,
         wz: pz,
         wrx: rx,
         wry: ry,
         wrz: rz,
+        hasWq: false,
+        wqx: rq[0],
+        wqy: rq[1],
+        wqz: rq[2],
+        wqw: rq[3],
         curPx: px,
         curPy: py,
         curPz: pz,
         curRx: rx,
         curRy: ry,
         curRz: rz,
+        curQx: rq[0],
+        curQy: rq[1],
+        curQz: rq[2],
+        curQw: rq[3],
+        hasCurQ: false,
         appliedPx: joint.position.x,
         appliedPy: joint.position.y,
         appliedPz: joint.position.z,
@@ -338,7 +361,16 @@ export class Animator3D {
       ) {
         j.position.set(fj.wx, fj.wy, fj.wz);
       }
-      if (
+      if (fj.hasWq && j.quaternion) {
+        const dot =
+          fj.wqx * j.quaternion.x +
+          fj.wqy * j.quaternion.y +
+          fj.wqz * j.quaternion.z +
+          fj.wqw * j.quaternion.w;
+        if (Math.abs(Math.abs(dot) - 1) > 1e-6) {
+          applyObjectQuat(j, [fj.wqx, fj.wqy, fj.wqz, fj.wqw]);
+        }
+      } else if (
         Math.abs(fj.wrx - j.rotation.x) +
           Math.abs(fj.wry - j.rotation.y) +
           Math.abs(fj.wrz - j.rotation.z) >
@@ -377,6 +409,11 @@ export class Animator3D {
       fj.wrx = fj.rx;
       fj.wry = fj.ry;
       fj.wrz = fj.rz;
+      fj.hasWq = false;
+      fj.wqx = fj.rqx;
+      fj.wqy = fj.rqy;
+      fj.wqz = fj.rqz;
+      fj.wqw = fj.rqw;
     }
 
     // 2. Full-body layer (e.g. death clip)
@@ -850,18 +887,40 @@ export class Animator3D {
         fj.wx = fj.curPx + (fj.wx - fj.curPx) * alpha;
         fj.wy = fj.curPy + (fj.wy - fj.curPy) * alpha;
         fj.wz = fj.curPz + (fj.wz - fj.curPz) * alpha;
-        let drx = fj.wrx - fj.curRx;
-        if (drx > Math.PI) drx -= Math.PI * 2;
-        else if (drx < -Math.PI) drx += Math.PI * 2;
-        let dry = fj.wry - fj.curRy;
-        if (dry > Math.PI) dry -= Math.PI * 2;
-        else if (dry < -Math.PI) dry += Math.PI * 2;
-        let drz = fj.wrz - fj.curRz;
-        if (drz > Math.PI) drz -= Math.PI * 2;
-        else if (drz < -Math.PI) drz += Math.PI * 2;
-        fj.wrx = fj.curRx + drx * alpha;
-        fj.wry = fj.curRy + dry * alpha;
-        fj.wrz = fj.curRz + drz * alpha;
+        if (fj.hasWq || fj.hasCurQ) {
+          const qPrev = fj.hasCurQ
+            ? [fj.curQx, fj.curQy, fj.curQz, fj.curQw]
+            : eulerXYZToQuat([fj.curRx, fj.curRy, fj.curRz], _animQCurr);
+          const qNext = fj.hasWq
+            ? [fj.wqx, fj.wqy, fj.wqz, fj.wqw]
+            : eulerXYZToQuat([fj.wrx, fj.wry, fj.wrz], _animQGoal);
+          quatSlerp(qPrev, qNext, alpha, _animQBlend);
+          fj.hasWq = true;
+          fj.wqx = _animQBlend[0];
+          fj.wqy = _animQBlend[1];
+          fj.wqz = _animQBlend[2];
+          fj.wqw = _animQBlend[3];
+          quatToEulerXYZ(_animQBlend, _animEulOut);
+          fj.wrx = _animEulOut[0];
+          fj.wry = _animEulOut[1];
+          fj.wrz = _animEulOut[2];
+          fj.curQx = fj.wqx; fj.curQy = fj.wqy; fj.curQz = fj.wqz; fj.curQw = fj.wqw;
+          fj.hasCurQ = true;
+        } else {
+          let drx = fj.wrx - fj.curRx;
+          if (drx > Math.PI) drx -= Math.PI * 2;
+          else if (drx < -Math.PI) drx += Math.PI * 2;
+          let dry = fj.wry - fj.curRy;
+          if (dry > Math.PI) dry -= Math.PI * 2;
+          else if (dry < -Math.PI) dry += Math.PI * 2;
+          let drz = fj.wrz - fj.curRz;
+          if (drz > Math.PI) drz -= Math.PI * 2;
+          else if (drz < -Math.PI) drz += Math.PI * 2;
+          fj.wrx = fj.curRx + drx * alpha;
+          fj.wry = fj.curRy + dry * alpha;
+          fj.wrz = fj.curRz + drz * alpha;
+          fj.hasCurQ = false;
+        }
         fj.curPx = fj.wx;
         fj.curPy = fj.wy;
         fj.curPz = fj.wz;
@@ -879,6 +938,11 @@ export class Animator3D {
         fj.curRx = fj.wrx;
         fj.curRy = fj.wry;
         fj.curRz = fj.wrz;
+        fj.hasCurQ = fj.hasWq;
+        fj.curQx = fj.wqx;
+        fj.curQy = fj.wqy;
+        fj.curQz = fj.wqz;
+        fj.curQw = fj.wqw;
       }
     }
 
@@ -891,18 +955,22 @@ export class Animator3D {
       if (jm.torso) {
         jm.torso.wrx += -0.18 + 0.14 * waveB;
         jm.torso.wry += 0.28 * waveA;
+        jm.torso.hasWq = false;
       }
       if (jm.head) {
         jm.head.wrx += -0.32 + 0.18 * waveA;
         jm.head.wry += 0.42 * waveB;
+        jm.head.hasWq = false;
       }
       if (jm.arm_L) {
         jm.arm_L.wrx = jm.arm_L.rx - 2.35 + 0.55 * waveA;
         jm.arm_L.wrz = jm.arm_L.rz + 0.65 + 0.35 * waveB;
+        jm.arm_L.hasWq = false;
       }
       if (jm.arm_R) {
         jm.arm_R.wrx = jm.arm_R.rx - 2.35 - 0.55 * waveA;
         jm.arm_R.wrz = jm.arm_R.rz - 0.65 - 0.35 * waveB;
+        jm.arm_R.hasWq = false;
       }
     }
 
@@ -938,14 +1006,28 @@ export class Animator3D {
         // Direct Three.js Object3D mode (used by 3D Studio _applyPoseAt)
         const rest = restPoses?.[jointName] || { pos: [0, 0, 0], rot: [0, 0, 0] };
         if (sampled.hasRot) {
-          const targetRx = (rest.rot[0] || 0) + sampled.rx;
-          const targetRy = (rest.rot[1] || 0) + sampled.ry;
-          const targetRz = (rest.rot[2] || 0) + sampled.rz;
-          target.rotation.set(
-            target.rotation.x + (targetRx - target.rotation.x) * weight,
-            target.rotation.y + (targetRy - target.rotation.y) * weight,
-            target.rotation.z + (targetRz - target.rotation.z) * weight
-          );
+          eulerXYZToQuat(rest.rot, _animQRest);
+          if (sampled.hasQuat) {
+            _animQRel[0] = sampled.qx; _animQRel[1] = sampled.qy; _animQRel[2] = sampled.qz; _animQRel[3] = sampled.qw;
+          } else {
+            eulerXYZToQuat([sampled.rx, sampled.ry, sampled.rz], _animQRel);
+          }
+          composeQuat(_animQRest, _animQRel, _animQGoal);
+          if (weight >= 0.9999 || !target.quaternion) {
+            if (target.quaternion) {
+              applyObjectQuat(target, _animQGoal);
+            } else {
+              quatToEulerXYZ(_animQGoal, _animEulOut);
+              target.rotation.set(_animEulOut[0], _animEulOut[1], _animEulOut[2]);
+            }
+          } else {
+            _animQCurr[0] = target.quaternion.x;
+            _animQCurr[1] = target.quaternion.y;
+            _animQCurr[2] = target.quaternion.z;
+            _animQCurr[3] = target.quaternion.w;
+            quatSlerp(_animQCurr, _animQGoal, weight, _animQBlend);
+            applyObjectQuat(target, _animQBlend);
+          }
         }
         if (sampled.hasPos) {
           const targetPx = (rest.pos[0] || 0) + sampled.px;
@@ -960,12 +1042,40 @@ export class Animator3D {
       } else {
         // Fast float scratch mode (used in-game for 1,200+ units)
         if (sampled.hasRot) {
-          const targetRx = target.rx + sampled.rx;
-          const targetRy = target.ry + sampled.ry;
-          const targetRz = target.rz + sampled.rz;
-          target.wrx = target.wrx + (targetRx - target.wrx) * weight;
-          target.wry = target.wry + (targetRy - target.wry) * weight;
-          target.wrz = target.wrz + (targetRz - target.wrz) * weight;
+          _animQRest[0] = target.rqx; _animQRest[1] = target.rqy; _animQRest[2] = target.rqz; _animQRest[3] = target.rqw;
+          if (sampled.hasQuat) {
+            _animQRel[0] = sampled.qx; _animQRel[1] = sampled.qy; _animQRel[2] = sampled.qz; _animQRel[3] = sampled.qw;
+          } else {
+            eulerXYZToQuat([sampled.rx, sampled.ry, sampled.rz], _animQRel);
+          }
+          composeQuat(_animQRest, _animQRel, _animQGoal);
+          if (weight >= 0.9999) {
+            target.hasWq = true;
+            target.wqx = _animQGoal[0];
+            target.wqy = _animQGoal[1];
+            target.wqz = _animQGoal[2];
+            target.wqw = _animQGoal[3];
+            quatToEulerXYZ(_animQGoal, _animEulOut);
+            target.wrx = _animEulOut[0];
+            target.wry = _animEulOut[1];
+            target.wrz = _animEulOut[2];
+          } else {
+            if (target.hasWq) {
+              _animQCurr[0] = target.wqx; _animQCurr[1] = target.wqy; _animQCurr[2] = target.wqz; _animQCurr[3] = target.wqw;
+            } else {
+              eulerXYZToQuat([target.wrx, target.wry, target.wrz], _animQCurr);
+            }
+            quatSlerp(_animQCurr, _animQGoal, weight, _animQBlend);
+            target.hasWq = true;
+            target.wqx = _animQBlend[0];
+            target.wqy = _animQBlend[1];
+            target.wqz = _animQBlend[2];
+            target.wqw = _animQBlend[3];
+            quatToEulerXYZ(_animQBlend, _animEulOut);
+            target.wrx = _animEulOut[0];
+            target.wry = _animEulOut[1];
+            target.wrz = _animEulOut[2];
+          }
         }
         if (sampled.hasPos) {
           const targetPx = target.px + sampled.px;
