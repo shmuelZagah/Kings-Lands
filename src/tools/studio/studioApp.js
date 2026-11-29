@@ -72,7 +72,7 @@ const CHIP = {
   error: { cls: 'rounded-full border border-rose-500/50 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300', text: 'Save failed' }
 };
 
-export const STUDIO_BUILDING_SCALE = 0.34;
+export const STUDIO_BUILDING_SCALE = 1;   // the Studio shows buildings at true size, so parts (in metres) match the game exactly
 
 export function resolveBuildingFootprintMeters(bDef) {
   const baseRadius = Math.max(1, Number(bDef?.footprintRadiusMeters) || 5);
@@ -869,7 +869,14 @@ export class StudioApp {
 
   // ================================================================== clip context (what the timeline edits)
 
-  _base() { return this.timelineEditor?.activeBaseName || 'attack_slash'; }
+  _base() { return this._lvBase(this.timelineEditor?.activeBaseName || 'attack_slash'); }
+  /** Buildings: at level N >= 2 the clip being read / edited is that level's own version (`<clip>_lv<N>`), created from the base clip on the first edit. */
+  _lvBase(base) {
+    const isB = this.entityCategory === 'buildings' || Boolean(this.unitsData?.units?.[this.currentUnitId]?.isBuildingEntity);
+    const lv = Math.max(1, this.buildingPreviewLevel | 0 || 1);
+    if (!isB || lv < 2 || !base || /_lv\d+$/.test(base)) return base;
+    return `${base}_lv${lv}`;
+  }
   _varIdx() { return this.timelineEditor?.activeVariantIdx || 1; }
   _scope() { return this.timelineEditor?.scope || 'unit'; }
   _readName(base = this._base(), varIdx = this._varIdx()) {
@@ -877,7 +884,10 @@ export class StudioApp {
   }
   _readKeyframeClip(base = this._base(), varIdx = this._varIdx()) {
     const kf = this.unitsData.animations.keyframes || {};
-    return kf[this._readName(base, varIdx)] || kf[withVariantIndex(base, varIdx)] || kf[this._readName(base, 1)] || kf[base] || null;
+    const own = kf[this._readName(base, varIdx)] || kf[withVariantIndex(base, varIdx)] || kf[this._readName(base, 1)] || kf[base] || null;
+    if (own) return own;
+    const lvm = /^(.+)_lv\d+$/.exec(base);   // no own version for this level yet: show the base clip (inherited)
+    return lvm ? this._readKeyframeClip(lvm[1], varIdx) : null;
   }
   _readProceduralClip(base = this._base()) {
     const p = this.unitsData.animations.procedural || {};

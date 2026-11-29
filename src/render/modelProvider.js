@@ -177,7 +177,8 @@ export function createBuildingModel(
     x = undefined,
     y = undefined,
     z = undefined,
-    buildingDefOverride = null
+    buildingDefOverride = null,
+    skipParts = false
   } = {}
 ) {
   const bDef = buildingDefOverride || dataRegistry.getBuilding(id) || {
@@ -210,6 +211,7 @@ export function createBuildingModel(
   const actor = _buildingModelFactory.createBuildingActor(bldState, {
     isGhost,
     isAlly,
+    skipParts,   // the Studio draws parts itself (as joints): the factory must not draw a second copy
     skinId: skin && skin !== 'default' ? skin : skin === 'default' ? 'default' : null
   });
 

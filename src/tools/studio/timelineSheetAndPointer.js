@@ -107,10 +107,7 @@ export const timelineSheetAndPointerMethods = {
           ${(() => {
             const info = this.isBuildingSession ? this.callbacks.getLevelVersionInfo?.(this.activeBaseName) : null;
             if (!info) return '';
-            const cls = 'rounded border px-2 py-0.5 text-[11px] font-bold';
-            return info.isLevelClip
-              ? `<span class="text-[10px] text-sky-300">own for Level ${info.level}</span><button type="button" id="tl-lv-delete" class="${cls} border-rose-500/60 bg-rose-950/60 text-rose-200 hover:bg-rose-800/70">Delete Level ${info.level} version</button>`
-              : `<span class="text-[10px] text-slate-400">${info.exists ? `Level ${info.level} version exists` : 'base (inherited)'}</span>${info.exists ? '' : `<button type="button" id="tl-lv-create" class="${cls} border-sky-400/60 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25">Create Level ${info.level} version (copy)</button>`}`;
+            return `<span class="text-[10px] ${info.exists ? 'text-sky-300' : 'text-slate-400'}" title="The level selector decides which version you edit; the first edit at a level copies the base clip.">Level ${info.level}: ${info.exists ? 'own version' : 'base (inherited)'}</span>`;
           })()}
           <div id="tl-variants-bar" class="flex items-center gap-1 rounded border border-slate-700 bg-slate-950/70 px-1.5 py-0.5" title="וריאציות לאנימציה ומשקל ההסתברות של כל וריאציה במשחק">
             <span class="text-[10px] text-slate-400 mr-0.5">Var:</span>
@@ -216,14 +213,6 @@ export const timelineSheetAndPointerMethods = {
       this.activeBaseName = e.target.value;
       this.activeVariantIdx = 1;
       this._afterClipChange();
-    });
-    this.container.querySelector('#tl-lv-create')?.addEventListener('click', () => {
-      const nb = this.callbacks.onCreateLevelVersion?.(this.activeBaseName);
-      if (nb) { this.activeBaseName = nb; this.activeVariantIdx = 1; this._afterClipChange(); }
-    });
-    this.container.querySelector('#tl-lv-delete')?.addEventListener('click', () => {
-      const nb = this.callbacks.onDeleteLevelVersion?.(this.activeBaseName);
-      if (nb) { this.activeBaseName = nb; this.activeVariantIdx = 1; this._afterClipChange(); }
     });
     const varBar = this.container.querySelector('#tl-variants-bar');
     varBar?.addEventListener('click', (e) => {

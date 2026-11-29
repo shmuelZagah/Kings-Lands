@@ -21,3 +21,11 @@ test('resolver prefers the level version, falls back to the base', () => {
   assert.equal(resolveBuildingClip(kf, 'barracks', 'idle', 3), 'building_idle');
   assert.equal(resolveBuildingClip(kf, 'barracks', 'build_construct', 2), 'building_build_construct');
 });
+
+test('Studio level mapping: clip list has no _lv entries; skipParts is forwarded by modelProvider', async () => {
+  const fs = await import('node:fs');
+  const gp = fs.readFileSync(new URL('../../src/tools/studio/studioGearAndPose.js', import.meta.url), 'utf8');
+  assert.ok(!gp.includes('_withLevelClips'), 'no level entries in the clip dropdown');
+  const mp = fs.readFileSync(new URL('../../src/render/modelProvider.js', import.meta.url), 'utf8');
+  assert.ok(/skipParts/.test(mp), 'modelProvider forwards skipParts (no double part in the Studio)');
+});

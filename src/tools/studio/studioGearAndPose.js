@@ -762,6 +762,17 @@ export const studioGearAndPoseMethods = {
     }
   },
 
+  /** Parts that cannot be posed: fire points / exit point (locked) and parts that do not exist at the previewed level. */
+  _poseLockedPartIds(u) {
+    const parts = u?.parts || [];
+    const lv = this.buildingPreviewLevel || 1;
+    const out = new Set();
+    for (const p of parts) {
+      if (p.kind === 'fire_point' || p.kind === 'exit_point' || !isPartEffectivelyActive(parts, p, lv)) out.add(p.id);
+    }
+    return out;
+  },
+
   _applyPartLevelVisibility() {
     const u = this.unitsData?.units?.[this.currentUnitId];
     if (!u?.isBuildingEntity) return;
@@ -1241,19 +1252,12 @@ export const studioGearAndPoseMethods = {
     this._toast(added.length ? `Carrying: ${added.map((a) => `${a.id} on ${a.socket}`).join(', ')}` : 'Nothing to stow (the other loadouts hold no other weapon, or no free carry point).');
   },
 
-  /** Buildings: at preview level N >= 2 every clip also gets its own "Level N version" (`<clip>_lv<N>`), edited like any other clip. */
-  _withLevelClips(list) {
-    const lv = Math.max(1, this.buildingPreviewLevel | 0 || 1);
-    if (lv < 2) return list;
-    return list.flatMap((c) => [c, `${c}_lv${lv}`]);
-  },
-
   /** Actions this unit can play = granted by what it carries (weaponRules.js), plus any it already uses (flagged). */
   /** Actions of the gear set being edited: what the weapons in its hands open (+ default attack). Another set's weapons do not count. */
   _moveList() {
     const data = this.unitsData, u = data.units?.[this.currentUnitId];
     if (this.entityCategory === "buildings" || u?.isBuildingEntity) {
-      return this._withLevelClips(Array.isArray(u?.allowedBuildingClips) ? [...u.allowedBuildingClips] : [...BUILDING_STUDIO_CLIPS]);
+      return Array.isArray(u?.allowedBuildingClips) ? [...u.allowedBuildingClips] : [...BUILDING_STUDIO_CLIPS];
     }
     const isMounted = Boolean(u?.mountHierarchy || u?.locomotionAnim?.includes("gallop"));
     const list = isMounted
@@ -1281,11 +1285,9 @@ export const studioGearAndPoseMethods = {
     if (this.entityCategory === "buildings" || u?.isBuildingEntity) {
       const bClips = Array.isArray(u?.allowedBuildingClips) ? u.allowedBuildingClips : BUILDING_STUDIO_CLIPS;
       const why = {};
-      const withLv = this._withLevelClips([...bClips]);
-      for (const bClip of withLv) {
-        why[bClip] = [/_lv\d+$/.test(bClip) ? "Level version (inherits the base clip until you edit it)" : "Building animation clip"];
-      }
-      return { list: withLv, notes: {}, why };
+      const list = [...bClips];
+      for (const bClip of list) why[bClip] = ["Building animation clip"];
+      return { list, notes: {}, why };
     }
     const { actions, why } = grantedActions(data, asLoadout(u, this.currentLoadout), ACTION_CLIPS);
     const set = new Set(actions);

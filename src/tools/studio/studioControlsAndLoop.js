@@ -89,6 +89,8 @@ export const studioControlsAndLoopMethods = {
           };
           const lvm = /^(.+)_lv(\d+)$/.exec(base);
           if (lvm) return `${map[lvm[1]] || lvm[1]} · Level ${lvm[2]} version${lvm[1] === 'build_construct' ? ' (entering Lv.' + lvm[2] + ')' : ''}`;
+          const lvNow = Math.max(1, this.buildingPreviewLevel | 0 || 1);
+          if (base === 'build_construct' && lvNow >= 2) return `Level ${lvNow} entry (build_construct)`;
           return map[base] || base;
         }
         return base;
@@ -96,9 +98,10 @@ export const studioControlsAndLoopMethods = {
       getMoveList: () => this._moveList(),
       getActionList: () => this._actionList().list,
       getActionNote: (base) => this._actionList().notes[base] || '',
-      getClipName: (base) => this._readName(base),
-      getClip: (base) => this._readKeyframeClip(base),
+      getClipName: (base) => this._readName(this._lvBase(base)),
+      getClip: (base) => this._readKeyframeClip(this._lvBase(base)),
       getVariantIndices: (base) => {
+        base = this._lvBase(base);
         const vars = resolveClipVariants(data(), this.currentUnitId, this.currentFaction, base, this._scope());
         const indices = vars.map((v) => variantIndexOf(v));
         const activeV = this.timelineEditor?.activeVariantIdx || 1;
@@ -106,11 +109,13 @@ export const studioControlsAndLoopMethods = {
         return [...new Set(indices)].sort((a, b) => a - b);
       },
       getVariantWeight: (base, varIdx) => {
+        base = this._lvBase(base);
         const clip = this._readKeyframeClip(base, varIdx);
         const w = Number(clip?.weight);
         return w > 0 ? w : (varIdx === 1 ? 70 : 30);
       },
       getVariantProbabilityPct: (base, varIdx) => {
+        base = this._lvBase(base);
         const vars = resolveClipVariants(data(), this.currentUnitId, this.currentFaction, base, this._scope());
         if (vars.length <= 1) return 100;
         const kf = data().animations?.keyframes || {};
@@ -126,6 +131,7 @@ export const studioControlsAndLoopMethods = {
         return totalW > 0 ? Math.round((targetW * 100) / totalW) : 100;
       },
       onVariantWeightChanged: (base, varIdx, newWeight) => {
+        base = this._lvBase(base);
         this._beginEdit('var-weight');
         const res = ensureKeyframeClip(data(), this.currentUnitId, this.currentFaction, base, this._scope(), varIdx);
         if (res?.clip) {
@@ -134,6 +140,7 @@ export const studioControlsAndLoopMethods = {
         }
       },
       onAddVariant: (base, fromVarIdx) => {
+        base = this._lvBase(base);
         this._beginEdit('add-variant');
         const res = createClipVariation(data(), this.currentUnitId, this.currentFaction, base, this._scope(), fromVarIdx || 1);
         this.stateManager.scheduleSave();
@@ -141,6 +148,7 @@ export const studioControlsAndLoopMethods = {
         return res.variantIdx;
       },
       onDeleteVariant: (base, varIdx) => {
+        base = this._lvBase(base);
         if ((varIdx | 0) <= 1) return false;
         this._beginEdit('del-variant');
         const ok = deleteClipVariation(data(), this.currentUnitId, this.currentFaction, base, this._scope(), varIdx);
@@ -152,34 +160,12 @@ export const studioControlsAndLoopMethods = {
       },
       getLevelVersionInfo: (base) => {
         const lv = Math.max(1, this.buildingPreviewLevel | 0 || 1);
-        const m = /^(.+)_lv(\d+)$/.exec(base);
-        if (m) return { isLevelClip: true, level: Number(m[2]), baseClip: m[1] };
         if (lv < 2) return null;
         const exists = Boolean(this.unitsData.animations?.keyframes?.[`${this.currentUnitId}_${this.currentFaction}_${base}_lv${lv}`]);
-        return { isLevelClip: false, level: lv, exists };
-      },
-      onCreateLevelVersion: (base) => {
-        const lv = Math.max(2, this.buildingPreviewLevel | 0 || 2);
-        this._beginEdit('create-level-clip');
-        const name = `${base}_lv${lv}`;
-        const res = ensureKeyframeClip(data(), this.currentUnitId, this.currentFaction, name, 'unit', 1);
-        this.stateManager.scheduleSave();
-        this._actionListMemo = null;
-        this._toast(`Created Level ${lv} version (${res.name})`);
-        return name;
-      },
-      onDeleteLevelVersion: (base) => {
-        const m = /^(.+)_lv(\d+)$/.exec(base);
-        if (!m) return null;
-        this._beginEdit('delete-level-clip');
-        const kf = data().animations?.keyframes || {};
-        delete kf[`${this.currentUnitId}_${this.currentFaction}_${base}`];
-        this.stateManager.scheduleSave();
-        this._actionListMemo = null;
-        this._toast(`Deleted Level ${m[2]} version - the base clip is used again`);
-        return m[1];
+        return { level: lv, exists };
       },
       ensureClip: (base) => {
+        base = this._lvBase(base);
         const tl = this.timelineEditor;
         const res = ensureKeyframeClip(data(), this.currentUnitId, this.currentFaction, base, tl?.scope || 'unit', tl?.activeVariantIdx || 1);
         if (res.created) {
@@ -189,15 +175,15 @@ export const studioControlsAndLoopMethods = {
         }
         return res.clip;
       },
-      getProceduralClip: (base) => this._readProceduralClip(base),
+      getProceduralClip: (base) => this._readProceduralClip(this._lvBase(base)),
       getDefaultEventSocket: (type) => this._getDefaultEventSocket(type),
       getJointNames: () => {
         const names = Object.keys(this.currentUnitGroup?.userData?.sockets || {});
         const u = this.unitsData?.units?.[this.currentUnitId];
         if (!u?.isBuildingEntity) return names;
         const hidden = new Set(u.hiddenJoints || []);
-        const partIds = new Set((u.parts || []).map((p) => p.id));
-        return names.filter((n) => !hidden.has(n) && !partIds.has(n));
+        const locked = this._poseLockedPartIds(u);
+        return names.filter((n) => !hidden.has(n) && !locked.has(n));
       },
       getJointLabel: (joint) => {
         const u = this.unitsData?.units?.[this.currentUnitId];
@@ -339,7 +325,7 @@ export const studioControlsAndLoopMethods = {
       this._multiDragSnapshot = null;
       const u = this.unitsData?.units?.[this.currentUnitId];
       if (u?.isBuildingEntity) {
-        const partIds = new Set((u.parts || []).map((p) => p.id));
+        const partIds = mode === 'pose' ? this._poseLockedPartIds(u) : new Set((u.parts || []).map((p) => p.id));
         const hidden = new Set(u.hiddenJoints || []);
         if (partIds.has(this.selectedSocketName) || hidden.has(this.selectedSocketName)) {
           this.selectedSocketName = 'torso';
@@ -1137,11 +1123,9 @@ export const studioControlsAndLoopMethods = {
         while (o && !joints.has(o)) o = o.parent;
         if (o) {
           if (isB && hidden.has(o.name)) continue;
-          if (isB && partIds.has(o.name)) {
-            if (this.editMode === 'pose') {
-              sawBlockedPart = true;
-              continue;
-            }
+          if (isB && this.editMode === 'pose' && partIds.has(o.name)) {
+            if (this._poseLockedPartIds(unitDef).has(o.name)) { sawBlockedPart = true; continue; }
+          } else if (isB && partIds.has(o.name)) {
             const clickedPart = (unitDef.parts || []).find((q) => q.id === o.name);
             if (clickedPart && (clickedPart.kind === 'group' || clickedPart.kind === 'model')) {
               this._rigTargetParentId = o.name;
@@ -1159,7 +1143,7 @@ export const studioControlsAndLoopMethods = {
         }
       }
       if (sawBlockedPart) {
-        this._toast('Building parts can only be moved in Rig mode.', 2200);
+        this._toast('Fire points / exit point are fixed in Pose (move them in Rig).', 2200);
       }
     };
     canvas.addEventListener('pointerdown', this._onPickDown);
