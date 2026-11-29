@@ -555,7 +555,8 @@ export class TerrainRenderer {
       const pz = Number(p.z) || 2048;
       const py = toFloat(sampleTerrainHeightFx(toFx(px), toFx(pz), false, this.worldSize));
       const mesh = createDecorativePropMesh(p, customMap.customPropAssets || []);
-      mesh.position.set(px, py, pz);
+      const waterY = Number(customMap.waterLevelMeters);
+      mesh.position.set(px, p.propType === 'dock_pier' || !Number.isFinite(waterY) ? py : Math.max(py, waterY), pz);   // objects placed on water sit on the surface
       this.decorativePropsGroup.add(mesh);
     }
     this.rootGroup.add(this.decorativePropsGroup);

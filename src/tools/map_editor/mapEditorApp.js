@@ -14,7 +14,7 @@
  */
 
 import * as THREE from 'three';
-import { initGlbLibrary, loadGlbLibrary, upsertGlbLibraryEntry, getGlbLibraryCategories, normalizeGlbCategory, deleteGlbCategory } from '../studio/buildingGlbLibrary.js';
+import { initGlbLibrary, loadGlbLibrary, upsertGlbLibraryEntry, getGlbLibraryCategories, normalizeGlbCategory, deleteGlbCategory, deleteGlbLibraryEntry } from '../studio/buildingGlbLibrary.js';
 import { assetMemoryManager } from '../../data/assetMemoryManager.js';
 import { toFx, toFloat } from '../../core/fx.js';
 import { sampleTerrainHeightFx } from '../../sim/nav/grid.js';
@@ -409,7 +409,7 @@ export class MapEditorApp {
 
     const groundY = this._sampleEditorGroundY(worldX, worldZ);
     const waterY = this.mapState.waterLevelMeters;
-    const allowWater = this.activeMainTab === 'props' && this.activePropType === 'dock_pier';
+    const allowWater = this.activeMainTab === 'props';   // every object can stand on the water (it sits on the surface)
     if (!allowWater && groundY < waterY - 0.15) {
       return false;
     }
@@ -515,7 +515,9 @@ export class MapEditorApp {
       return;
     }
 
-    const gy = this._sampleEditorGroundY(worldX, worldZ);
+    const gy = this.activeMainTab === 'props' && this.activePropType !== 'dock_pier'
+      ? Math.max(this.mapState.waterLevelMeters, this._sampleEditorGroundY(worldX, worldZ))
+      : this._sampleEditorGroundY(worldX, worldZ);
     this.ghostGroup.position.set(worldX, gy, worldZ);
 
     const isValid = this.isPlacementLocationValid(worldX, worldZ);
@@ -995,6 +997,47 @@ export class MapEditorApp {
     this._updateStatsHud();
   }
 
+  /** ✕ on a card: removes the object from this map, from the shared library (so also from the animation lab) and every placed copy. */
+  deleteObjectEverywhere(assetId) {
+    if (!assetId) return;
+    const entry = loadGlbLibrary().find((e) => e.id === assetId);
+    if (Array.isArray(this.mapState.customPropAssets) && this.mapState.customPropAssets.some((a) => a.id === assetId)) this.deleteCustomPropAsset(assetId);
+    deleteGlbLibraryEntry(assetId);
+    if (entry?.hash) {
+      for (const a of this.mapState.customPropAssets || []) if (a.hash === entry.hash) this.deleteCustomPropAsset(a.id);
+    }
+    this._renderSidebarInspector?.();
+  }
+
+  /** Quality of the selected object (render-time reduction; the stored file is never degraded). */
+  _setActivePropDetail(detail) {
+    const a = (this.mapState.customPropAssets || []).find((x) => x.id === this.activePropType);
+    if (!a) return;
+    a.detail = ['high', 'medium', 'low'].includes(detail) ? detail : 'original';
+    const lib = loadGlbLibrary().find((e) => e.id === a.id);
+    if (lib) upsertGlbLibraryEntry({ ...lib, detail: a.detail });
+    this._rebuildPropsGroup?.();
+    this._rebuildGhostPreviewMesh?.();
+  }
+
+  /** Library objects without a picture (e.g. imported in the lab before pictures were stored) get one drawn once. */
+  async _fillMissingPropThumbnails() {
+    const missing = loadGlbLibrary().filter((e) => !e.thumbnailDataUrl);
+    if (!missing.length) return;
+    this._thumbFillRunning = true;
+    try {
+      const { glbLibraryThumbnail } = await import('../studio/partThumbnails.js');
+      const { setGlbLibraryThumbnail } = await import('../studio/buildingGlbLibrary.js');
+      let any = false;
+      for (const e of missing.slice(0, 12)) {
+        const url = await glbLibraryThumbnail(e);
+        if (url && setGlbLibraryThumbnail(e.id, url)) any = true;
+      }
+      if (any) this._renderSidebarInspector?.();
+    } catch (_) { /* pictures are cosmetic */ }
+    this._thumbFillRunning = false;
+  }
+
   deleteCustomPropAsset(assetId) {
     if (!assetId || !Array.isArray(this.mapState.customPropAssets)) return false;
     const idx = this.mapState.customPropAssets.findIndex((a) => a.id === assetId);
@@ -1141,7 +1184,8 @@ export class MapEditorApp {
     });
     const id = `custom_prop_glb_${Date.now()}_${this._nextUidCounter++}`;
     const name = String(fileName || 'object').replace(/\.[^.]+$/, '') || 'Custom Object';
-    const category = normalizeGlbCategory(this.propImportCategory);
+    const category = normalizeGlbCategory(this.propImportCategory === '__new__' ? (this._propImportNewCat || 'General') : this.propImportCategory);
+    if (this.propImportCategory === '__new__') { this.propImportCategory = category; this._propImportNewCat = ''; }
     const thumbnailDataUrl = renderStaticMeshThumbnailDataUrl(mesh);
     const reg = assetMemoryManager.registerBinary(arrayBuffer, { id, name, category, fitSize, thumbnailDataUrl });
     const glbBase64 = arrayBufferToBase64(arrayBuffer);
@@ -1154,6 +1198,7 @@ export class MapEditorApp {
       glbByteLength: byteLength,
       category,
       fitSize,
+      detail: this.propImportDetail || 'original',
       vertices: mesh.vertices,
       faces: mesh.faces,
       colors: mesh.colors,
@@ -1163,6 +1208,7 @@ export class MapEditorApp {
     if (!Array.isArray(this.mapState.customPropAssets)) this.mapState.customPropAssets = [];
     this.mapState.customPropAssets.push(asset);
     this._registerAssetInLibrary(asset);
+    this.propSubTab = 'obj';
     this.activePropType = id;
     this._renderSidebarInspector?.();
     this._rebuildGhostPreviewMesh?.();
@@ -1945,53 +1991,58 @@ export class MapEditorApp {
       const allCats = ['Built-in', ...getGlbLibraryCategories(libEntries)];
       const q = (this.propSearch || '').trim().toLowerCase();
       const catFilter = this.propCategoryFilter || 'All';
+      const sub = this.propSubTab === 'import' ? 'import' : 'obj';
       const shownProps = allProps.filter((p) => (catFilter === 'All' || p.category === catFilter) && (!q || p.name.toLowerCase().includes(q)));
-      const groups = new Map();
-      for (const p of shownProps) {
-        if (!groups.has(p.category)) groups.set(p.category, []);
-        groups.get(p.category).push(p);
-      }
       const propCard = (p) => {
         const isSel = this.activePropType === p.id;
         const imgSrc = p.thumbnailDataUrl || p.dataUrl;
         const preview = imgSrc
-          ? `<img src="${imgSrc}" class="w-11 h-11 object-contain rounded" alt="" />`
-          : (p.isLibraryOnly ? '<div class="text-2xl">📦</div>' : renderDecorativePropThumbnailSvg(p));
+          ? `<img src="${imgSrc}" class="w-full h-full object-contain rounded" alt="" />`
+          : (p.isCustom || p.isLibraryOnly ? '<div class="text-2xl">📦</div>' : renderDecorativePropThumbnailSvg(p));
+        const removable = p.isCustom || p.isLibraryOnly;
         return `
-                  <div class="relative">
-                    <button type="button" data-prop-id="${p.id}" ${p.isLibraryOnly ? 'data-prop-lib="1"' : ''} title="${p.name}"
-                      class="prop-palette-btn w-full flex flex-col items-center justify-between rounded-xl border p-1.5 transition cursor-pointer ${
-                        isSel
-                          ? 'border-amber-400 bg-amber-500/25 shadow-lg'
-                          : 'border-slate-800 bg-slate-900/90 hover:bg-slate-800'
-                      }">
-                      <div class="flex h-12 items-center justify-center">${preview}</div>
-                      <span class="mt-0.5 w-full truncate text-center text-[9.5px] font-semibold ${isSel ? 'text-amber-200' : 'text-slate-300'}">${p.name}</span>
-                    </button>
-                    ${p.isCustom ? `<button type="button" data-del-custom-prop="${p.id}" title="Remove from this map (stays in the shared library)" class="absolute top-0.5 right-0.5 z-10 flex h-5 w-5 items-center justify-center rounded bg-rose-700 hover:bg-rose-600 text-[11px] font-bold text-white shadow cursor-pointer">✕</button>` : ''}
-                  </div>`;
+          <div class="relative" title="${p.name}">
+            <button type="button" data-prop-id="${p.id}" ${p.isLibraryOnly ? 'data-prop-lib="1"' : ''}
+              class="prop-palette-btn w-full flex flex-col items-center rounded-lg border p-1 transition cursor-pointer ${isSel ? 'border-amber-400 bg-amber-500/25' : 'border-slate-800 bg-slate-900/90 hover:bg-slate-800'}">
+              <div class="flex h-14 w-full items-center justify-center overflow-hidden">${preview}</div>
+              <span class="w-full truncate text-center text-[9px] font-semibold ${isSel ? 'text-amber-200' : 'text-slate-400'}">${p.name}</span>
+            </button>
+            ${removable ? `<button type="button" data-del-custom-prop="${p.id}" title="Delete from the maps list and the shared library" class="absolute -right-1 -top-1 z-10 flex h-4 w-4 items-center justify-center rounded-full border border-slate-600 bg-slate-900 text-[9px] font-bold text-rose-400 hover:bg-rose-500/30 cursor-pointer">✕</button>` : ''}
+          </div>`;
       };
-      const sectionsHtml = [...groups.entries()]
-        .map(([cat, items]) => {
-          const collapsed = !q && this._collapsedPropCats.has(cat);
-          return `<div class="rounded-lg border border-slate-800">
-              <button type="button" data-prop-cat-toggle="${cat}" class="flex w-full items-center justify-between px-2 py-1 text-[10.5px] font-extrabold text-purple-200 cursor-pointer">
-                <span>${collapsed ? '▶' : '▼'} ${cat}</span><span class="text-slate-500">${items.length}</span></button>
-              ${collapsed ? '' : `<div class="grid grid-cols-3 gap-2 p-1.5">${items.map(propCard).join('')}</div>`}
-            </div>`;
-        })
-        .join('');
-      const palettePanelHtml = `
-          <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2.5 space-y-1.5">
-            <span class="block text-[11px] font-bold text-purple-300">Object Library (${shownProps.length}/${allProps.length}) <span class="font-normal text-slate-500">· shared with the animation lab</span></span>
-            <div class="flex gap-1.5">
-              <input id="input-prop-search" type="search" placeholder="Search…" value="${(this.propSearch || '').replace(/"/g, '&quot;')}" class="min-w-0 flex-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-purple-400" />
-              <select id="select-prop-cat-filter" class="rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[11px] font-bold text-slate-200 cursor-pointer">
-                ${['All', ...allCats].map((c) => `<option value="${c}" ${c === catFilter ? 'selected' : ''}>${c}</option>`).join('')}
-              </select>
+      const tabBtn = (id, label) => `<button type="button" data-prop-sub="${id}" class="px-1 pb-0.5 text-[11px] font-extrabold cursor-pointer border-b-2 ${sub === id ? 'border-purple-400 text-purple-200' : 'border-transparent text-slate-400 hover:text-slate-200'}">${label}</button>`;
+      const chip = (c) => `<button type="button" data-prop-cat-chip="${c}" class="rounded px-1.5 py-0.5 text-[10px] font-bold cursor-pointer ${catFilter === c ? 'bg-amber-400 text-slate-950' : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'}">${c}</button>`;
+      const activeAsset = (this.mapState.customPropAssets || []).find((a) => a.id === this.activePropType && a.kind === 'glb_textured');
+      const detailOpts = [['original', 'Original'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']];
+      const qualityHtml = activeAsset
+        ? `<label class="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-2 py-1 text-[11px] text-slate-300">
+            <span class="truncate font-bold">${activeAsset.name}</span>
+            <span class="flex items-center gap-1">Quality
+              <select id="select-prop-detail" class="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[11px] font-bold text-slate-100">${detailOpts.map(([v, l]) => `<option value="${v}" ${(activeAsset.detail || 'original') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></span></label>`
+        : '';
+      const importHtml = `
+          <div class="flex flex-col gap-1.5 rounded-lg border border-purple-500/40 bg-purple-950/20 p-2">
+            <div class="grid grid-cols-2 gap-1.5">
+              <select id="select-prop-import-cat" title="Category" class="rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[11px] text-slate-100">${[...allCats.filter((c) => c !== 'Built-in'), '__new__'].map((c) => `<option value="${c}" ${c === this.propImportCategory ? 'selected' : ''}>${c === '__new__' ? '+ New category…' : c}</option>`).join('')}</select>
+              <select id="select-prop-import-detail" title="Quality (heavy files can be reduced)" class="rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[11px] text-slate-100">${detailOpts.map(([v, l]) => `<option value="${v}" ${(this.propImportDetail || 'original') === v ? 'selected' : ''}>Quality: ${l}</option>`).join('')}</select>
             </div>
-            ${catFilter !== 'All' && catFilter !== 'Built-in' && catFilter !== 'General' ? `<button type="button" id="btn-prop-cat-del" class="rounded border border-rose-500/50 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20 cursor-pointer" title="Objects in this category move to General">🗑 Delete category “${catFilter}”</button>` : ''}
-            <div id="props-palette-grid" class="space-y-1.5 max-h-72 overflow-y-auto pr-1">${sectionsHtml || '<div class="text-[11px] text-slate-500 p-2">No objects match.</div>'}</div>
+            ${this.propImportCategory === '__new__' ? '<input id="input-prop-import-newcat" type="text" placeholder="Category name" class="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100" />' : ''}
+            <label class="rounded-lg border border-purple-400/70 bg-purple-500/25 hover:bg-purple-500/40 px-2.5 py-1.5 text-center text-[11px] font-bold text-purple-100 cursor-pointer">
+              + Choose .GLB / .OBJ / .JSON / image
+              <input id="input-upload-custom-prop" type="file" accept=".glb,.obj,.json,image/*" class="hidden" />
+            </label>
+            <div class="text-[10px] text-slate-500">Added to the list and placed as-is. Same library as the animation lab.</div>
+          </div>`;
+      const objHtml = `
+          <input id="input-prop-search" type="search" placeholder="Search…" value="${(this.propSearch || '').replace(/"/g, '&quot;')}" class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-purple-400" />
+          <div class="flex flex-wrap items-center gap-1">${['All', ...allCats].map(chip).join('')}
+            ${catFilter !== 'All' && catFilter !== 'Built-in' && catFilter !== 'General' ? `<button type="button" id="btn-prop-cat-del" class="rounded border border-rose-500/50 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20 cursor-pointer" title="Delete this category (its objects move to General)">🗑</button>` : ''}</div>
+          <div id="props-palette-grid" class="grid grid-cols-4 gap-1.5 max-h-60 overflow-y-auto pr-1">${shownProps.map(propCard).join('') || '<div class="col-span-4 p-2 text-[11px] text-slate-500">No objects here.</div>'}</div>
+          ${qualityHtml}`;
+      const palettePanelHtml = `
+          <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2 space-y-1.5">
+            <div class="flex items-center gap-3 border-b border-slate-800">${tabBtn('obj', `Objects <span class="font-normal text-slate-500">${allProps.length}</span>`)}${tabBtn('import', 'Import')}</div>
+            ${sub === 'import' ? importHtml : objHtml}
           </div>`;
       this.sidebarEl.innerHTML = `
         <div class="space-y-3">
@@ -2026,15 +2077,6 @@ export class MapEditorApp {
               <span class="text-xs text-slate-300">Object Color</span>
               <input id="input-prop-color" type="color" value="${this.propColorHex}" class="h-7 w-14 rounded border border-slate-700 bg-slate-900 cursor-pointer" />
             </div>
-          </div>
-
-          <div class="rounded-xl border border-purple-500/40 bg-purple-950/20 p-3 flex items-center justify-between">
-            <span class="text-xs font-bold text-purple-200">📦 Custom 3D File
-              <select id="select-prop-import-cat" title="Category for the next import" class="ml-1 rounded border border-purple-400/50 bg-slate-950 px-1 py-0.5 text-[10px] text-purple-100">${allCats.filter((c) => c !== 'Built-in').map((c) => `<option value="${c}" ${c === this.propImportCategory ? 'selected' : ''}>${c}</option>`).join('')}</select></span>
-            <label class="rounded-lg border border-purple-400/70 bg-purple-500/25 hover:bg-purple-500/40 px-2.5 py-1 text-[11px] font-bold text-purple-100 cursor-pointer">
-              + Upload .GLB/.OBJ/.JSON/PNG
-              <input id="input-upload-custom-prop" type="file" accept=".glb,.obj,.json,image/*" class="hidden" />
-            </label>
           </div>
 
           ${this.propPlacementMode === 'erase' ? brushControlsHtml : ''}
@@ -2384,28 +2426,21 @@ export class MapEditorApp {
       const again = this.sidebarEl?.querySelector('#input-prop-search');
       if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (_) {} }
     });
-    sb.querySelector('#select-prop-cat-filter')?.addEventListener('change', (e) => {
-      this.propCategoryFilter = e.target.value;
+    sb.querySelectorAll('[data-prop-cat-chip]').forEach((btn) => btn.addEventListener('click', () => {
+      this.propCategoryFilter = btn.getAttribute('data-prop-cat-chip');
       this._renderSidebarInspector();
-    });
-    sb.querySelector('#btn-prop-cat-del')?.addEventListener('click', () => {
-      const c = this.propCategoryFilter;
-      if (typeof confirm !== 'function' || confirm(`Delete category "${c}"? Its objects move to General.`)) {
-        deleteGlbCategory(c);
-        for (const a of this.mapState.customPropAssets || []) if (normalizeGlbCategory(a.category).toLowerCase() === String(c).toLowerCase()) a.category = 'General';
-        this.propCategoryFilter = 'All';
-        this._renderSidebarInspector();
-      }
-    });
+    }));
+    sb.querySelectorAll('[data-prop-sub]').forEach((btn) => btn.addEventListener('click', () => {
+      this.propSubTab = btn.getAttribute('data-prop-sub');
+      this._renderSidebarInspector();
+    }));
+    sb.querySelector('#select-prop-detail')?.addEventListener('change', (e) => this._setActivePropDetail(e.target.value));
+    sb.querySelector('#select-prop-import-detail')?.addEventListener('change', (e) => { this.propImportDetail = e.target.value; });
+    sb.querySelector('#input-prop-import-newcat')?.addEventListener('input', (e) => { this._propImportNewCat = e.target.value; });
+    if (!this._thumbFillRunning) this._fillMissingPropThumbnails();
     sb.querySelector('#select-prop-import-cat')?.addEventListener('change', (e) => {
       this.propImportCategory = e.target.value;
-    });
-    sb.querySelectorAll('[data-prop-cat-toggle]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const c = btn.getAttribute('data-prop-cat-toggle');
-        if (this._collapsedPropCats.has(c)) this._collapsedPropCats.delete(c); else this._collapsedPropCats.add(c);
-        this._renderSidebarInspector();
-      });
+      this._renderSidebarInspector();   // shows the "new category" name field
     });
     sb.querySelectorAll('.prop-palette-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2423,7 +2458,7 @@ export class MapEditorApp {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const propId = btn.getAttribute('data-del-custom-prop');
-        if (propId) this.deleteCustomPropAsset(propId);
+        if (propId) this.deleteObjectEverywhere(propId);
       });
     });
     const propModeSelect = sb.querySelector('#select-prop-mode');
@@ -2940,7 +2975,8 @@ export class MapEditorApp {
     if (!this.propsGroup) return;
     if (!p.id) p.id = `prop_${Date.now()}_${this._nextUidCounter++}`;
     const mesh = createDecorativePropMesh(p, this.mapState.customPropAssets);
-    mesh.position.set(p.x, this._sampleEditorGroundY(p.x, p.z), p.z);
+    const gy0 = this._sampleEditorGroundY(p.x, p.z);
+    mesh.position.set(p.x, p.propType === 'dock_pier' ? gy0 : Math.max(gy0, this.mapState.waterLevelMeters), p.z);   // objects on water sit on the surface
     mesh.userData = { wx: p.x, wz: p.z, id: p.id };
     this.propsGroup.add(mesh);
     this._propMeshById.set(p.id, mesh);

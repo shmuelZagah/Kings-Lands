@@ -230,7 +230,7 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
 
       </div>
 
-      ${hasFirePoints ? renderFirePointsHtml(bDef, null, uiState.selectedFirePointId) : ''}
+      ${hasFirePoints ? renderFirePointsHtml(bDef, null, uiState.selectedFirePointId, uiState.fpScope || "base") : ''}
 
       ${(() => {
         const sk = dataRegistry.getBuildingSkin(bDef.id);

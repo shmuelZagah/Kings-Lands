@@ -1086,7 +1086,8 @@ function resolveTexturedGlbCacheKey(asset, defaultFitSize = 5.5) {
   const fitSize = Number(asset?.fitSize) || defaultFitSize;
   const hash = asset?.hash || assetMemoryManager.resolveHash(asset);
   const baseKey = hash || asset?.id || asset?.ref || '';
-  return baseKey ? `${baseKey}__fit_${fitSize}` : '';
+  const d = asset?.detail && asset.detail !== 'original' ? `__d_${asset.detail}${asset.detail === 'custom' ? asset.customBudget || '' : ''}` : '';   // render-time quality (never degrades the stored file)
+  return baseKey ? `${baseKey}__fit_${fitSize}${d}` : '';
 }
 
 function getOrLoadTexturedGlbTemplate(asset, defaultFitSize = 5.5) {
@@ -1104,8 +1105,14 @@ function getOrLoadTexturedGlbTemplate(asset, defaultFitSize = 5.5) {
   const aliases = [asset.id, asset.ref, asset.hash, asset.assetHash].filter(Boolean);
   const promise = (async () => {
     try {
-      const buf = await assetMemoryManager.resolveModelBuffer(asset);
+      let buf = await assetMemoryManager.resolveModelBuffer(asset);
       if (!buf) return null;
+      if (asset.detail && asset.detail !== 'original') {
+        try {
+          const { prepareGlbRenderBuffer } = await import('../studio/buildingGlbRender.js');
+          buf = (await prepareGlbRenderBuffer(asset, fitSize)) || buf;
+        } catch (err) { console.warn('[map objects] quality reduction failed, using the original:', err); }
+      }
       return await new Promise((resolve) => {
         try {
           _sharedGltfLoader.parse(
