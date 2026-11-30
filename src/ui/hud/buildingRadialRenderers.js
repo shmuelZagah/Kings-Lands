@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { CommandTypes } from '../../core/commandBus.js';
 import { OPTION_SVG_ICONS, buildOrbDecorationsSvg } from './hudIcons.js';
+import { getBuildingAbilities, abilityValue, abilityRadius } from '../../data/buildingRules.js';
 import { getOrRenderHeroPortraitUrl } from '../../tools/heroes/heroStateManager.js';
 
 
@@ -109,17 +110,33 @@ export const buildingRadialRendererMethods = {
     });
   },
 
-  _renderPassiveBuildingState(bld, selectedBlds) {
+  _abilitySummaryLines(def) {
+    const lines = [];
+    const r = abilityRadius(def);
+    for (const a of getBuildingAbilities(def)) {
+      if (a.type === 'heal_aura') {
+        lines.push(`Heals nearby units • ${r}m`);
+      } else if (a.type === 'buff_aura') {
+        const parts = [];
+        const atk = abilityValue(a, 'attackPercent');
+        const def_ = abilityValue(a, 'defensePercent');
+        const rng = abilityValue(a, 'rangePercent');
+        if (atk) parts.push(`Attack +${atk}%`);
+        if (def_) parts.push(`Defense +${def_}%`);
+        if (rng) parts.push(`Range +${rng}%`);
+        lines.push(`${parts.join(' • ') || 'Battle boost'} • ${r}m`);
+      }
+    }
+    return lines;
+  },
+
+  _renderPassiveBuildingState(bld, selectedBlds, def) {
     this.nodesContainerEl.innerHTML = '';
     this.tooltipEl.classList.add('hidden');
 
-    const passiveSummary =
-      bld.type === 'infirmary'
-        ? 'Heals nearby units by 10%'
-        : 'Boosts nearby unit damage & armor by 25%';
-
     const titleText =
       selectedBlds.length > 1 ? `${selectedBlds.length}x ${bld.name}` : bld.name;
+    const lines = this._abilitySummaryLines(def || {});
 
     this.orbPanelEl.innerHTML = `
       ${buildOrbDecorationsSvg()}
@@ -134,42 +151,31 @@ export const buildingRadialRendererMethods = {
       </div>
 
       <div class="pointer-events-none absolute top-[98px] inset-x-7 z-20 rounded-2xl border border-teal-500/40 bg-slate-900/85 px-3 py-2 text-center shadow-inner">
-        <div class="text-[11px] font-bold text-teal-300 leading-snug">
-          ${passiveSummary}
-        </div>
-        <div class="text-[9.5px] text-slate-400 mt-1">
-          Passive Aura Radius: ${bld.auraRadiusMeters || 22}m
-        </div>
+        ${lines.map((l) => `<div class="text-[11px] font-bold text-teal-300 leading-snug">${l}</div>`).join('')}
       </div>
     `;
   },
 
-  _renderWatchtowerGarrisonState(bld) {
+  /** Who is inside. `withBack` = the building also does other things, so a back circle returns to its normal buttons. */
+  _renderWatchtowerGarrisonState(bld, withBack = false) {
     this.nodesContainerEl.innerHTML = '';
     const slots = bld.garrisonSlots || [];
     const maxSlots = bld.maxGarrison || 2;
     const hasAnyGarrison = slots.length > 0;
 
-    const clusterTriangle = this._computeTightClusterOffsets(3);
-
-    for (let s = 0; s < maxSlots; s++) {
-      const occ = slots[s] || null;
-      const pos = clusterTriangle[s + 1] || { x: 0, y: 0 };
-      const btn = this._createGarrisonSlotCircleButton(bld, s, occ, pos.x, pos.y, false);
-      this._applySpiralPopAnimation(btn, pos.x, pos.y, s);
+    // Circles: [eject all] + one per slot (+ back).
+    const total = 1 + maxSlots + (withBack ? 1 : 0);
+    const offsets = this._computeTightClusterOffsets(total);
+    let n = 0;
+    const place = (btn, i) => {
+      this._applySpiralPopAnimation(btn, offsets[i].x, offsets[i].y, i);
       this.nodesContainerEl.appendChild(btn);
+    };
+    place(this._createEjectAllCircleButton(bld, hasAnyGarrison, offsets[n].x, offsets[n].y, false), n++);
+    for (let s = 0; s < maxSlots; s++, n++) {
+      place(this._createGarrisonSlotCircleButton(bld, s, slots[s] || null, offsets[n].x, offsets[n].y, false), n);
     }
-
-    const topPos = clusterTriangle[0] || { x: 0, y: -22 };
-    const floatEjectBtn = this._createEjectAllCircleButton(
-      bld,
-      hasAnyGarrison,
-      topPos.x,
-      topPos.y,
-      false
-    );
-    this._applySpiralPopAnimation(floatEjectBtn, topPos.x, topPos.y, 2);
-    this.nodesContainerEl.appendChild(floatEjectBtn);
+    if (withBack) place(this._createGarrisonBackButton(offsets[n].x, offsets[n].y, false), n);
 
     this.orbPanelEl.innerHTML = `
       ${buildOrbDecorationsSvg()}
@@ -180,30 +186,38 @@ export const buildingRadialRendererMethods = {
         </div>
         ${this._buildOrbHpSectionHtml(bld)}
       </div>
-      <div id="orb-garrison-nodes" class="absolute inset-0 z-20"></div>
+      <div id="orb-garrison-nodes" class="absolute top-[84px] inset-x-4 bottom-[20px] z-20 flex flex-wrap items-center justify-center gap-2.5 px-3"></div>
     `;
 
     const orbNodes = this.orbPanelEl.querySelector('#orb-garrison-nodes');
     if (orbNodes) {
-      const orbSlotCoords = [
-        { x: 90, y: 112 },
-        { x: 168, y: 112 }
-      ];
-      for (let s = 0; s < maxSlots; s++) {
-        const occ = slots[s] || null;
-        const c = orbSlotCoords[s];
-        const btn = this._createGarrisonSlotCircleButton(bld, s, occ, c.x, c.y, true);
-        orbNodes.appendChild(btn);
-      }
-      const orbEjectBtn = this._createEjectAllCircleButton(
-        bld,
-        hasAnyGarrison,
-        129,
-        170,
-        true
-      );
-      orbNodes.appendChild(orbEjectBtn);
+      const rel = (btn) => { btn.style.left = ''; btn.style.top = ''; btn.classList.remove('absolute'); btn.classList.add('relative'); orbNodes.appendChild(btn); };
+      rel(this._createEjectAllCircleButton(bld, hasAnyGarrison, 0, 0, true));
+      for (let s = 0; s < maxSlots; s++) rel(this._createGarrisonSlotCircleButton(bld, s, slots[s] || null, 0, 0, true));
+      if (withBack) rel(this._createGarrisonBackButton(0, 0, true));
     }
+  },
+
+  _createGarrisonBackButton(centerX, centerY, isInsideOrb = false) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.style.left = `${Math.round(centerX - 23)}px`;
+    btn.style.top = `${Math.round(centerY - 23)}px`;
+    btn.className =
+      'pointer-events-auto absolute w-[46px] h-[46px] rounded-full border-2 border-amber-400/90 bg-slate-950/95 hover:border-teal-300 hover:scale-110 flex items-center justify-center shadow-xl transition cursor-pointer';
+    btn.innerHTML = OPTION_SVG_ICONS.back_arrow;
+    btn.title = 'Back';
+    btn.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      if (e.button !== 0) return;
+      this.isGarrisonViewOpen = false;
+      this._animateNextRender = true;
+      this._lastRenderedKey = '';
+      this.update();
+      if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+    });
+    return btn;
   },
 
   _createGarrisonSlotCircleButton(bld, slotIdx, occ, centerX, centerY, isInsideOrb = false) {
@@ -425,6 +439,14 @@ export const buildingRadialRendererMethods = {
       if (e.button === 0) {
         if (item.isHeroesMenuBtn) {
           this.isHeroSubmenuOpen = true;
+          this._animateNextRender = true;
+          this._lastRenderedKey = '';
+          this.update();
+          if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+          return;
+        }
+        if (item.isGarrisonDoorBtn) {
+          this.isGarrisonViewOpen = true;
           this._animateNextRender = true;
           this._lastRenderedKey = '';
           this.update();

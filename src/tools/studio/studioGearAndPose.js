@@ -7,6 +7,7 @@ import {
   RIG_COLLAPSE_STORAGE_KEY,
   isPartDeletable,
   canAddExitPoint,
+  canAddGarrisonPoint,
   wouldCreateParentLoop,
   isPartAncestor,
   topLevelSelectedPartIds,
@@ -202,7 +203,7 @@ export const studioGearAndPoseMethods = {
 
   // ------------------------------------------------------------------ Building parts (Rig mode, Buildings category)
 
-  _partIcon: { model: '🧱', fire_point: '🏹', exit_point: '🚪', group: '📁' },
+  _partIcon: { model: '🧱', fire_point: '🏹', exit_point: '🚪', garrison_point: '🎯', group: '📁' },
 
   _getRigImportState() {
     if (!this._rigImportState) {
@@ -832,7 +833,7 @@ export const studioGearAndPoseMethods = {
     const lv = this.buildingPreviewLevel || 1;
     const out = new Set();
     for (const p of parts) {
-      if (p.kind === 'fire_point' || p.kind === 'exit_point' || !isPartEffectivelyActive(parts, p, lv)) out.add(p.id);
+      if (p.kind === 'fire_point' || p.kind === 'exit_point' || p.kind === 'garrison_point' || !isPartEffectivelyActive(parts, p, lv)) out.add(p.id);
     }
     return out;
   },
@@ -1106,9 +1107,14 @@ export const studioGearAndPoseMethods = {
       return id;
     };
     let exitExists = !canAddExitPoint(parts);
+    let garrisonPointExists = !canAddGarrisonPoint(parts);
     const accepted = [];
     for (const p of clip.list) {
       if (p.kind === 'fire_point') continue;
+      if (p.kind === 'garrison_point') {
+        if (garrisonPointExists) { this._toast('A building has at most one garrison shoot point - it was not pasted.', 2800); continue; }
+        garrisonPointExists = true;
+      }
       if (p.kind === 'exit_point') {
         if (exitExists) { this._toast('A building has at most one exit point - the exit point was not pasted.', 2800); continue; }
         exitExists = true;
@@ -1164,15 +1170,20 @@ export const studioGearAndPoseMethods = {
       this._toast('A building has at most one exit point.', 3000);
       return;
     }
+    if (kind === 'garrison_point' && !canAddGarrisonPoint(u.parts || [])) {
+      this._toast('A building has at most one garrison shoot point.', 3000);
+      return;
+    }
     const parentId = kind === 'group' ? null : this._resolveRigTargetParentId(u.parts || []);
     this._beginEdit('part-add');
     const r = Number(this.ubStateManager?.buildingsData?.buildings?.[u.buildingId || this.currentUnitId]?.footprintRadiusMeters) || 5;
     const defaults = {
       model: { pos: parentId ? [0, 0, 0] : [r * 0.5, 0, 0] },
       exit_point: { pos: parentId ? [0, 0, 0] : [0, 0, r] },
+      garrison_point: { pos: parentId ? [0, 0, 0] : [0, 6, 0] },
       group: { pos: [0, 0, 0] }
     }[kind];
-    const labelMap = { model: 'Part', exit_point: 'Exit point', group: 'Group' };
+    const labelMap = { model: 'Part', exit_point: 'Exit point', garrison_point: 'Garrison shoot point', group: 'Group' };
     const part = newPart(kind, { ...defaults, parent: parentId, name: labelMap[kind] || kind }, u.parts || []);
     u.parts = [...(u.parts || []), part];
     if (part.kind === 'group') {

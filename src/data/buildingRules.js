@@ -17,20 +17,20 @@ export const ABILITY_TYPES = {
     label: 'Healing',
     color: 0x2dd4bf,
     fields: [
-      { key: 'radiusMeters', label: 'Range (m)', def: 22, step: 1, min: 5, max: 80 },
-      { key: 'healPerTick', label: 'Heal / pulse', def: 3, step: 1, min: 1, max: 100 },
-      { key: 'healPulseIntervalTicks', label: 'Pulse (ticks)', def: 10, step: 1, min: 2, max: 100 },
-      { key: 'outOfCombatDelaySec', label: 'Out of combat (s)', def: 3, step: 0.5, min: 0, max: 30 },
-      { key: 'reinforceIntervalTicks', label: 'Respawn (ticks)', def: 70, step: 5, min: 10, max: 400 },
-      { key: 'reinforceCostPermille', label: 'Respawn cost (‰)', def: 500, step: 50, min: 0, max: 1000 }
+      { key: 'healPerTick', label: 'Heal / pulse', def: 3, step: 1, min: 1, max: 100, hint: 'Health restored to each unit at every pulse.' },
+      { key: 'healPulseIntervalTicks', label: 'Pulse (ticks)', def: 10, step: 1, min: 2, max: 100, hint: 'Time between two heals. 20 ticks = 1 second, so a smaller number heals faster.' },
+      { key: 'outOfCombatDelaySec', label: 'Out of combat (s)', def: 3, step: 0.5, min: 0, max: 30, hint: 'Seconds a unit must stay out of fighting before it gets healed. 0 = heals during combat too.' },
+      { key: 'reinforceIntervalTicks', label: 'Respawn (ticks)', def: 70, step: 5, min: 10, max: 400, hint: 'Time between two FREE replacements of fallen soldiers in a squad inside the range. 20 ticks = 1 second.' }
     ]
   },
-  // Only the range is per building: the damage / defense / morale values of a banner aura are shared game rules (heroes use them too).
+  // Percent values: +20 = 20% more. Heroes' own banner auras keep the shared +20% attack / +20% defense.
   buff_aura: {
     label: 'Battle boost',
     color: 0xd97706,
     fields: [
-      { key: 'radiusMeters', label: 'Range (m)', def: 26, step: 1, min: 5, max: 80 }
+      { key: 'attackPercent', label: 'Attack (%)', def: 20, step: 5, min: 0, max: 200, hint: 'Extra damage dealt by allied units inside the range.' },
+      { key: 'defensePercent', label: 'Defense (%)', def: 20, step: 5, min: 0, max: 200, hint: 'Extra armor of allied units inside the range.' },
+      { key: 'rangePercent', label: 'Firing range (%)', def: 0, step: 5, min: 0, max: 200, hint: 'Extra shooting range of allied ranged units inside the range.' }
     ]
   }
 };
@@ -60,11 +60,20 @@ export function abilityValue(ability, key) {
   return f ? f.def : 0;
 }
 
-export function abilityMaxRadius(def) {
+export const DEFAULT_ABILITY_RADIUS_METERS = 22;
+
+/** ONE radius for every ability of the building (healing, defense, attack, firing range): `def.abilityRadiusMeters`.
+ *  Old data that kept a radius inside each ability: the biggest of them. 0 when the building has no ability. */
+export function abilityRadius(def) {
+  const abilities = getBuildingAbilities(def);
+  if (!abilities.length) return 0;
+  const own = Number(def?.abilityRadiusMeters);
+  if (Number.isFinite(own) && own > 0) return own;
   let r = 0;
-  for (const a of getBuildingAbilities(def)) r = Math.max(r, abilityValue(a, 'radiusMeters'));
-  return r;
+  for (const a of abilities) r = Math.max(r, Number(a.radiusMeters) || 0);
+  return r || DEFAULT_ABILITY_RADIUS_METERS;
 }
+export const abilityMaxRadius = abilityRadius;
 
 export function abilityRingColor(def) {
   const first = getBuildingAbilities(def)[0];
@@ -77,15 +86,15 @@ export function legacyAbilitiesFromDef(def) {
   const out = [];
   if (def.healPerTick !== undefined || def.reinforceIntervalTicks !== undefined) {
     const a = newAbility('heal_aura');
-    a.radiusMeters = Number(def.auraRadiusMeters) || a.radiusMeters;
-    for (const k of ['healPerTick', 'healPulseIntervalTicks', 'outOfCombatDelaySec', 'reinforceIntervalTicks', 'reinforceCostPermille']) {
+    a.radiusMeters = Number(def.auraRadiusMeters) || DEFAULT_ABILITY_RADIUS_METERS;   // old data: the shared radius is read from here
+    for (const k of ['healPerTick', 'healPulseIntervalTicks', 'outOfCombatDelaySec', 'reinforceIntervalTicks']) {
       if (Number.isFinite(Number(def[k]))) a[k] = Number(def[k]);
     }
     out.push(a);
   }
   if (def.damageBonusPermille !== undefined || def.defenseBonusPermille !== undefined) {
     const a = newAbility('buff_aura');
-    a.radiusMeters = Number(def.auraRadiusMeters) || a.radiusMeters;
+    a.radiusMeters = Number(def.auraRadiusMeters) || 26;
     out.push(a);
   }
   return out.length ? out : null;

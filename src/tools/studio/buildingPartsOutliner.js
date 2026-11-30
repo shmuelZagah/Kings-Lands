@@ -22,6 +22,7 @@ export const PART_KIND_META = Object.freeze({
   model: { icon: '🧱', label: 'Model' },
   fire_point: { icon: '🏹', label: 'Fire point' },
   exit_point: { icon: '🚪', label: 'Exit point' },
+  garrison_point: { icon: '🎯', label: 'Garrison shoot point' },
   group: { icon: '📁', label: 'Group' }
 });
 
@@ -31,6 +32,10 @@ export function escHtml(s) {
 
 export function isPartDeletable(part) {
   return Boolean(part && part.kind !== 'fire_point');
+}
+
+export function canAddGarrisonPoint(parts) {
+  return !(parts || []).some((p) => p?.kind === 'garrison_point');
 }
 
 export function canAddExitPoint(parts) {
@@ -350,6 +355,7 @@ export function renderBuildingRigPanelHtml({
   }
 
   const exitDisabled = !canAddExitPoint(parts);
+  const garrisonPointDisabled = !canAddGarrisonPoint(parts);
   const labels = unitDef?.jointLabels || {
     pelvis: 'Foundation',
     torso: 'Building body',
@@ -533,8 +539,8 @@ export function renderBuildingRigPanelHtml({
   }
 
   const structBtn = (k, label) => {
-    const disabled = k === 'exit_point' && exitDisabled;
-    return `<button type="button" data-part-add="${k}" ${disabled ? 'disabled title="A building has at most one exit point"' : ''} class="rounded border px-2 py-0.5 text-[11px] font-semibold ${disabled ? 'border-slate-700 bg-slate-800/60 text-slate-500 cursor-not-allowed opacity-60' : 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 cursor-pointer'}">${label}</button>`;
+    const disabled = (k === 'exit_point' && exitDisabled) || (k === 'garrison_point' && garrisonPointDisabled);
+    return `<button type="button" data-part-add="${k}" ${disabled ? 'disabled title="A building has at most one of these"' : ''} class="rounded border px-2 py-0.5 text-[11px] font-semibold ${disabled ? 'border-slate-700 bg-slate-800/60 text-slate-500 cursor-not-allowed opacity-60' : 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 cursor-pointer'}">${label}</button>`;
   };
 
   const thumbCard = ({ attr, title, img, fallback = '🧱', extra = '' }) => `
@@ -620,6 +626,7 @@ export function renderBuildingRigPanelHtml({
         </label>
         ${structBtn('group', '+ Group')}
         ${structBtn('exit_point', '+ Exit point')}
+        ${structBtn('garrison_point', '+ Garrison shoot point')}
       </div>
       <div class="flex items-center gap-4" role="tablist">
         ${textTab('data-rig-add-sub="primitives"', 'Primitives', activeAddSub === 'primitives', 'emerald')}

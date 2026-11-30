@@ -1125,15 +1125,14 @@
       "options": [],
       "arrowProtectionPermille": 700,
       "meleeProtectionPermille": 350,
+      "abilityRadiusMeters": 22,
       "abilities": [
         {
           "type": "heal_aura",
-          "radiusMeters": 22,
           "healPerTick": 3,
           "healPulseIntervalTicks": 10,
           "outOfCombatDelaySec": 3,
-          "reinforceIntervalTicks": 70,
-          "reinforceCostPermille": 500
+          "reinforceIntervalTicks": 70
         }
       ]
     },
@@ -1165,10 +1164,13 @@
       "options": [],
       "arrowProtectionPermille": 700,
       "meleeProtectionPermille": 350,
+      "abilityRadiusMeters": 26,
       "abilities": [
         {
           "type": "buff_aura",
-          "radiusMeters": 26
+          "attackPercent": 20,
+          "defensePercent": 20,
+          "rangePercent": 0
         }
       ]
     }

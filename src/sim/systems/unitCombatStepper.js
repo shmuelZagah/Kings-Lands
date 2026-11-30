@@ -374,6 +374,9 @@ export const unitCombatStepperMethods = {
     let unitAttackRangeFx = hasAmmoForRanged
       ? (ent.attackRangeFx || prof.attackRangeFx) | 0
       : ((ent.isHero ? (ent.meleeAttackRangeFx || ent.attackRangeFx) : 0) || prof.meleeAttackRangeFx || ent.attackRangeFx || prof.attackRangeFx) | 0;
+    if (hasAmmoForRanged && (ent.buffRangePermille | 0) > 1000) {
+      unitAttackRangeFx = mulDiv(unitAttackRangeFx, ent.buffRangePermille | 0, 1000) | 0;
+    }
     if (!hasAmmoForRanged && (ent.isHero || ent.unitTypeIdx === 5)) {
       const minHeroMeleeRangeFx =
         prof.isCavalry || comp?.isCavalry || ent.isMountedHero || ent.isWarhorseMounted
@@ -432,7 +435,7 @@ export const unitCombatStepperMethods = {
             if (comp) comp.ticksSinceLastCombat = 0;
             let bldDmg = (ent.isHero ? Math.max(unitBaseDamage, prof.vsBuildingDamage || 6) : (prof.vsBuildingDamage || unitBaseDamage || 6)) | 0;
             if (ent.isBuffed || comp?.hasBannerBuff) {
-              bldDmg = mulDiv(bldDmg, 1200, 1000);
+              bldDmg = mulDiv(bldDmg, (ent.buffAtkPermille | 0) || 1200, 1000);
             }
             const bDef = gameState.constructionSystem?.buildingDefs?.[bld.type];
             const meleeProtPermille = bDef?.meleeProtectionPermille ?? 350;

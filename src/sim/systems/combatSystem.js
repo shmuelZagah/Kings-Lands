@@ -509,7 +509,7 @@ export class CombatSystem {
     let dmgPermille = (rawDamage * 1000) | 0;
 
     if (attacker && (attacker.isBuffed || attackerComp?.hasBannerBuff)) {
-      dmgPermille = mulDiv(dmgPermille, 1200, 1000);
+      dmgPermille = mulDiv(dmgPermille, (attacker.buffAtkPermille | 0) || 1200, 1000);
     }
 
     if (!isMissile && attackerComp && (attackerComp.staminaPermille | 0) < 300) {
@@ -546,7 +546,7 @@ export class CombatSystem {
 
     let baseArmor = (defender.armor ?? defenderProf.armor ?? 3) | 0;
     if (defender.isBuffed || defenderComp?.hasBannerBuff) {
-      baseArmor = mulDiv(baseArmor, 1200, 1000);
+      baseArmor = mulDiv(baseArmor, (defender.buffDefPermille | 0) || 1200, 1000);
     }
     if (
       defenderComp &&

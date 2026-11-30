@@ -19,6 +19,7 @@ export class BuildingRadialMenu {
     this.unitStatsDefs = this.unitStatsFull?.units || {};
     this.selectedBuildingIds = new Set();
     this.isHeroSubmenuOpen = false;
+    this.isGarrisonViewOpen = false;
     this._projVec = new THREE.Vector3();
     this._lastRenderedKey = '';
     this._animateNextRender = false;
@@ -189,6 +190,7 @@ export class BuildingRadialMenu {
   close() {
     this.selectedBuildingIds.clear();
     this.isHeroSubmenuOpen = false;
+    this.isGarrisonViewOpen = false;
     this._animateNextRender = false;
     this._lastRenderedKey = '';
     this.rootEl.classList.add('hidden');
@@ -280,6 +282,7 @@ export class BuildingRadialMenu {
   }
 
   _getIconSvgForItem(item) {
+    if (item.isGarrisonDoorBtn) return OPTION_SVG_ICONS.door;
     if (item.isBackBtn) return OPTION_SVG_ICONS.back_arrow || OPTION_SVG_ICONS.ungarrison;
     if (item.isHeroesMenuBtn) return OPTION_SVG_ICONS.heroes_menu || OPTION_SVG_ICONS.wizard;
     if (item.isHeroOption) {
@@ -529,24 +532,30 @@ export class BuildingRadialMenu {
       return;
     }
 
-    if (getBuildingAbilities(def).length > 0) {
-      const stateKey = `passive:${selectedBlds.map((b) => `${b.id}:${b.level}:${b.xp}`).join(',')}`;
+    // Something besides entering that this building does: units to recruit, research, a level-up.
+    const hasOtherFunctions =
+      (def.options || []).length > 0 || (def.canAutoLevel && (primaryBld.level || 1) < ((def.maxLevel | 0) || 3));
+    const canEnter = (primaryBld.maxGarrison || 0) > 0 && selectedBlds.length === 1;
+    if (!canEnter || !hasOtherFunctions) this.isGarrisonViewOpen = false;
+
+    if (canEnter && (!hasOtherFunctions || this.isGarrisonViewOpen)) {
+      const slots = primaryBld.garrisonSlots || [];
+      const slotSig = slots.map((s) => `${s.companyId}:${s.unitType}`).join(',');
+      const stateKey = `tower_garrison:${primaryBld.id}:${this.isGarrisonViewOpen ? 'B' : 'N'}:${slotSig}`;
       if (this._lastRenderedKey !== stateKey) {
         this._lastRenderedKey = stateKey;
-        this._renderPassiveBuildingState(primaryBld, selectedBlds);
+        this._renderWatchtowerGarrisonState(primaryBld, this.isGarrisonViewOpen);
         this._animateNextRender = false;
       }
       this._updateLiveHpAndProgressWithoutDomRebuild(selectedBlds);
       return;
     }
 
-    if ((primaryBld.maxGarrison || 0) > 0 && selectedBlds.length === 1) {
-      const slots = primaryBld.garrisonSlots || [];
-      const slotSig = slots.map((s) => `${s.companyId}:${s.unitType}`).join(',');
-      const stateKey = `tower_garrison:${primaryBld.id}:${slotSig}`;
+    if (getBuildingAbilities(def).length > 0 && !hasOtherFunctions) {
+      const stateKey = `passive:${selectedBlds.map((b) => `${b.id}:${b.level}:${b.xp}`).join(',')}`;
       if (this._lastRenderedKey !== stateKey) {
         this._lastRenderedKey = stateKey;
-        this._renderWatchtowerGarrisonState(primaryBld);
+        this._renderPassiveBuildingState(primaryBld, selectedBlds, def);
         this._animateNextRender = false;
       }
       this._updateLiveHpAndProgressWithoutDomRebuild(selectedBlds);
@@ -743,6 +752,21 @@ export class BuildingRadialMenu {
           progressPermille: maxProg
         });
       }
+    }
+
+    if (canEnter && !this.isHeroSubmenuOpen) {
+      const used = (primaryBld.garrisonSlots || []).length;
+      items.push({
+        id: '__garrison_door__',
+        name: `Inside (${used}/${primaryBld.maxGarrison})`,
+        costText: 'Who is inside',
+        isGarrisonDoorBtn: true,
+        isUpgrade: false,
+        canAfford: true,
+        count: used,
+        isActiveProduction: false,
+        progressPermille: 0
+      });
     }
 
     const maxBldLv = (def.maxLevel | 0) || 3;

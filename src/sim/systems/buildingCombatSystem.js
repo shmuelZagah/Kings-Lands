@@ -15,18 +15,9 @@
  */
 
 import { fireStatsAtLevel } from '../../data/buildingParts.js';
-import { getAbility, abilityValue, garrisonCanShoot, garrisonRangeBonusMeters } from '../../data/buildingRules.js';
+import { getAbility, abilityValue, abilityRadius, garrisonCanShoot, garrisonRangeBonusMeters } from '../../data/buildingRules.js';
 import { FX_ONE, mulDiv, fxHypot, xorshift32, fxRandomRange } from '../../core/fx.js';
 
-
-const UNIT_SINGLE_HALF_COST_TABLE = Object.freeze({
-  worker: { coins: 15, wood: 0, stone: 0, iron: 0 },
-  swordsman: { coins: 4, wood: 0, stone: 0, iron: 1 },
-  spearman: { coins: 4, wood: 0, stone: 0, iron: 1 },
-  archer: { coins: 4, wood: 2, stone: 0, iron: 0 },
-  cavalry: { coins: 10, wood: 0, stone: 0, iron: 3 },
-  ballista: { coins: 46, wood: 23, stone: 0, iron: 20 }
-});
 
 export class BuildingCombatSystem {
   constructor(constructionSystem) {
@@ -207,6 +198,7 @@ export class BuildingCombatSystem {
 
   _stepGarrisonedArchers(gameState, b, AnimState, UnitTypeIndex, def) {
     if (!Array.isArray(b.garrisonCompanyIds) || b.garrisonCompanyIds.length === 0) return;
+    const garrisonPoint = this.cs._activeStoredParts?.(b, 'garrison_point')[0] || null;
 
     const entitiesMap = gameState.entities;
     const companiesMap = gameState.companies;
@@ -251,7 +243,7 @@ export class BuildingCombatSystem {
         }
 
         const finalDamage = archerEnt.isBuffed
-          ? ((baseUnitDamage * 120) / 100) | 0
+          ? ((baseUnitDamage * ((archerEnt.buffAtkPermille | 0) || 1200)) / 1000) | 0
           : baseUnitDamage;
         targetEnemy.hp = Math.max(0, (targetEnemy.hp - finalDamage) | 0);
         targetEnemy.ticksSinceLastHit = 0;
@@ -264,13 +256,23 @@ export class BuildingCombatSystem {
 
         const offsetSlot = ((archerEnt.id % 5) - 2) * 320;
         const offsetDepth = (((archerEnt.id >> 2) % 3) - 1) * 280;
+        // Shot origin: the building's garrison shoot point (placed in the animation Studio) when it has one.
+        let fromXFx = (b.xFx + offsetSlot) | 0;
+        let fromYFx = (b.yFx + 7 * FX_ONE + 512) | 0;
+        let fromZFx = (b.zFx + offsetDepth) | 0;
+        if (garrisonPoint) {
+          const o = this.cs._localOffsetToWorldFx(b, (Number(garrisonPoint.pos?.[0]) || 0) + offsetSlot / FX_ONE, (Number(garrisonPoint.pos?.[2]) || 0) + offsetDepth / FX_ONE);
+          fromXFx = (b.xFx + o.dxFx) | 0;
+          fromYFx = (b.yFx + Math.round((Number(garrisonPoint.pos?.[1]) || 0) * FX_ONE)) | 0;
+          fromZFx = (b.zFx + o.dzFx) | 0;
+        }
 
         gameState.pendingEvents.push({
           tick: gameState.tick,
           kind: 'TOWER_SHOT',
-          fromXFx: (b.xFx + offsetSlot) | 0,
-          fromYFx: (b.yFx + 7 * FX_ONE + 512) | 0,
-          fromZFx: (b.zFx + offsetDepth) | 0,
+          fromXFx,
+          fromYFx,
+          fromZFx,
           toXFx: targetEnemy.x,
           toYFx: (targetEnemy.y + FX_ONE) | 0,
           toZFx: targetEnemy.z,
@@ -282,19 +284,14 @@ export class BuildingCombatSystem {
     }
   }
 
-  _getSingleUnitReinforceCost(unitType) {
-    return UNIT_SINGLE_HALF_COST_TABLE[unitType] || UNIT_SINGLE_HALF_COST_TABLE.swordsman;
-  }
-
   _stepInfirmaryAuraAndReinforcement(gameState, b, def, AnimState, UnitTypeIndex, ability) {
     const entitiesMap = gameState.entities;
     const companiesMap = gameState.companies;
-    const healRadiusFx = Math.round(abilityValue(ability, 'radiusMeters') * FX_ONE) | 0;
+    const healRadiusFx = Math.round(abilityRadius(def) * FX_ONE) | 0;
     const healStep = Math.max(1, abilityValue(ability, 'healPerTick') | 0);
     const isHealPulseTick = gameState.tick % Math.max(1, abilityValue(ability, 'healPulseIntervalTicks') | 0) === 0;
     const outOfCombatTicks = Math.round(abilityValue(ability, 'outOfCombatDelaySec') * 20) | 0;
     const reinforceInterval = Math.max(10, abilityValue(ability, 'reinforceIntervalTicks') | 0);
-    const reinforceCostPermille = Math.max(0, abilityValue(ability, 'reinforceCostPermille') | 0);
 
     const nearbyIds = gameState.spatialHash.queryRadiusIds(
       b.xFx,
@@ -379,25 +376,14 @@ export class BuildingCombatSystem {
           continue;
         }
         comp.reinforceTickTimer = 0;
-        const baseCost = this._getSingleUnitReinforceCost(comp.unitType);
-        const halfUnitCost = reinforceCostPermille === 500 ? baseCost : Object.fromEntries(Object.entries(baseCost).map(([k, v]) => [k, Math.round((v * reinforceCostPermille) / 500)]));
-        const category = comp.unitType === 'archer' ? 'unit' : 'unit';
-        if (
-          this.cs.economySystem.spendResources(
-            b.team,
-            halfUnitCost,
-            category,
-            comp.unitType
-          )
-        ) {
-          this.cs.productionSystem.spawnSingleReinforcedUnitFromBuilding(
-            gameState,
-            b,
-            comp,
-            UnitTypeIndex,
-            AnimState
-          );
-        }
+        // Replacing fallen soldiers is free: the healing house gives them back, nothing is charged.
+        this.cs.productionSystem.spawnSingleReinforcedUnitFromBuilding(
+          gameState,
+          b,
+          comp,
+          UnitTypeIndex,
+          AnimState
+        );
       }
     }
   }
@@ -405,7 +391,10 @@ export class BuildingCombatSystem {
   _stepBannerHouseAura(gameState, b, def, ability) {
     const entitiesMap = gameState.entities;
     const companiesMap = gameState.companies;
-    const buffRadiusFx = Math.round(abilityValue(ability, 'radiusMeters') * FX_ONE) | 0;
+    const buffRadiusFx = Math.round(abilityRadius(def) * FX_ONE) | 0;
+    const atkPct = abilityValue(ability, 'attackPercent');
+    const defPct = abilityValue(ability, 'defensePercent');
+    const rangePct = abilityValue(ability, 'rangePercent');
 
     const nearbyIds = gameState.spatialHash.queryRadiusIds(
       b.xFx,
@@ -417,6 +406,10 @@ export class BuildingCombatSystem {
       const ally = entitiesMap.get(nearbyIds[n]);
       if (ally && ally.hp > 0 && ally.team === b.team && !ally.isGarrisoned) {
         ally.isBuffed = true;
+        // Percent -> permille; the strongest building wins when auras overlap.
+        ally.buffAtkPermille = Math.max(ally.buffAtkPermille | 0, 1000 + Math.round(atkPct * 10));
+        ally.buffDefPermille = Math.max(ally.buffDefPermille | 0, 1000 + Math.round(defPct * 10));
+        ally.buffRangePermille = Math.max(ally.buffRangePermille | 0, 1000 + Math.round(rangePct * 10));
         const comp = companiesMap?.get(ally.squadIndex);
         if (comp) {
           comp.hasBannerBuff = true;

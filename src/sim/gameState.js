@@ -691,6 +691,9 @@ export class GameState {
       ent.role = 0;
       ent.carryType = 0;
       ent.isBuffed = false;
+      ent.buffAtkPermille = 0;
+      ent.buffDefPermille = 0;
+      ent.buffRangePermille = 0;
       ent.isHealing = false;
       ent.isRouting = false;
       ent.knockdownTicks = 0;

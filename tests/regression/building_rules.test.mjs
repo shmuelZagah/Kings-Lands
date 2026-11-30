@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   unmetRequirements, normalizeRequires, groupBuildingsByCategory, categoryIdFromName, normalizeCategories,
-  getBuildingAbilities, getAbility, abilityMaxRadius, newAbility, legacyAbilitiesFromDef,
+  getBuildingAbilities, getAbility, abilityRadius, newAbility, legacyAbilitiesFromDef,
   canGarrison, garrisonRangeBonusMeters, garrisonCanShoot
 } from '../../src/data/buildingRules.js';
 import { dataRegistry } from '../../src/data/dataRegistry.js';
@@ -34,12 +34,14 @@ test('categories: groups in category order, uncategorized last, empty groups hid
 
 test('abilities and garrison helpers', () => {
   const a = newAbility('heal_aura');
-  assert.equal(a.radiusMeters, 22);
+  assert.equal(a.radiusMeters, undefined, 'the radius is one per building, not per ability');
   assert.equal(newAbility('nope'), null);
-  const def = { abilities: [a, { type: 'buff_aura', radiusMeters: 40 }, { type: 'bad' }] };
+  const def = { abilityRadiusMeters: 40, abilities: [a, { type: 'buff_aura' }, { type: 'bad' }] };
   assert.equal(getBuildingAbilities(def).length, 2);
-  assert.equal(getAbility(def, 'buff_aura').radiusMeters, 40);
-  assert.equal(abilityMaxRadius(def), 40);
+  assert.equal(abilityRadius(def), 40);
+  assert.equal(abilityRadius({ abilities: [{ type: 'heal_aura', radiusMeters: 30 }, { type: 'buff_aura', radiusMeters: 35 }] }), 35, 'old per-ability radius: the biggest');
+  assert.equal(abilityRadius({ abilities: [a] }), 22);
+  assert.equal(abilityRadius({}), 0);
   assert.equal(canGarrison({ maxGarrison: 0 }), false);
   assert.equal(canGarrison({ maxGarrison: 2 }), true);
   assert.equal(garrisonRangeBonusMeters({}), 6, 'default keeps the old tower bonus');
@@ -48,7 +50,6 @@ test('abilities and garrison helpers', () => {
   assert.equal(garrisonCanShoot({ garrisonCanShoot: false }), false);
   const legacy = legacyAbilitiesFromDef({ auraRadiusMeters: 30, healPerTick: 5, reinforceIntervalTicks: 80 });
   assert.equal(legacy.length, 1);
-  assert.equal(legacy[0].radiusMeters, 30);
   assert.equal(legacy[0].healPerTick, 5);
   assert.equal(legacyAbilitiesFromDef({ abilities: [] }), null);
 });
@@ -62,8 +63,8 @@ test('shipped data: no category / requirement is invented, healing + banner buil
     assert.equal(d.requires, undefined, `${id} must not get requirements (set in the lab)`);
     for (const k of ['isPassiveAoE', 'auraRadiusMeters', 'healPerTick']) assert.equal(d[k], undefined, `${id}.${k} is an ability now`);
   }
-  assert.equal(getAbility(raw.buildings.infirmary, 'heal_aura').radiusMeters, 22);
-  assert.equal(getAbility(raw.buildings.banner_house, 'buff_aura').radiusMeters, 26);
+  assert.equal(abilityRadius(raw.buildings.infirmary), 22);
+  assert.equal(abilityRadius(raw.buildings.banner_house), 26);
 });
 
 test('registry: categories and requirements survive a save / load round trip; old flat aura fields migrate', () => {
@@ -101,4 +102,77 @@ test('sim: a building with unmet requirements cannot be placed (command level), 
   assert.equal(place(gs, 'barracks'), 0, 'no house yet');
   gs.constructionSystem.createBuilding({ type: 'house', team: 1, xFx: 1500 * 1024, zFx: 1500 * 1024, facingDir: 256, instantComplete: true, gameState: gs });
   assert.equal(place(gs, 'barracks'), 1, 'completed house owned');
+});
+
+test('boost house: percent fields, every field of every ability explains itself, shipped values keep the old +20% / +20%', async () => {
+  const { ABILITY_TYPES, abilityValue } = await import('../../src/data/buildingRules.js');
+  for (const [type, t] of Object.entries(ABILITY_TYPES)) {
+    for (const f of t.fields) assert.ok(f.hint, `${type}.${f.key} needs a hint for the lab`);
+  }
+  assert.deepEqual(ABILITY_TYPES.buff_aura.fields.map((f) => f.key), ['attackPercent', 'defensePercent', 'rangePercent']);
+  dataRegistry.resetToDefaults();
+  const a = getAbility(dataRegistry.getBuildings().buildings.banner_house, 'buff_aura');
+  assert.equal(abilityValue(a, 'attackPercent'), 20);
+  assert.equal(abilityValue(a, 'defensePercent'), 20);
+  assert.equal(abilityValue(a, 'rangePercent'), 0);
+  assert.equal(abilityValue({ type: 'buff_aura' }, 'attackPercent'), 20, 'a missing value falls back to the default');
+});
+
+test('sim: the banner aura gives each unit the percentages of its building, the strongest overlapping one wins', async () => {
+  const { BuildingCombatSystem } = await import('../../src/sim/systems/buildingCombatSystem.js');
+  const mk = (id, x) => ({ id, team: 1, hp: 10, xFx: x, zFx: 0, squadIndex: id, isGarrisoned: false });
+  const near = mk(1, 1024 * 5);
+  const far = mk(2, 1024 * 60);
+  const enemy = { ...mk(3, 1024 * 5), team: 2 };
+  const ents = new Map([[1, near], [2, far], [3, enemy]]);
+  const gs = {
+    entities: ents,
+    companies: new Map(),
+    spatialHash: { queryRadiusIds: (x, z, r) => [...ents.values()].filter((e) => Math.abs(e.xFx - x) <= r).map((e) => e.id) }
+  };
+  const sys = new BuildingCombatSystem({});
+  const b = { team: 1, xFx: 0, zFx: 0 };
+  sys._stepBannerHouseAura(gs, b, { abilityRadiusMeters: 26, abilities: [{ type: 'buff_aura' }] }, { type: 'buff_aura', attackPercent: 50, defensePercent: 10, rangePercent: 30 });
+  sys._stepBannerHouseAura(gs, b, { abilityRadiusMeters: 26, abilities: [{ type: 'buff_aura' }] }, { type: 'buff_aura', attackPercent: 20, defensePercent: 40, rangePercent: 0 });
+  assert.equal(near.isBuffed, true);
+  assert.equal(near.buffAtkPermille, 1500);
+  assert.equal(near.buffDefPermille, 1400);
+  assert.equal(near.buffRangePermille, 1300);
+  assert.equal(far.isBuffed, undefined, 'out of range');
+  assert.equal(enemy.isBuffed, undefined, 'other team');
+});
+
+test('garrison shoot point: a building can have one, and garrisoned arrows start there', async () => {
+  const { PART_KINDS, validateParts } = await import('../../src/data/buildingParts.js');
+  assert.ok(PART_KINDS.includes('garrison_point'));
+  const two = [{ id: 'g1', kind: 'garrison_point', pos: [0, 6, 0] }, { id: 'g2', kind: 'garrison_point', pos: [1, 6, 0] }];
+  const msgs = JSON.stringify(validateParts({ maxLevel: 1, parts: two }));
+  assert.match(msgs, /ONE garrison/);
+});
+
+test('sim: garrisoned archers shoot from the garrison point when the building has one, else from the old default spot', async () => {
+  const { BuildingCombatSystem } = await import('../../src/sim/systems/buildingCombatSystem.js');
+  const run = (points) => {
+    const archer = { id: 5, hp: 10, isGarrisoned: true, actionCooldown: 0, _garrisonTimerSynced: true, attackRangeFx: 20000, damage: 1 };
+    const target = { id: 9, hp: 100, x: 40000, y: 0, z: 0 };
+    const gs = {
+      tick: 1, pendingEvents: [], rng: 12345,
+      entities: new Map([[5, archer]]),
+      companies: new Map([[1, { unitTypeIdx: 7, memberIds: [5] }]])
+    };
+    const sys = new BuildingCombatSystem({
+      movementSystem: { getPhysicsProfile: () => ({}) },
+      _activeStoredParts: (_b, kind) => (kind === 'garrison_point' ? points : []),
+      _localOffsetToWorldFx: (_b, lx, lz) => ({ dxFx: Math.round(lx * 1024), dzFx: Math.round(lz * 1024) })
+    });
+    sys._pickDistributedTargetForGarrisonUnit = () => target;
+    const b = { team: 1, xFx: 0, yFx: 0, zFx: 0, garrisonCompanyIds: [1] };
+    sys._stepGarrisonedArchers(gs, b, { DIE: 3 }, { archer: 7 }, {});
+    return gs.pendingEvents[0];
+  };
+  const withPoint = run([{ pos: [2, 9, 0] }]);
+  assert.equal(withPoint.fromYFx, 9 * 1024, 'height comes from the point');
+  assert.ok(Math.abs(withPoint.fromXFx - 2 * 1024) < 700, 'x is next to the point (small spread between archers)');
+  const without = run([]);
+  assert.equal(without.fromYFx, 7 * 1024 + 512, 'no point: unchanged legacy spot');
 });

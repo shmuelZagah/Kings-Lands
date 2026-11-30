@@ -8,7 +8,7 @@
  *   Abilities  — "+ Add ability" dropdown, one compact block per ability
  */
 
-import { ABILITY_TYPES, newAbility, getBuildingAbilities, normalizeRequires, normalizeCategories, categoryIdFromName, canGarrison, garrisonRangeBonusMeters, garrisonCanShoot } from '../../data/buildingRules.js';
+import { ABILITY_TYPES, abilityRadius, newAbility, getBuildingAbilities, normalizeRequires, normalizeCategories, categoryIdFromName, canGarrison, garrisonRangeBonusMeters, garrisonCanShoot } from '../../data/buildingRules.js';
 import { getBuildingLevelCount } from '../../data/buildingParts.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -20,6 +20,17 @@ function numField(attr, label, value, f) {
     <label class="flex flex-col gap-0.5">
       <span class="text-[10px] font-semibold text-slate-400 truncate">${esc(label)}</span>
       <input type="number" ${attr} value="${value}" step="${f.step ?? 1}" min="${f.min ?? 0}" max="${f.max ?? 99999}" class="w-full ${INPUT} mono" />
+    </label>`;
+}
+
+function abilityRow(attr, label, value, f) {
+  return `
+    <label class="flex items-center justify-between gap-3">
+      <span class="flex flex-col min-w-0">
+        <span class="text-[11px] font-bold text-slate-200">${esc(label)}</span>
+        ${f.hint ? `<span class="text-[10px] leading-snug text-slate-500">${esc(f.hint)}</span>` : ''}
+      </span>
+      <input type="number" ${attr} value="${value}" step="${f.step ?? 1}" min="${f.min ?? 0}" max="${f.max ?? 99999}" class="w-20 shrink-0 ${INPUT} mono" />
     </label>`;
 }
 
@@ -100,18 +111,29 @@ export function renderBuildingRulesHtml(bDef, buildingId, buildingsData, ui = {}
           ${freeTypes.map((t) => `<option value="${t}">${esc(ABILITY_TYPES[t].label)}</option>`).join('')}
         </select>
       </div>
+      ${abilities.length
+        ? `<label class="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-900/90 px-2 py-1.5">
+            <span class="flex flex-col min-w-0">
+              <span class="text-[11px] font-bold text-slate-200">Range (m)</span>
+              <span class="text-[10px] leading-snug text-slate-500">One range for all the abilities of this building.</span>
+            </span>
+            <input type="number" data-bld-field="abilityRadiusMeters" value="${abilityRadius(bDef)}" step="1" min="5" max="80" class="w-20 shrink-0 ${INPUT} mono" />
+          </label>`
+        : ''}
       ${abilities
         .map(
           (a) => `
-        <div class="rounded-lg border border-slate-800 bg-slate-900/90 p-2 flex flex-col gap-1.5">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-extrabold text-emerald-300">${esc(ABILITY_TYPES[a.type].label)}</span>
+        <details data-rule-ability-fold="${a.type}" ${ui.openAbilities?.[a.type] ? 'open' : ''} class="group rounded-lg border border-slate-800 bg-slate-900/90 p-2">
+          <summary class="flex cursor-pointer list-none items-center justify-between gap-2">
+            <span class="flex items-center gap-1.5 text-xs font-extrabold text-emerald-300">
+              <span class="inline-block text-[10px] text-slate-400 transition-transform group-open:rotate-90">▶</span>${esc(ABILITY_TYPES[a.type].label)}
+            </span>
             <button type="button" data-rule-ability-del="${a.type}" title="Remove" class="rounded bg-rose-950/80 hover:bg-rose-800 px-1.5 py-0.5 text-[10px] font-bold text-rose-300 cursor-pointer">×</button>
+          </summary>
+          <div class="mt-2 flex flex-col gap-2">
+            ${ABILITY_TYPES[a.type].fields.map((f) => abilityRow(`data-rule-ability-field="${a.type}:${f.key}"`, f.label, Number.isFinite(Number(a[f.key])) ? a[f.key] : f.def, f)).join('')}
           </div>
-          <div class="grid grid-cols-3 gap-2">
-            ${ABILITY_TYPES[a.type].fields.map((f) => numField(`data-rule-ability-field="${a.type}:${f.key}"`, f.label, Number.isFinite(Number(a[f.key])) ? a[f.key] : f.def, f)).join('')}
-          </div>
-        </div>`
+        </details>`
         )
         .join('')}
     </div>`;
@@ -200,14 +222,18 @@ export function bindBuildingRulesPanel(root, ctx) {
     if (!b || !type) return;
     const a = newAbility(type); if (!a) return;
     b.abilities = [...getBuildingAbilities(b), a];
+    ctx.ui.openAbilities = { ...(ctx.ui.openAbilities || {}), [type]: true };
     ctx.save(); ctx.render();
   });
   root.querySelectorAll('[data-rule-ability-del]').forEach((btn) => btn.addEventListener('click', () => {
     const b = bDef(); if (!b) return;
     const type = btn.getAttribute('data-rule-ability-del');
     const next = getBuildingAbilities(b).filter((a) => a.type !== type);
-    if (next.length) b.abilities = next; else delete b.abilities;
+    if (next.length) b.abilities = next; else { delete b.abilities; delete b.abilityRadiusMeters; }
     ctx.save(); ctx.render();
+  }));
+  root.querySelectorAll('[data-rule-ability-fold]').forEach((d) => d.addEventListener('toggle', () => {
+    ctx.ui.openAbilities = { ...(ctx.ui.openAbilities || {}), [d.getAttribute('data-rule-ability-fold')]: d.open };
   }));
   root.querySelectorAll('[data-rule-ability-field]').forEach((inp) => inp.addEventListener('input', () => {
     const b = bDef(); if (!b) return;

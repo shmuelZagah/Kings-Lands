@@ -68,6 +68,9 @@ Per building (all optional, helpers in `src/data/buildingRules.js`):
 | `category` | id from `buildingCategories` - the worker menu shows one circle per category, buildings without one share a last circle (while nothing is categorized the menu is a flat list) |
 | `requires` | `[{ building, level }]` - the team must own a completed building of at least that level; enforced in `PLACE_BUILDING` (sim), the AI planner and the menu |
 | `maxGarrison` / `garrisonRangeBonusMeters` / `garrisonCanShoot` | squads that may enter (0 = cannot enter), extra range for the archers inside (default 6), whether they shoot (default true) |
-| `abilities` | `[{ type, radiusMeters, ... }]`, types `heal_aura` and `buff_aura` (see `ABILITY_TYPES`); the range ring shows on hover and selection |
+| `abilities` | `[{ type, ... }]` (radius = `abilityRadiusMeters` below), types `heal_aura` and `buff_aura` (see `ABILITY_TYPES`); the range ring shows on hover and selection |
+| `abilityRadiusMeters` | ONE radius for every ability of the building (heal, defense, attack, firing range) |
+| `parts[kind=garrison_point]` | where arrows of garrisoned companies start (max one; edited in the animation Studio) |
+| `abilities[buff_aura]` | `attackPercent`, `defensePercent`, `rangePercent` (all percent; +20 = 20% more; range applies to ranged units). Default 20 / 20 / 0 = the old banner house |
 
 Old flat aura fields (`auraRadiusMeters`, `healPerTick`, ...) in saved data migrate to `abilities` on load.

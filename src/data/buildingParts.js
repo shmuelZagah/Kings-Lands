@@ -7,6 +7,7 @@
  *   kind 'model'       - something you see (glb / prefab / primitive), may have its own animation clip tracks
  *   kind 'fire_point'  - where arrows are shot from + range / damage / reload (not tied to any tower)
  *   kind 'exit_point'  - where units come out (pos = the door spot). A building has AT MOST ONE.
+ *   kind 'garrison_point' - where arrows of the companies garrisoned inside are shot from (pos only). A building has AT MOST ONE.
  *   kind 'group'       - an empty object (label only): other parts can be placed under it (`parent`) and move / hide / switch off with it
  *
  * Hierarchy: `parent` = id of another part (usually a group) or null. A child's pos/rot/scale are relative to its parent.
@@ -25,7 +26,7 @@
  * exactly like tracks.torso does today. No separate animation store.
  */
 
-export const PART_KINDS = Object.freeze(['model', 'fire_point', 'exit_point', 'group']);
+export const PART_KINDS = Object.freeze(['model', 'fire_point', 'exit_point', 'garrison_point', 'group']);
 export const PRIMITIVE_SHAPE_NAMES = Object.freeze(['box', 'sphere', 'cylinder', 'cone', 'prism', 'pyramid']);
 export const FIRE_STAT_KEYS = Object.freeze(['range', 'damage', 'reloadMinTicks', 'reloadMaxTicks', 'volleyCount', 'elevationRangeBonus']);
 export const BUILDING_GLB_DETAIL_MODES = Object.freeze(['original', 'high', 'medium', 'low', 'custom']);
@@ -241,5 +242,6 @@ export function validateParts(bDef, { knownPrefabs = null } = {}) {
     }
   }
   if (parts.filter((p) => p?.kind === 'exit_point').length > 1) err('a building can have only ONE exit point');
+  if (parts.filter((p) => p?.kind === 'garrison_point').length > 1) err('a building can have only ONE garrison shooting point');
   return issues;
 }

@@ -787,6 +787,9 @@ export class ConstructionSystem {
       const ent = entitiesMap.get(gameState.sortedEntityIds[i]);
       if (ent) {
         ent.isBuffed = false;
+        ent.buffAtkPermille = 0;
+        ent.buffDefPermille = 0;
+        ent.buffRangePermille = 0;
         ent.isHealing = false;
       }
     }

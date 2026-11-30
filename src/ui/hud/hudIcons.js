@@ -246,6 +246,13 @@ export const OPTION_SVG_ICONS = Object.freeze({
       <line x1="18" y1="8.2" x2="14" y2="22"/>
     </svg>
   `,
+  door: `
+    <svg class="pointer-events-none w-5 h-5 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17"/>
+      <line x1="3" y1="21" x2="21" y2="21"/>
+      <circle cx="14.5" cy="12.5" r="0.9" fill="currentColor"/>
+    </svg>
+  `,
   back_arrow: `
     <svg class="pointer-events-none w-5 h-5 text-slate-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
       <line x1="19" y1="12" x2="5" y2="12"/>

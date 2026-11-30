@@ -51,6 +51,7 @@ export const BUILDING_CLIP_LABELS = Object.freeze({
 
 const PART_MARKER_MESH = {
   fire_point: { name: 'fire_marker', shape: 'sphere', size: [0.22, 10, 10], pos: [0, 0, 0], color: '#f59e0b' },
+  garrison_point: { name: 'garrison_marker', shape: 'sphere', size: [0.22, 10, 10], pos: [0, 0, 0], color: '#34d399' },
   exit_point: { name: 'exit_marker', shape: 'box', size: [0.5, 0.08, 0.5], pos: [0, 0, 0], color: '#38bdf8' },
   group: { name: 'group_marker', shape: 'box', size: [0.25, 0.25, 0.25], pos: [0, 0, 0], color: '#a78bfa' },
   model: { name: 'part_placeholder', shape: 'box', size: [0.8, 0.8, 0.8], pos: [0, 0.4, 0], color: '#94a3b8' }
