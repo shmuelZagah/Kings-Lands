@@ -651,8 +651,9 @@ export async function runUnitsBuildingsLabAndDoorTests() {
     const skinSvg = renderSkinVisualThumbnailSvg("wood", RESOURCE_SKINS_CATALOG.wood[0]);
     assert.ok(skinSvg.includes("<svg"), "Visual skin thumbnail renders pure SVG without text clutter");
 
+    editor.activeMainTab = "water";
     editor.rotateActiveGhostBy(45);
-    assert.equal(editor.resourceRotDeg, 45, "Ghost rotation hotkey/method rotates active object by 45 deg");
+    assert.equal(editor.bridgeRotDeg, 45, "Ghost rotation hotkey/method rotates the bridge / spawn ghost by 45 deg (objects are turned with the gizmo)");
 
     editor.clearAllResources();
     assert.equal(editor.mapState.trees.length, 0, "Clear All Resources removes all trees");

@@ -7,7 +7,8 @@
  *   - gizmo sits on a pivot proxy: one object -> its own position/rotation/scale; many -> their centre
  *   - Ctrl/Shift+click toggles, drag on empty ground = box select, Ctrl+A selects the whole tab
  *   - Ctrl+C / Ctrl+V / Ctrl+D copy, paste (at the cursor) and duplicate; Ctrl+G groups, Ctrl+Shift+G ungroups
- *   - hotkeys: T move · E rotate · R scale (W/A/S/D keep panning the camera); ✋ in the top bar = pure selection mouse
+ *   - hotkeys: T move · E rotate · R scale (W/A/S/D keep panning the camera); V or ☝ in the top bar = pure selection mouse
+ *   - right click (tree or map) = menu: group, rename, move to group, copy / paste, delete
  */
 import * as THREE from 'three';
 import { createTransformGizmo, gizmoToolsHtml, paintGizmoTools } from '../studio/gizmoController.js';
@@ -309,26 +310,57 @@ export const placedGizmoMethods = {
     if (!list.length) return;
     this.pushUndoSnapshot();
     for (const p of list) { if (name) p.data.group = name; else delete p.data.group; }
+    if (name) this._emptyGroups?.delete(name);
     this._renderRightPanel();
   },
 
   _groupSelected() {
     const list = this._selectedList();
     if (!list.length) return;
-    this._setGroupOf(list, this._uniqueGroupName('Group'));
+    const name = this._uniqueGroupName('Group');
+    this._setGroupOf(list, name);
+    this._pendingRename = `group:${name}`;
+    this._rightTab = 'tree';
+    this._renderRightPanel();
+  },
+
+  _groupMembers(name) {
+    const out = [];
+    for (const kind of KINDS[this.activeMainTab] || []) for (const o of this._placedArray(kind)) if (o.group === name) out.push({ kind, id: this._placedIdOf(kind, o) });
+    return out;
+  },
+
+  /** An empty folder (the + button) – lives until objects are put in or it is removed. */
+  _newEmptyGroup() {
+    const name = this._uniqueGroupName('Group');
+    (this._emptyGroups = this._emptyGroups || new Set()).add(name);
+    this._rightTab = 'tree';
+    this._pendingRename = `group:${name}`;
+    return name;
   },
 
   _renameGroup(from, to) {
     const name = String(to || '').trim();
     if (!name || name === from) return;
+    if (this._emptyGroups?.delete(from)) this._emptyGroups.add(name);
     const members = [];
     for (const kind of ['prop', 'tree', 'mine']) for (const o of this._placedArray(kind)) if (o.group === from) members.push({ data: o });
-    this._setGroupOf(members, name);
+    if (members.length) this._setGroupOf(members, name);
+  },
+
+  /** Removes the folder; its objects go back to the loose list. */
+  _dissolveGroup(name) {
+    this._emptyGroups?.delete(name);
+    const members = [];
+    for (const kind of ['prop', 'tree', 'mine']) for (const o of this._placedArray(kind)) if (o.group === name) members.push({ data: o });
+    if (members.length) this._setGroupOf(members, '');
+    else this._renderRightPanel();
   },
 
   /** Buttons of the right panel + hotkeys land here. */
   _placedAction(act) {
-    if (act === 'group') this._groupSelected();
+    if (act === 'newgroup') { this._newEmptyGroup(); this._renderRightPanel(); }
+    else if (act === 'group') this._groupSelected();
     else if (act === 'ungroup') this._setGroupOf(this._selectedList(), '');
     else if (act === 'copy') this._copySelection();
     else if (act === 'paste') this._pasteClipboard(this._lastHoverWorldPt || null);
@@ -337,10 +369,58 @@ export const placedGizmoMethods = {
     else if (act === 'delete') this._deletePlaced();
   },
 
+  /** Right-click menu (tree rows, folders, empty tree area, or the selection on the map). */
+  _openPlacedMenu(x, y, ctx) {
+    this._closePlacedMenu();
+    const has = this._selectedList().length > 0;
+    const inGroup = this._selectedList().some((p) => p.data.group);
+    const groups = [...this._placedGroupNames()];
+    const items = [];
+    if (ctx.type === 'group') {
+      items.push(['✎ Rename', () => this._startRename(`group:${ctx.name}`)], ['🗂 Dissolve group', () => this._dissolveGroup(ctx.name)]);
+    } else if (ctx.type === 'row') {
+      items.push(['✎ Rename', () => this._startRename(ctx.key)]);
+    }
+    if (has) items.push(['📁 Group selection', () => this._placedAction('group')]);
+    items.push(['📁+ New empty group', () => { this._placedAction('newgroup'); }]);
+    if (has) for (const g of groups.slice(0, 12)) items.push([`→ ${g}`, () => this._setGroupOf(this._selectedList(), g)]);
+    if (inGroup) items.push(['🗂 Ungroup', () => this._placedAction('ungroup')]);
+    if (has) items.push(['⧉ Copy', () => this._placedAction('copy')], ['➕ Duplicate', () => this._placedAction('dup')]);
+    if (this._clipboard?.length) items.push(['📋 Paste', () => this._placedAction('paste')]);
+    items.push(['☑ Select all', () => this._placedAction('all')]);
+    if (has) items.push(['✕ Delete', () => this._placedAction('delete')]);
+    const menu = document.createElement('div');
+    menu.className = 'fixed z-50 min-w-[170px] rounded-lg border border-slate-600 bg-slate-900 py-1 text-[12px] font-semibold text-slate-100 shadow-xl';
+    menu.style.left = `${Math.min(x, window.innerWidth - 190)}px`;
+    menu.style.top = `${Math.min(y, window.innerHeight - 30 * items.length - 10)}px`;
+    for (const [label, fn] of items) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.className = 'block w-full px-3 py-1 text-left hover:bg-sky-600 cursor-pointer';
+      b.addEventListener('click', () => { this._closePlacedMenu(); fn(); });
+      menu.appendChild(b);
+    }
+    menu.addEventListener('contextmenu', (e) => e.preventDefault());
+    document.body.appendChild(menu);
+    this._placedMenuEl = menu;
+    this._placedMenuClose = (e) => { if (e.type === 'keydown' ? e.key === 'Escape' : !menu.contains(e.target)) this._closePlacedMenu(); };
+    setTimeout(() => { window.addEventListener('mousedown', this._placedMenuClose); window.addEventListener('keydown', this._placedMenuClose); }, 0);
+  },
+
+  _closePlacedMenu() {
+    if (!this._placedMenuEl) return;
+    this._placedMenuEl.remove();
+    this._placedMenuEl = null;
+    window.removeEventListener('mousedown', this._placedMenuClose);
+    window.removeEventListener('keydown', this._placedMenuClose);
+  },
+
   /** Keyboard shortcuts of the placed-object tools. Returns true when the key was used. */
   _placedKeyDown(e) {
-    if (!KINDS[this.activeMainTab]) return false;
     const mod = e.ctrlKey || e.metaKey;
+    if (!mod && e.code === 'KeyV') { e.preventDefault(); this._setSelectTool(!this.selectTool); return true; }
+    if (!KINDS[this.activeMainTab]) return false;
     if (mod) {
       const act = { KeyC: 'copy', KeyV: 'paste', KeyD: 'dup', KeyA: 'all', KeyG: e.shiftKey ? 'ungroup' : 'group' }[e.code];
       if (!act) return false;
@@ -348,7 +428,6 @@ export const placedGizmoMethods = {
       this._placedAction(act);
       return true;
     }
-    if (this.isSinglePlacementRequested()) return false;     // with an object in hand E / R / Q still rotate it
     const mode = { KeyT: 'translate', KeyE: 'rotate', KeyR: 'scale' }[e.code];
     if (!mode) return false;
     e.preventDefault();

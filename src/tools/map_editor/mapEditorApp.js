@@ -221,8 +221,6 @@ export class MapEditorApp {
       stone: 'stone_granite'
     };
     this.resourcePlacementMode = 'select'; // 'select' (nothing in hand) | 'single' | 'scatter' | 'erase'
-    this.resourceScale = 1.0;
-    this.resourceRotDeg = 0;
 
     this.activePropType = 'statue_king';
     this.propCategoryFilter = 'All';
@@ -231,8 +229,6 @@ export class MapEditorApp {
     this._collapsedPropCats = new Set();
     this.selectTool = false;   // ✋ in the top bar: the mouse only selects (no brush ring, nothing in hand)
     this.propPlacementMode = 'select'; // 'select' (nothing in hand) | 'place' | 'erase'
-    this.propScale = 1.0;
-    this.propRotDeg = 0;
     this.propColorHex = '#cbd5e1';
 
     this.spawnToolMode = 'place'; // 'place' | 'erase'
@@ -451,16 +447,16 @@ export class MapEditorApp {
     if (this.activeMainTab === 'resources') {
       const rType = this.activeResourceType;
       const skinId = this.activeResourceSkins[rType] || RESOURCE_SKINS_CATALOG[rType]?.[0]?.id;
-      const sc = Number(this.resourceScale) || 1.0;
-      const rotRad = ((Number(this.resourceRotDeg) || 0) * Math.PI) / 180;
+      const sc = 1.0;      // size and turn are set after placing (gizmo / bars)
+      const rotRad = 0;
       if (rType === 'wood') {
         previewObj = createTreeMeshBySkin(skinId, sc, rotRad, this.mapState.customResourceSkins);
       } else {
         previewObj = createMineMeshBySkin(rType, skinId, sc, rotRad, this.mapState.customResourceSkins);
       }
     } else if (this.activeMainTab === 'props') {
-      const sc = Number(this.propScale) || 1.0;
-      const rotRad = ((Number(this.propRotDeg) || 0) * Math.PI) / 180;
+      const sc = 1.0;
+      const rotRad = 0;
       previewObj = createDecorativePropMesh(
         { propType: this.activePropType, scale: sc, rotY: rotRad, colorHex: this.propColorHex },
         this.mapState.customPropAssets
@@ -883,8 +879,8 @@ export class MapEditorApp {
       return;
     }
 
-    const rotRad = ((Number(this.resourceRotDeg) || 0) * Math.PI) / 180;
-    const baseScale = Number(this.resourceScale) || 1.0;
+    const rotRad = 0;
+    const baseScale = 1.0;
 
     if (resType === 'wood') {
       if (this.resourcePlacementMode === 'single') {
@@ -996,10 +992,13 @@ export class MapEditorApp {
       propType: this.activePropType,
       x: Math.round(worldX * 10) / 10,
       z: Math.round(worldZ * 10) / 10,
-      scale: Number(this.propScale) || 1.0,
-      rotY: ((Number(this.propRotDeg) || 0) * Math.PI) / 180,
+      scale: 1.0,
+      rotY: 0,
       colorHex: this.propColorHex || '#cbd5e1'
     };
+    // every placed model keeps its own quality: the source's default now, changed per object afterwards
+    const glb = (this.mapState.customPropAssets || []).find((a) => a.id === this.activePropType && a.kind === 'glb_textured');
+    if (glb) newProp.detail = glb.detail || 'original';
     this.mapState.decorativeProps.push(newProp);
     this._appendSinglePropMesh(newProp);
     this._updateStatsHud();
@@ -1438,17 +1437,13 @@ export class MapEditorApp {
 
     // right side: tree of everything placed + controls of the selected object (placedObjectsPanel.js)
     this.rightPanelEl = document.createElement('aside');
-    this.rightPanelEl.className = 'hidden w-64 min-w-[240px] h-full flex-col gap-2 border-l border-slate-800 bg-slate-900/95 p-3 z-10 [&:not(.hidden)]:flex';
+    this.rightPanelEl.className = 'hidden w-72 min-w-[270px] h-full flex-col gap-2 border-l border-slate-800 bg-slate-900/95 p-3 z-10 [&:not(.hidden)]:flex';
     bodyWrap.appendChild(this.rightPanelEl);
 
     this.hudPillEl = document.createElement('div');
     this.hudPillEl.className =
-      'pointer-events-none absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 text-xs';
+      'pointer-events-none absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-end gap-2 text-xs';
     this.hudPillEl.innerHTML = `
-      <div class="rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 py-1.5 text-slate-300 shadow backdrop-blur">
-        <span class="font-bold text-amber-300">Controls:</span>
-        Click/Drag = Apply | <span class="text-emerald-300 font-semibold">T / E / R = Move / Rotate / Scale (object selected) · Ctrl+C/V/D/G</span> | Right-Drag = Orbit | WASD = Pan
-      </div>
       <div class="flex items-center gap-2">
         <div id="map-editor-stats-line" class="mono rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-amber-300 shadow backdrop-blur"></div>
         <div id="map-cursor-coords" class="mono rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-sky-300 shadow backdrop-blur">
@@ -1991,20 +1986,6 @@ export class MapEditorApp {
           </div>
 
           <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2.5">
-            <div>
-              <div class="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Scale (Size)</span>
-                <span id="lbl-res-scale" class="mono text-emerald-300">${this.resourceScale.toFixed(2)}×</span>
-              </div>
-              <input id="slider-res-scale" type="range" min="0.4" max="3.0" step="0.05" value="${this.resourceScale}" class="w-full accent-emerald-400 cursor-pointer" />
-            </div>
-            <div>
-              <div class="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Rotation (Or press R / Q / E)</span>
-                <span id="lbl-res-rot" class="mono text-emerald-300">${this.resourceRotDeg}°</span>
-              </div>
-              <input id="slider-res-rot" type="range" min="0" max="360" step="15" value="${this.resourceRotDeg}" class="w-full accent-emerald-400 cursor-pointer" />
-            </div>
             <button id="btn-clear-all-resources" type="button" class="w-full rounded-lg border border-rose-500/50 bg-rose-950/40 hover:bg-rose-900/60 py-1.5 text-xs font-bold text-rose-200 cursor-pointer transition">
               🧹 Clear All Resources (Trees &amp; Mines)
             </button>
@@ -2045,6 +2026,7 @@ export class MapEditorApp {
         }))
       ];
       const allCats = [...new Set(['Built-in', ...getGlbLibraryCategories(libEntries), ...(this._customEmptyCategories || [])])];
+      const allCatsNoBuiltin = allCats.filter((c) => c !== 'Built-in');
       const q = (this.propSearch || '').trim().toLowerCase();
       const catFilter = this.propCategoryFilter || 'All';
       const sub = this.propSubTab === 'import' ? 'import' : 'obj';
@@ -2057,12 +2039,13 @@ export class MapEditorApp {
           : (p.isCustom || p.isLibraryOnly ? '<div class="text-2xl">📦</div>' : renderDecorativePropThumbnailSvg(p));
         const removable = p.isCustom || p.isLibraryOnly;
         return `
-          <div class="relative" title="${p.name}">
+          <div class="group relative" title="${p.name}">
             <button type="button" data-prop-id="${p.id}" ${p.isLibraryOnly ? 'data-prop-lib="1"' : ''}
               class="prop-palette-btn w-full flex flex-col items-center rounded-lg border p-1 transition cursor-pointer ${isSel ? 'border-amber-400 bg-amber-500/25' : 'border-slate-800 bg-slate-900/90 hover:bg-slate-800'}">
               <div class="flex h-14 w-full items-center justify-center overflow-hidden">${preview}</div>
               <span class="w-full truncate text-center text-[9px] font-semibold ${isSel ? 'text-amber-200' : 'text-slate-400'}">${p.name}</span>
             </button>
+            ${removable ? `<select data-card-cat="${p.id}" title="Category of this object" class="absolute inset-x-1 bottom-4 z-10 hidden rounded border border-slate-600 bg-slate-950/95 px-0.5 py-0 text-[9px] font-bold text-slate-100 group-hover:block cursor-pointer">${allCatsNoBuiltin.map((c) => `<option ${c === p.category ? 'selected' : ''}>${c}</option>`).join('')}</select>` : ''}
             ${removable ? `<button type="button" data-del-custom-prop="${p.id}" title="Delete from the maps list and the shared library" class="absolute -right-1 -top-1 z-10 flex h-4 w-4 items-center justify-center rounded-full border border-slate-600 bg-slate-900 text-[9px] font-bold text-rose-400 hover:bg-rose-500/30 cursor-pointer">✕</button>` : ''}
           </div>`;
       };
@@ -2107,20 +2090,6 @@ export class MapEditorApp {
           </div>
 
           <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-3 space-y-2.5">
-            <div>
-              <div class="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Object Scale (Size)</span>
-                <span id="lbl-prop-scale" class="mono text-purple-300">${this.propScale.toFixed(2)}×</span>
-              </div>
-              <input id="slider-prop-scale" type="range" min="0.3" max="4.0" step="0.05" value="${this.propScale}" class="w-full accent-purple-400 cursor-pointer" />
-            </div>
-            <div>
-              <div class="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Rotation (Or press R / Q / E)</span>
-                <span id="lbl-prop-rot" class="mono text-purple-300">${this.propRotDeg}°</span>
-              </div>
-              <input id="slider-prop-rot" type="range" min="0" max="360" step="15" value="${this.propRotDeg}" class="w-full accent-purple-400 cursor-pointer" />
-            </div>
             <div class="flex items-center justify-between">
               <span class="text-xs text-slate-300">Object Color</span>
               <input id="input-prop-color" type="color" value="${this.propColorHex}" class="h-7 w-14 rounded border border-slate-700 bg-slate-900 cursor-pointer" />
@@ -2447,24 +2416,6 @@ export class MapEditorApp {
         }
       });
     }
-    const resScaleSlider = sb.querySelector('#slider-res-scale');
-    if (resScaleSlider) {
-      resScaleSlider.addEventListener('input', () => {
-        this.resourceScale = Number(resScaleSlider.value) || 1.0;
-        const lbl = sb.querySelector('#lbl-res-scale');
-        if (lbl) lbl.textContent = `${this.resourceScale.toFixed(2)}×`;
-        this._rebuildGhostPreviewMesh();
-      });
-    }
-    const resRotSlider = sb.querySelector('#slider-res-rot');
-    if (resRotSlider) {
-      resRotSlider.addEventListener('input', () => {
-        this.resourceRotDeg = Number(resRotSlider.value) || 0;
-        const lbl = sb.querySelector('#lbl-res-rot');
-        if (lbl) lbl.textContent = `${this.resourceRotDeg}°`;
-        this._rebuildGhostPreviewMesh();
-      });
-    }
     sb.querySelector('#btn-clear-all-resources')?.addEventListener('click', () => {
       this.clearAllResources();
     });
@@ -2481,6 +2432,7 @@ export class MapEditorApp {
       this.propCategoryFilter = btn.getAttribute('data-prop-cat-chip');
       this._renderSidebarInspector();
     }));
+    sb.querySelectorAll('[data-card-cat]').forEach((sel) => sel.addEventListener('change', () => this._setPropAssetCategory(sel.getAttribute('data-card-cat'), sel.value)));
     sb.querySelector('#btn-prop-cat-new')?.addEventListener('click', () => {
       const name = normalizeGlbCategory(globalThis.prompt?.('Category name') || '');
       if (!name || name === 'General') return;
@@ -2529,24 +2481,6 @@ export class MapEditorApp {
         this.propPlacementMode = propModeSelect.value || 'place';
         if (this.propPlacementMode !== 'select') this._setSelectTool(false);
         this._renderSidebarInspector();
-        this._rebuildGhostPreviewMesh();
-      });
-    }
-    const propScaleSlider = sb.querySelector('#slider-prop-scale');
-    if (propScaleSlider) {
-      propScaleSlider.addEventListener('input', () => {
-        this.propScale = Number(propScaleSlider.value) || 1.0;
-        const lbl = sb.querySelector('#lbl-prop-scale');
-        if (lbl) lbl.textContent = `${this.propScale.toFixed(2)}×`;
-        this._rebuildGhostPreviewMesh();
-      });
-    }
-    const propRotSlider = sb.querySelector('#slider-prop-rot');
-    if (propRotSlider) {
-      propRotSlider.addEventListener('input', () => {
-        this.propRotDeg = Number(propRotSlider.value) || 0;
-        const lbl = sb.querySelector('#lbl-prop-rot');
-        if (lbl) lbl.textContent = `${this.propRotDeg}°`;
         this._rebuildGhostPreviewMesh();
       });
     }
@@ -3098,14 +3032,9 @@ export class MapEditorApp {
     return hits.length > 0 ? hits[0].point : null;
   }
 
+  /** Turns the ghost of spawn points / bridges (objects and resources are turned with the gizmo after placing). */
   rotateActiveGhostBy(deltaDeg = 15) {
-    if (this.activeMainTab === 'props') {
-      this.propRotDeg = (this.propRotDeg + deltaDeg + 360) % 360;
-      const sl = this.sidebarEl?.querySelector('#slider-prop-rot');
-      const lb = this.sidebarEl?.querySelector('#lbl-prop-rot');
-      if (sl) sl.value = String(this.propRotDeg);
-      if (lb) lb.textContent = `${this.propRotDeg}°`;
-    } else if (this.activeMainTab === 'world') {
+    if (this.activeMainTab === 'world') {
       this.spawnRotDeg = (this.spawnRotDeg + deltaDeg + 360) % 360;
       const sl = this.sidebarEl?.querySelector('#slider-spawn-rot');
       const lb = this.sidebarEl?.querySelector('#lbl-spawn-rot');
@@ -3117,13 +3046,7 @@ export class MapEditorApp {
       const lb = this.sidebarEl?.querySelector('#lbl-bridge-rot');
       if (sl) sl.value = String(this.bridgeRotDeg);
       if (lb) lb.textContent = `${this.bridgeRotDeg}°`;
-    } else {
-      this.resourceRotDeg = (this.resourceRotDeg + deltaDeg + 360) % 360;
-      const sl = this.sidebarEl?.querySelector('#slider-res-rot');
-      const lb = this.sidebarEl?.querySelector('#lbl-res-rot');
-      if (sl) sl.value = String(this.resourceRotDeg);
-      if (lb) lb.textContent = `${this.resourceRotDeg}°`;
-    }
+    } else return;
     this._rebuildGhostPreviewMesh();
   }
 
@@ -3214,6 +3137,7 @@ export class MapEditorApp {
       this._lastMouseX = e.clientX;
       this._lastMouseY = e.clientY;
       if (e.button === 2) {
+        this._rightDown = { x: e.clientX, y: e.clientY };
         this._isRightOrbiting = true;
       } else if (e.button === 1) {
         this._isMiddlePanning = true;
@@ -3270,7 +3194,17 @@ export class MapEditorApp {
       }
     };
 
-    this._onPointerUp = () => {
+    this._onPointerUp = (e) => {
+      if (e?.button === 2 && this._rightDown) {                 // right click without dragging = object menu (dragging orbits)
+        const moved = Math.hypot(e.clientX - this._rightDown.x, e.clientY - this._rightDown.y) > 4;
+        this._rightDown = null;
+        if (!moved && ['props', 'resources'].includes(this.activeMainTab)) {
+          const pt = this._raycastTerrain(e.clientX, e.clientY);
+          const hit = pt ? this._pickPlacedAt(pt.x, pt.z) : null;
+          if (hit && !this._isSelected(hit.kind, hit.id)) this._selectPlaced(hit.kind, hit.id);
+          this._openPlacedMenu(e.clientX, e.clientY, { type: 'viewport' });
+        }
+      }
       if (this._isPointerDown && this.activeMainTab === 'sculpt' && this.terrainMesh) {
         this.terrainMesh.geometry.computeVertexNormals();
       }

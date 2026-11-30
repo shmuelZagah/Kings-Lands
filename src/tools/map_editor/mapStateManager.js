@@ -1474,7 +1474,8 @@ export function createDecorativePropMesh(propRecord, customPropAssets = []) {
   if (customAsset) {
     if (isGlbTexturedAsset(customAsset)) {
       group.userData.skipStaticMerge = true;
-      const texturedObj = createTexturedGlbInstance(customAsset, customAsset.fitSize || 6.0);
+      // each placed object may carry its own quality (a big ship sharp, a fleet of small ones light)
+      const texturedObj = createTexturedGlbInstance(propRecord?.detail ? { ...customAsset, detail: propRecord.detail } : customAsset, customAsset.fitSize || 6.0);
       if (texturedObj) group.add(texturedObj);
     } else if (customAsset.kind === 'glb' && Array.isArray(customAsset.vertices) && Array.isArray(customAsset.faces)) {
       const glbMesh = createStaticGlbMeshInstance(customAsset);

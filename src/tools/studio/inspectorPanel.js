@@ -50,6 +50,23 @@ const AXIS_STYLE = [
   { label: 'Z', text: 'text-sky-400', num: 'text-sky-300', accent: 'accent-sky-500' }
 ];
 
+/** One slider + number row of an X / Y / Z transform. Shared by the lab inspector and the map editor's object panel. */
+export const TRANSFORM_BAR_RANGES = {
+  pos: { min: -2, max: 2, step: 0.01 },
+  scl: { min: 0.1, max: 4, step: 0.01 },
+  rot: { min: -180, max: 180, step: 1 }
+};
+export function transformBarRow(group, i, { id = `insp-${group === 'pos' ? 'p' : group === 'scl' ? 's' : 'r'}${AXES[i]}`, range = TRANSFORM_BAR_RANGES[group] || TRANSFORM_BAR_RANGES.rot, value = 0, attrs = '', disabled = false } = {}) {
+  const s = AXIS_STYLE[i];
+  const off = disabled ? ' disabled' : '';
+  return `
+        <div class="flex items-center gap-2 mb-1${disabled ? ' opacity-30' : ''}">
+          <span class="w-4 ${s.text} font-bold">${s.label}</span>
+          <input id="${id}-range" type="range" min="${range.min}" max="${range.max}" step="${range.step}" value="${value}" ${attrs} data-rig-bar${off} class="flex-1 ${s.accent}">
+          <input id="${id}" type="number" step="${range.step}" value="${value}" ${attrs}${off} class="w-16 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-center ${s.num}">
+        </div>`;
+}
+
 const FIELDS = [];
 for (let i = 0; i < 3; i++) FIELDS.push({ id: `insp-p${AXES[i]}`, group: 'pos', axis: i });
 for (let i = 0; i < 3; i++) FIELDS.push({ id: `insp-r${AXES[i]}`, group: 'rot', axis: i });
@@ -224,20 +241,7 @@ export class InspectorPanel {
   }
 
   _renderUI() {
-    const row = (group, i) => {
-      const s = AXIS_STYLE[i];
-      const id = `insp-${group === 'pos' ? 'p' : group === 'scl' ? 's' : 'r'}${AXES[i]}`;
-      const range =
-        group === 'pos' ? { min: -2, max: 2, step: 0.01 }
-          : group === 'scl' ? { min: 0.1, max: 4, step: 0.01 }
-            : { min: -180, max: 180, step: 1 };
-      return `
-        <div class="flex items-center gap-2 mb-1">
-          <span class="w-4 ${s.text} font-bold">${s.label}</span>
-          <input id="${id}-range" type="range" min="${range.min}" max="${range.max}" step="${range.step}" value="0" class="flex-1 ${s.accent}">
-          <input id="${id}" type="number" step="${range.step}" value="0" class="w-16 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-center ${s.num}">
-        </div>`;
-    };
+    const row = (group, i) => transformBarRow(group, i);
     const procRow = (id, label, step) =>
       `<div class="flex justify-between mb-1"><span>${label}:</span><input id="${id}" type="number" step="${step}" class="w-16 bg-slate-950 border border-slate-700 rounded text-center"></div>`;
 
