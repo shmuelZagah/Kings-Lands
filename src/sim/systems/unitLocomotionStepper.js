@@ -35,7 +35,7 @@ export const unitLocomotionStepperMethods = {
       const bMap = gameState.constructionSystem?.buildings;
       const bIds = gameState.constructionSystem?.sortedBuildingIds;
       SlotConstraints.clampOutsideBuildings =
-        bMap && bIds && bIds.length > 0
+        (bMap && bIds && bIds.length > 0) || this.navGrid?.obstacles?.count > 0
           ? (x, z, margin) =>
               this.collisionSystem.clampPointOutsideBuildingsFx(x, z, margin, bMap, bIds)
           : null;

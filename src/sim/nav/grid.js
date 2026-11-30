@@ -20,6 +20,7 @@ import {
   fxCosSub,
   fxSmoothstepPermille
 } from '../../core/fx.js';
+import { buildMapObstacleField } from './obstacleField.js';
 import { generateDeterministicTreesFx, generateDeterministicMinesFx } from '../world/worldGen.js';
 import {
   getActiveCustomMapState,
@@ -405,6 +406,8 @@ export class NavGrid {
     this.version = 1;
 
     this._buildInitialGrid(config);
+    /** Hitboxes of map props (physical collision only – tiles and costs are untouched). */
+    this.obstacles = buildMapObstacleField(getActiveCustomMapState(), (x, z) => this.sampleHeightAtWorldFx(x, z));
   }
 
   _buildInitialGrid(config) {

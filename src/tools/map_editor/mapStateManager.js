@@ -10,6 +10,7 @@
  * - Numbered 3D Spawn Point Beacons (`#1`, `#2`, `#3`, `#4`...) showing Starting Base + 2 Worker Squads
  */
 
+import { normalizeColliders } from '../../data/colliders.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
@@ -618,6 +619,7 @@ export function createDefaultMapState(baseTrees = [], baseMines = []) {
     ],
     decorativeProps: [],
     customPropAssets: [],
+    propColliders: {},
     customResourceSkins: { wood: [], coins: [], iron: [], stone: [] },
     spawnPoints: [
       { id: 'spawn_1', name: 'Start Point 1 (South)', x: 2048, z: 1660, facingDir: 256 },
@@ -657,6 +659,7 @@ export function createBlankFlatMapState(name = 'New Clean Flat Map', worldSizeMe
     bridges: [],
     decorativeProps: [],
     customPropAssets: [],
+    propColliders: {},
     customResourceSkins: { wood: [], coins: [], iron: [], stone: [] },
     spawnPoints: [
       { id: 'spawn_1', name: 'Start Point 1', x: center, z: center - offset, facingDir: 256 },
@@ -757,6 +760,7 @@ export function hydrateMapState(raw) {
       : [],
     decorativeProps: Array.isArray(raw.decorativeProps) ? raw.decorativeProps : [],
     customPropAssets: Array.isArray(raw.customPropAssets) ? raw.customPropAssets.map((a) => _registerAndHydrateAsset(a)) : [],
+    propColliders: normalizePropColliders(raw.propColliders),
     customResourceSkins: {
       wood: Array.isArray(raw.customResourceSkins?.wood) ? raw.customResourceSkins.wood.map((a) => _registerAndHydrateAsset(a)) : [],
       coins: Array.isArray(raw.customResourceSkins?.coins) ? raw.customResourceSkins.coins.map((a) => _registerAndHydrateAsset(a)) : [],
@@ -815,6 +819,7 @@ export function serializeMapState(state, { stripBlobs = false } = {}) {
     heightOverrides: compactHeights,
     colorOverrides: compactColors,
     customPropAssets: _serializeAssetList(h.customPropAssets, { stripBlobs }),
+    propColliders: normalizePropColliders(h.propColliders),
     customResourceSkins: {
       wood: _serializeAssetList(h.customResourceSkins?.wood, { stripBlobs }),
       coins: _serializeAssetList(h.customResourceSkins?.coins, { stripBlobs }),
@@ -1458,6 +1463,17 @@ export function decorativePropWorldY(propRecord, groundY, waterLevelMeters) {
     ? groundY
     : Math.max(groundY, Number(waterLevelMeters));
   return base + (Number(propRecord?.yOffset) || 0);
+}
+
+/** Hitboxes per object type of this map: { [propType]: Collider[] } (see data/colliders.js). */
+export function normalizePropColliders(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [type, list] of Object.entries(raw)) {
+    const norm = normalizeColliders(list);
+    if (norm.length) out[type] = norm;
+  }
+  return out;
 }
 
 export function createDecorativePropMesh(propRecord, customPropAssets = []) {

@@ -11,6 +11,7 @@ The graphic gizmo, box select, copy / paste and groups live in placedGizmo.js.
 import * as THREE from 'three';
 import { DECORATIVE_PROPS_CATALOG, RESOURCE_SKINS_CATALOG } from './mapStateManager.js';
 import { escHtml as esc } from '../studio/buildingPartsOutliner.js';
+import { hasColliders } from '../../data/colliders.js';
 import { transformBarRow } from '../studio/inspectorPanel.js';
 import { detailOptionsHtml, loadGlbLibrary, normalizeGlbCategory, upsertGlbLibraryEntry } from '../studio/buildingGlbLibrary.js';
 
@@ -250,6 +251,7 @@ export const placedObjectsMethods = {
     if (p.kind === 'prop') this._appendSinglePropMesh(p.data);
     else if (p.kind === 'tree') this._appendSingleTreeMesh(p.data);
     else this._appendSingleMineMesh(p.data);
+    if (p.kind === 'prop' && this.showHitboxes) this._rebuildHitboxOverlay?.();
   },
 
   /** One object when `sel` is given (✕ in the list), otherwise everything selected. */
@@ -343,6 +345,7 @@ export const placedObjectsMethods = {
     this.selectedPlaced = [...(this._selSet?.values() || [])].pop() || null;
     this._updateSelectionRing();
     this._syncPlacedGizmo?.();
+    this._rebuildHitboxOverlay?.();
     if (!kinds.length) return;
     const picked = this._selectedList();
     const sel = picked.length === 1 ? picked[0] : null;
@@ -377,6 +380,7 @@ export const placedObjectsMethods = {
           ${groupInput(d.group || '')}
           ${sel.kind === 'prop' ? `<div class="flex items-center justify-between text-[10px] text-slate-400">🎨<input type="color" data-po-color value="${esc(d.colorHex || '#cbd5e1')}" class="h-6 w-12 rounded border border-slate-700 bg-slate-900 cursor-pointer"></div>` : ''}
           ${qualityHtml}
+          ${sel.kind === 'prop' ? `<button type="button" data-po-hitbox="${esc(d.propType)}" class="w-full rounded border ${hasColliders(this._propColliders(d.propType)) ? 'border-sky-500/60 text-sky-200' : 'border-slate-600 text-slate-300'} bg-slate-900 py-1 text-[11px] font-bold hover:bg-slate-700 cursor-pointer">▣ Hitbox ${hasColliders(this._propColliders(d.propType)) ? `(${this._propColliders(d.propType).length})` : ''}</button>` : ''}
         </div>`;
     }
 
@@ -419,7 +423,7 @@ export const placedObjectsMethods = {
 
     const tabBtn = (id, label) => `<button type="button" data-po-tab="${id}" class="flex-1 border-b-2 py-1 text-[11px] font-extrabold cursor-pointer ${tab === id ? 'border-amber-400 text-amber-300' : 'border-transparent text-slate-500 hover:text-slate-300'}">${label}</button>`;
     el.innerHTML = `
-      <div class="flex border-b border-slate-800">${tabBtn('info', '🛈 Info')}${tabBtn('tree', `🌳 Tree <span class="font-normal text-slate-500">${total}</span>`)}</div>
+      <div class="flex items-center border-b border-slate-800">${tabBtn('info', '🛈 Info')}${tabBtn('tree', `🌳 Tree <span class="font-normal text-slate-500">${total}</span>`)}${this.activeMainTab === 'props' ? `<button type="button" data-po-showhb title="Show / hide hitboxes on the map" class="mx-1 rounded border px-1.5 py-0.5 text-[11px] font-bold cursor-pointer ${this.showHitboxes ? 'border-sky-400 bg-sky-500 text-slate-950' : 'border-slate-600 text-slate-400 hover:bg-slate-800'}">▣</button>` : ''}</div>
       ${tab === 'info' ? `<div class="min-h-0 flex-1 overflow-y-auto pr-1">${infoHtml}</div>` : treeHtml}`;
     this._bindRightPanel(el);
   },
@@ -535,6 +539,8 @@ export const placedObjectsMethods = {
     });
     on_(el, '[data-po-grp-input]', 'change', (e) => this._setGroupOf(this._selectedList(), e.target.value.trim()));
     on_(el, '[data-po-del]', 'click', () => this._deletePlaced());
+    on_(el, '[data-po-showhb]', 'click', () => this._setShowHitboxes(!this.showHitboxes));
+    on_(el, '[data-po-hitbox]', 'click', (e) => this._openHitboxLab(e.currentTarget.getAttribute('data-po-hitbox')));
     on_(el, '[data-po-detail]', 'change', (e) => this._setPlacedDetail(this._selectedList(), e.target.value));
     if (this._pendingRename) { const k = this._pendingRename; this._pendingRename = null; this._startRename(k, false); return; }
     const p = this._getPlaced();

@@ -167,6 +167,7 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
           ${bldNumInput('cost.stone', '🪨 Stone', bDef.cost?.stone ?? 0, 10, 0, 10000)}
           ${bldNumInput('cost.iron', '⛓️ Iron', bDef.cost?.iron ?? 0, 10, 0, 10000)}
         </div>
+        <button type="button" data-bld-hitbox title="Hitbox: the collision boxes of this building (units cannot walk through them)" class="mt-1 rounded border border-slate-600 bg-slate-900 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700 cursor-pointer">▣ Hitbox${Array.isArray(bDef.colliders) && bDef.colliders.length ? ` (${bDef.colliders.length})` : ''}</button>
       </div>
 
       <!-- Two Explicit Toggles: Has Levels & Has fire points -->

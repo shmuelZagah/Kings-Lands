@@ -185,6 +185,7 @@ export const placedGizmoMethods = {
       this._refreshPlacedMesh(it.p);
     });
     this._updateSelectionRing();
+    this._rebuildHitboxOverlay?.();
     if (st.items.length === 1) this._syncPlacedFields(st.items[0].p);
   },
 

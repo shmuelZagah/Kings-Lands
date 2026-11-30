@@ -10,6 +10,13 @@ import {
   fxClamp,
   fxHypot
 } from '../../core/fx.js';
+import {
+  footprintsFromColliders,
+  footprintBlocksFx,
+  nearestOnFootprintFx,
+  pushOutOfFootprintFx
+} from '../nav/obstacleField.js';
+import { ANGLE_MASK } from '../../core/fx.js';
 
 const COMPASS_DIRS_FX = Object.freeze([
   { dxFx: 1024, dzFx: 0 },
@@ -21,6 +28,28 @@ const COMPASS_DIRS_FX = Object.freeze([
   { dxFx: 0, dzFx: -1024 },
   { dxFx: 724, dzFx: -724 }
 ]);
+
+const BUILDING_FOOTPRINTS = new WeakMap();
+const NO_FOOTPRINTS = Object.freeze([]);
+/** Hitbox margin: unit radius + a little air (the circle margins of buildings are far bigger and would close narrow gaps). */
+const HITBOX_MARGIN_CAP_FX = 700;
+
+/** Hitbox footprints of a building (cached per building object); empty when it has none and keeps the old circle. */
+function buildingFootprints(b) {
+  if (!b || !b.colliders || b.colliders.length === 0) return NO_FOOTPRINTS;
+  let fps = BUILDING_FOOTPRINTS.get(b);
+  if (!fps) {
+    fps = footprintsFromColliders(b.colliders, {
+      xFx: b.xFx | 0,
+      zFx: b.zFx | 0,
+      yawIdx: (256 - (b.facingDir | 0)) & ANGLE_MASK,
+      scale: 1,
+      baseYFx: b.yFx | 0
+    });
+    BUILDING_FOOTPRINTS.set(b, fps);
+  }
+  return fps;
+}
 
 export class UnitCollisionSystem {
   constructor(spatialHash, navGrid, getPhysicsProfileFn) {
@@ -68,53 +97,62 @@ export class UnitCollisionSystem {
       return { vxFx: seekVxFx, vzFx: seekVzFx };
     }
 
-    let closestBlockingBld = null;
+    let found = false;
+    let closestCx = 0;
+    let closestCz = 0;
     let closestForwardProj = 0x7fffffff;
     let closestAvoidRadFx = 0;
     let closestSignedPerp = 0;
 
-    for (let i = 0; i < sortedBuildingIds.length; i++) {
-      const b = buildingsMap.get(sortedBuildingIds[i]);
-      if (
-        !b ||
-        b.isDestroyed ||
-        b.type === 'citadel_slot' ||
-        b.hp <= 0 ||
-        b.id === ignoreBuildingId
-      ) {
-        continue;
-      }
-
-      const footprintFx = Math.round((b.footprintRadiusMeters || 4) * FX_ONE) | 0;
-      const avoidRadFx = (footprintFx + (unitRadiusFx || 620) + 820) | 0;
+    const consider = (cxFx, czFx, avoidRadFx) => {
       const maxLookAheadFx = Math.min(distToGoalFx, (avoidRadFx + 5 * FX_ONE) | 0);
-
-      const relX = (b.xFx - xFx) | 0;
-      const relZ = (b.zFx - zFx) | 0;
-      if (fxAbs(relX) > maxLookAheadFx && fxAbs(relZ) > maxLookAheadFx) continue;
-
-      const forwardProjFx =
-        (mulDiv(relX, seekVxFx, FX_ONE) + mulDiv(relZ, seekVzFx, FX_ONE)) | 0;
-      if (forwardProjFx < -512 || forwardProjFx > maxLookAheadFx) continue;
-
-      const signedPerpFx =
-        (mulDiv(relX, -seekVzFx, FX_ONE) + mulDiv(relZ, seekVxFx, FX_ONE)) | 0;
-      const absPerpFx = fxAbs(signedPerpFx);
-
-      if (absPerpFx < avoidRadFx && forwardProjFx < closestForwardProj) {
+      const relX = (cxFx - xFx) | 0;
+      const relZ = (czFx - zFx) | 0;
+      if (fxAbs(relX) > maxLookAheadFx && fxAbs(relZ) > maxLookAheadFx) return;
+      const forwardProjFx = (mulDiv(relX, seekVxFx, FX_ONE) + mulDiv(relZ, seekVzFx, FX_ONE)) | 0;
+      if (forwardProjFx < -512 || forwardProjFx > maxLookAheadFx) return;
+      const signedPerpFx = (mulDiv(relX, -seekVzFx, FX_ONE) + mulDiv(relZ, seekVxFx, FX_ONE)) | 0;
+      if (fxAbs(signedPerpFx) < avoidRadFx && forwardProjFx < closestForwardProj) {
         closestForwardProj = forwardProjFx;
-        closestBlockingBld = b;
+        found = true;
+        closestCx = cxFx;
+        closestCz = czFx;
         closestAvoidRadFx = avoidRadFx;
         closestSignedPerp = signedPerpFx;
       }
-    }
+    };
 
-    if (!closestBlockingBld) {
+    const radFx = unitRadiusFx || 620;
+    let groundYFx = null;
+    const considerFootprint = (fp) => {
+      if (groundYFx === null) groundYFx = this.navGrid.sampleHeightAtWorldFx(xFx, zFx);
+      if (!footprintBlocksFx(fp, groundYFx)) return;
+      if (fxAbs((fp.cxFx - xFx) | 0) > (distToGoalFx + fp.bound + 6 * FX_ONE) && fxAbs((fp.czFx - zFx) | 0) > (distToGoalFx + fp.bound + 6 * FX_ONE)) return;
+      const np = nearestOnFootprintFx(fp, xFx, zFx);
+      if (np.inside) return;
+      consider(np.pxFx, np.pzFx, (radFx + 820) | 0);
+    };
+
+    for (let i = 0; i < sortedBuildingIds.length; i++) {
+      const b = buildingsMap.get(sortedBuildingIds[i]);
+      if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0 || b.id === ignoreBuildingId) continue;
+      const fps = buildingFootprints(b);
+      if (fps.length > 0) {
+        for (let k = 0; k < fps.length; k++) considerFootprint(fps[k]);
+        continue;
+      }
+      const footprintFx = Math.round((b.footprintRadiusMeters || 4) * FX_ONE) | 0;
+      consider(b.xFx, b.zFx, (footprintFx + radFx + 820) | 0);
+    }
+    const mapFps = this.navGrid.obstacles ? this.navGrid.obstacles.near(xFx, zFx) : NO_FOOTPRINTS;
+    for (let k = 0; k < mapFps.length; k++) considerFootprint(mapFps[k]);
+
+    if (!found) {
       return { vxFx: seekVxFx, vzFx: seekVzFx };
     }
 
-    const fromBldX = (xFx - closestBlockingBld.xFx) | 0;
-    const fromBldZ = (zFx - closestBlockingBld.zFx) | 0;
+    const fromBldX = (xFx - closestCx) | 0;
+    const fromBldZ = (zFx - closestCz) | 0;
     const distFromBld = Math.max(1, fxHypot(fromBldX, fromBldZ));
 
     const radialX = mulDiv(fromBldX, FX_ONE, distFromBld);
@@ -150,13 +188,27 @@ export class UnitCollisionSystem {
   }
 
   clampPointOutsideBuildingsFx(xFx, zFx, clearanceMarginFx, buildingsMap, sortedBuildingIds) {
-    if (!buildingsMap || !sortedBuildingIds) return { xFx, zFx };
     let outX = xFx | 0;
     let outZ = zFx | 0;
+    const hitMargin = Math.min(clearanceMarginFx || 800, HITBOX_MARGIN_CAP_FX) | 0;
+    let groundYFx = null;
+    const pushOutOfFootprints = (fps) => {
+      for (let k = 0; k < fps.length; k++) {
+        const fp = fps[k];
+        if (groundYFx === null) groundYFx = this.navGrid.sampleHeightAtWorldFx(outX, outZ);
+        if (!footprintBlocksFx(fp, groundYFx)) continue;
+        const r = pushOutOfFootprintFx(fp, outX, outZ, hitMargin);
+        if (r) { outX = r.xFx; outZ = r.zFx; }
+      }
+    };
+    if (this.navGrid.obstacles && this.navGrid.obstacles.count > 0) pushOutOfFootprints(this.navGrid.obstacles.near(outX, outZ));
+    if (!buildingsMap || !sortedBuildingIds) return { xFx: outX, zFx: outZ };
 
     for (let i = 0; i < sortedBuildingIds.length; i++) {
       const b = buildingsMap.get(sortedBuildingIds[i]);
       if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0) continue;
+      const bfps = buildingFootprints(b);
+      if (bfps.length > 0) { pushOutOfFootprints(bfps); continue; }
 
       const footprintFx = Math.round((b.footprintRadiusMeters || 4) * FX_ONE) | 0;
       const minClearFx = (footprintFx + (clearanceMarginFx || 800)) | 0;
@@ -328,6 +380,29 @@ export class UnitCollisionSystem {
       const b = buildingsMap.get(sortedBuildingIds[bIdx]);
       if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0) continue;
 
+      const bfps = buildingFootprints(b);
+      if (bfps.length > 0) {
+        for (let k = 0; k < bfps.length; k++) {
+          const fp = bfps[k];
+          const nearIds = this.spatialHash.queryRadiusIds(fp.cxFx, fp.czFx, (fp.bound + 2 * FX_ONE) | 0, entitiesMap, this._neighborScratch, -1, false);
+          for (let i = 0; i < nearIds.length; i++) {
+            const ent = entitiesMap.get(nearIds[i]);
+            if (!ent || ent.hp <= 0 || ent.isGarrisoned) continue;
+            if (!footprintBlocksFx(fp, ent.y | 0)) continue;
+            const prof = this.getPhysicsProfile(ent.unitTypeIdx);
+            const r = pushOutOfFootprintFx(fp, ent.x, ent.z, ((prof.radiusFx || 600) + 180) | 0);
+            if (!r) continue;
+            const px = fxClamp(r.xFx, worldMinFx, worldMaxFx);
+            const pz = fxClamp(r.zFx, worldMinFx, worldMaxFx);
+            if (this.navGrid.isWalkableWorldFx(px, pz)) {
+              ent.x = px;
+              ent.z = pz;
+              ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
+            }
+          }
+        }
+        continue;
+      }
       const footprintFx = Math.round((b.footprintRadiusMeters || 4) * FX_ONE) | 0;
       const queryRadFx = (footprintFx + 2 * FX_ONE) | 0;
 

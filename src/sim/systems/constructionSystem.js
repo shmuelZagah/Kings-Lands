@@ -1,4 +1,5 @@
 import { simBuildings } from '../simConfig.js';
+import { hasColliders, normalizeColliders } from '../../data/colliders.js';
 import { isPartEffectivelyActive, resolvePartPosition } from '../../data/buildingParts.js';
 import { getActiveCustomMapState } from "../../tools/map_editor/mapStateManager.js";
 import {
@@ -328,6 +329,7 @@ export class ConstructionSystem {
       zFx: zFx | 0,
       facingDir: resolvedFacingDir,
       footprintRadiusMeters: radiusMeters,
+      colliders: hasColliders(def.colliders) ? normalizeColliders(def.colliders) : null,
       hp: initHp,
       maxHp,
       isDestroyed: false,
@@ -787,9 +789,6 @@ export class ConstructionSystem {
       const ent = entitiesMap.get(gameState.sortedEntityIds[i]);
       if (ent) {
         ent.isBuffed = false;
-        ent.buffAtkPermille = 0;
-        ent.buffDefPermille = 0;
-        ent.buffRangePermille = 0;
         ent.isHealing = false;
       }
     }

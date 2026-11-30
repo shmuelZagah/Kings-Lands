@@ -19,6 +19,7 @@
  */
 
 import { bindBuildingRulesPanel } from './buildingRulesPanel.js';
+import { openHitboxLab } from '../hitbox/hitboxLab.js';
 import { ANIMATION_LAB_NAME, UNITS_BUILDINGS_LAB_NAME, HEROES_LAB_NAME } from '../../data/labNames.js';
 import { dataRegistry, DEFAULT_BASE_CHAR_ID } from '../../data/dataRegistry.js';
 import * as THREE from 'three';
@@ -1549,6 +1550,23 @@ export class UnitsBuildingsLabApp {
       }
       this.stateManager.saveAll();
       this._renderWorkspace();
+    });
+
+    rightEl?.querySelector('[data-bld-hitbox]')?.addEventListener('click', () => {
+      const id = this.selectedBuildingId;
+      const bDef = this.stateManager.buildingsData.buildings[id];
+      if (!bDef || this._hitboxLab) return;
+      this._hitboxLab = openHitboxLab({
+        title: bDef.name || id,
+        colliders: bDef.colliders || [],
+        createModel: () => modelProvider.createBuildingModel(id, { level: 1, isCompleted: true, team: 1, buildingDefOverride: bDef }).group,
+        onSave: (list) => {
+          if (list.length) bDef.colliders = list; else delete bDef.colliders;
+          this.stateManager.saveAll();
+          this._renderWorkspace();
+        },
+        onClose: () => { this._hitboxLab = null; }
+      });
     });
 
     rightEl?.querySelectorAll('[data-bld-str]').forEach((inp) => {
