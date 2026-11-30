@@ -1,3 +1,4 @@
+import { getBuildingAbilities, abilityMaxRadius, abilityRingColor } from '../data/buildingRules.js';
 import { applySimSnapshot, simBuildings } from './simConfig.js';
 import {
   FX_ONE,
@@ -1067,8 +1068,9 @@ export class GameState {
         xpToNextLevel: b.xpToNextLevel,
         hasWatchtower: b.hasWatchtower,
         turretRangeMeters: this.constructionSystem._activeStoredParts(b, 'fire_point').reduce((m, p) => Math.max(m, fireStatsAtLevel(p, b.level | 0 || 1).range | 0), 0),
-        isPassiveAoE: Boolean(def.isPassiveAoE),
-        auraRadiusMeters: def.auraRadiusMeters || 0,
+        isPassiveAoE: getBuildingAbilities(def).length > 0,
+        auraRadiusMeters: abilityMaxRadius(def),
+        abilityRingColor: abilityRingColor(def),
         maxGarrison: b.maxGarrison || 0,
         garrisonCompanyIds: Array.isArray(b.garrisonCompanyIds)
           ? b.garrisonCompanyIds.slice()

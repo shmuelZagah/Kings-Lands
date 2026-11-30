@@ -8,6 +8,7 @@
  * Cavalry, Ballistas, and Archers) instead of spamming Archers when iron is low.
  */
 
+import { unmetRequirements } from '../../data/buildingRules.js';
 import { FX_ONE, fxHypot, fxRandomRange } from '../../core/fx.js';
 import { CommandTypes } from '../../core/commandBus.js';
 import { GathererState } from '../systems/economySystem.js';
@@ -327,6 +328,7 @@ export class AiEconomyPlanner {
     if (!desiredType) return;
     const def = cs.buildingDefs[desiredType];
     if (!def || !eco.canAfford(this.team, def.cost, 'building')) return;
+    if (unmetRequirements(def, cs.buildings.values(), this.team, cs.buildingDefs).length) return;   // the AI waits until it owns what this building needs
 
     const spot = this.findValidBuildingSpotFx(gameState, desiredType, homeBld.xFx, homeBld.zFx, 20, 62);
     if (!spot) return;

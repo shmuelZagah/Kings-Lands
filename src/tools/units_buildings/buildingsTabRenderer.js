@@ -2,6 +2,7 @@ import { dataRegistry } from '../../data/dataRegistry.js';
 import { ANIMATION_LAB_NAME } from '../../data/labNames.js';
 import { renderFirePointsHtml, firePointsOf } from './firePointsPanel.js';
 import { getBuildingLevelCount } from '../../data/buildingParts.js';
+import { renderBuildingRulesHtml } from './buildingRulesPanel.js';
 /**
  * Kings Lands — Buildings Tab Renderer for Units & Buildings Lab
  * (src/tools/units_buildings/buildingsTabRenderer.js)
@@ -312,68 +313,24 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
         </div>
       </div>
 
-      <!-- Special Building Parameters (Watchtower / Ballista Tower / Citadel / Infirmary / Banner House) -->
+      ${renderBuildingRulesHtml(bDef, buildingId, stateManager.buildingsData, uiState.rules || { reqIdx: 0 })}
+
       ${
-        buildingId === 'watchtower' || buildingId === 'ballista_tower'
+        buildingId === 'ballista_tower'
           ? `
         <div class="rounded-xl border border-amber-500/60 bg-amber-500/10 p-2.5 flex flex-col gap-2">
-          <span class="text-xs font-black text-amber-300">
-            ${buildingId === 'ballista_tower' ? 'Ballista Tower & Garrison Settings' : 'Watchtower & Garrison Settings'}
-          </span>
-          <div class="grid grid-cols-3 gap-2">
-            ${bldNumInput('maxGarrison', 'Max Squads (0=No Slits)', bDef.maxGarrison ?? 0, 1, 0, 6)}
-          </div>
-          ${
-            buildingId === 'ballista_tower'
-              ? `
-            <label class="flex flex-col gap-0.5 pt-1">
-              <span class="text-[10px] font-bold text-amber-200">Mounted Ballista Unit</span>
-              <select data-bld-str="mountedBallistaUnitId" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-amber-300">
-                ${allUnits
-                  .filter((u) => u.isSiege || u.isRanged || u.id === 'ballista')
-                  .map(
-                    (u) =>
-                      `<option value="${u.id}" ${(bDef.mountedBallistaUnitId || 'ballista') === u.id ? 'selected' : ''}>${u.name} (${u.id})</option>`
-                  )
-                  .join('')}
-              </select>
-            </label>
-          `
-              : ''
-          }
-        </div>
-      `
-          : ''
-      }
-
-      ${
-        buildingId === 'infirmary'
-          ? `
-        <div class="rounded-xl border border-emerald-500/60 bg-emerald-500/10 p-2.5 flex flex-col gap-2">
-          <span class="text-xs font-black text-emerald-300">Healing Well / Infirmary Settings</span>
-          <div class="grid grid-cols-3 gap-2">
-            ${bldNumInput('auraRadiusMeters', 'Aura Radius (m)', bDef.auraRadiusMeters ?? 22, 1, 5, 80)}
-            ${bldNumInput('healPerTick', 'Heal / Pulse', bDef.healPerTick ?? 3, 1, 1, 100)}
-            ${bldNumInput('healPulseIntervalTicks', 'Pulse Ticks', bDef.healPulseIntervalTicks ?? 10, 1, 2, 100)}
-            ${bldNumInput('outOfCombatDelaySec', 'Out-of-Combat (s)', bDef.outOfCombatDelaySec ?? 3.0, 0.5, 0, 30)}
-            ${bldNumInput('reinforceIntervalTicks', 'Respawn Ticks', bDef.reinforceIntervalTicks ?? 70, 5, 10, 400)}
-            ${bldNumInput('reinforceCostPermille', 'Respawn Cost (‰)', bDef.reinforceCostPermille ?? 500, 50, 0, 1000)}
-          </div>
-        </div>
-      `
-          : ''
-      }
-
-      ${
-        buildingId === 'banner_house'
-          ? `
-        <div class="rounded-xl border border-sky-500/60 bg-sky-500/10 p-2.5 flex flex-col gap-2">
-          <span class="text-xs font-black text-sky-300">Banner House / Morale Pillar Settings</span>
-          <div class="grid grid-cols-3 gap-2">
-            ${bldNumInput('auraRadiusMeters', 'Aura Radius (m)', bDef.auraRadiusMeters ?? 26, 1, 5, 80)}
-            ${bldNumInput('damageBonusPermille', 'Dmg Bonus (‰)', bDef.damageBonusPermille ?? 200, 25, 0, 1000)}
-            ${bldNumInput('defenseBonusPermille', 'Def Bonus (‰)', bDef.defenseBonusPermille ?? 200, 25, 0, 1000)}
-          </div>
+          <label class="flex flex-col gap-0.5">
+            <span class="text-[10px] font-bold text-amber-200">Mounted Ballista Unit</span>
+            <select data-bld-str="mountedBallistaUnitId" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-amber-300">
+              ${allUnits
+                .filter((u) => u.isSiege || u.isRanged || u.id === 'ballista')
+                .map(
+                  (u) =>
+                    `<option value="${u.id}" ${(bDef.mountedBallistaUnitId || 'ballista') === u.id ? 'selected' : ''}>${u.name} (${u.id})</option>`
+                )
+                .join('')}
+            </select>
+          </label>
         </div>
       `
           : ''

@@ -57,3 +57,17 @@ versioned snapshot (`src/sim/simConfig.js`); `SimBridge` sends it with the INIT 
 `GameState` applies it with `applySimSnapshot` (the only place that changes sim data). Lab edits reach the next
 match; a running match keeps the snapshot it started with (the live `SYNC_*` commands were removed).
 Tests: `tests/regression/sim_snapshot.test.mjs`, `data_split_equality.test.mjs`, `races_registry.test.mjs`.
+
+## Building rules (shared/buildings.json)
+
+Top level: `economy`, `buildingCategories` (`[{ id, name }]`, edited in the Units & Buildings lab), `buildings`.
+Per building (all optional, helpers in `src/data/buildingRules.js`):
+
+| field | meaning |
+|---|---|
+| `category` | id from `buildingCategories` - the worker menu shows one circle per category, buildings without one share a last circle (while nothing is categorized the menu is a flat list) |
+| `requires` | `[{ building, level }]` - the team must own a completed building of at least that level; enforced in `PLACE_BUILDING` (sim), the AI planner and the menu |
+| `maxGarrison` / `garrisonRangeBonusMeters` / `garrisonCanShoot` | squads that may enter (0 = cannot enter), extra range for the archers inside (default 6), whether they shoot (default true) |
+| `abilities` | `[{ type, radiusMeters, ... }]`, types `heal_aura` and `buff_aura` (see `ABILITY_TYPES`); the range ring shows on hover and selection |
+
+Old flat aura fields (`auraRadiusMeters`, `healPerTick`, ...) in saved data migrate to `abilities` on load.

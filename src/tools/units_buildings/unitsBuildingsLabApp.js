@@ -18,6 +18,7 @@
  *   - Contextual jump to Animation Lab (`contextualBuildingId`) with Building Animation Session clips (`build_construct`, `idle`, `recruit_spawn`, `damage_stage_1`, `damage_stage_2`, `collapse_destroy`).
  */
 
+import { bindBuildingRulesPanel } from './buildingRulesPanel.js';
 import { ANIMATION_LAB_NAME, UNITS_BUILDINGS_LAB_NAME, HEROES_LAB_NAME } from '../../data/labNames.js';
 import { dataRegistry, DEFAULT_BASE_CHAR_ID } from '../../data/dataRegistry.js';
 import * as THREE from 'three';
@@ -1416,6 +1417,18 @@ export class UnitsBuildingsLabApp {
   _bindBuildingsEvents() {
     const leftEl = this.rootContainer.querySelector('#ub-left-sidebar');
     const rightEl = this.rootContainer.querySelector('#ub-right-inspector');
+
+    const rulesUi = (this.fpState || (this.fpState = { selectedFirePointId: null })).rules || (this.fpState.rules = { reqIdx: 0 });
+    bindBuildingRulesPanel(rightEl, {
+      ui: rulesUi,
+      getBDef: () => this.stateManager.buildingsData.buildings[this.selectedBuildingId],
+      getBuildingsData: () => this.stateManager.buildingsData,
+      getBuildingId: () => this.selectedBuildingId,
+      save: () => this.stateManager.scheduleSave(),
+      saveSoon: () => this.stateManager.scheduleSave(),
+      render: () => this._renderWorkspace(),
+      previewChanged: () => this._spawnPreview3D()
+    });
 
     bindFirePointsEvents(rightEl, {
       getBDef: () => this.stateManager.buildingsData.buildings[this.selectedBuildingId],

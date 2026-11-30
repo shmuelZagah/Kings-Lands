@@ -18,6 +18,7 @@
  * file version stamps, migrating all legacy draft keys automatically without dropping user work.
  */
 
+import { legacyAbilitiesFromDef, LEGACY_ABILITY_KEYS, normalizeCategories } from './buildingRules.js';
 import { dataHash } from './dataHash.js';
 import { defaultUnitsVisuals } from './defaults.js';
 import { defaultUnitStats } from './defaults.js';
@@ -361,6 +362,11 @@ function migrateLegacyBuildingOverride(mergedDef, overrideRaw, legacySharedWt = 
   if (!Array.isArray(overrideRaw?.parts) && hasLegacyTowerConfig(overrideRaw)) {
     mergedDef.parts = legacyPartsFromDef({ ...mergedDef, ...overrideRaw }, legacySharedWt);
   }
+  // old flat aura fields (auraRadiusMeters, healPerTick ...) -> abilities
+  if (overrideRaw && !Array.isArray(overrideRaw.abilities)) {
+    const ab = legacyAbilitiesFromDef(overrideRaw);
+    if (ab) mergedDef.abilities = ab;
+  }
   return mergedDef;
 }
 
@@ -370,6 +376,7 @@ function cleanLegacyBuildingFields(buildingsObj) {
   for (const bDef of Object.values(buildingsObj.buildings || {})) {
     if (!bDef || typeof bDef !== 'object') continue;
     for (const k of LEGACY_BUILDING_TOWER_KEYS) delete bDef[k];
+    for (const k of LEGACY_ABILITY_KEYS) delete bDef[k];
   }
 }
 
@@ -390,6 +397,7 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
 
   if (!unitStats.units) unitStats.units = {};
   if (!buildings.buildings) buildings.buildings = {};
+  buildings.buildingCategories = normalizeCategories(buildings.buildingCategories);
   if (!buildingVisuals.animations) buildingVisuals.animations = { keyframes: {}, procedural: {} };
   if (!heroes.heroes) heroes.heroes = {};
 
@@ -623,6 +631,7 @@ function buildOverridesPayload(bundle) {
   if (Object.keys(bDiff.modified).length) bOv.buildings = bDiff.modified;
   if (bDiff.deleted.length) bOv.deletedBuildings = bDiff.deleted;
   if (!stableEqual(bld.economy, bbld.economy)) bOv.economy = deepClone(bld.economy);
+  if (!stableEqual(bld.buildingCategories || [], bbld.buildingCategories || [])) bOv.buildingCategories = deepClone(bld.buildingCategories || []);
   if (Object.keys(bOv).length) overrides.buildings = bOv;
 
   // 4. buildingVisuals overrides
@@ -761,6 +770,7 @@ function hydrateBundleFromOverrides(pack) {
       bundle.buildings.buildings[bid] = migrated;
     }
     if (bOv.economy) bundle.buildings.economy = deepClone(bOv.economy);
+    if (Array.isArray(bOv.buildingCategories)) bundle.buildings.buildingCategories = deepClone(bOv.buildingCategories);
   }
   cleanLegacyBuildingFields(bundle.buildings);
 

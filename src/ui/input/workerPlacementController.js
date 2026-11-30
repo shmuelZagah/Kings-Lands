@@ -1,3 +1,4 @@
+import { unmetRequirements } from '../../data/buildingRules.js';
 import * as THREE from 'three';
 import { FX_ONE, ANGLE_STEPS, ANGLE_MASK, mulDiv, fxAtan2, toFx, toFloat } from '../../core/fx.js';
 import { CommandTypes } from '../../core/commandBus.js';
@@ -78,6 +79,7 @@ export class WorkerPlacementController {
     this.buildChainMenu = new WorkerBuildChainMenu({
       buildingDefs: this.buildingDefs,
       canAffordBuildingFn: (def) => this._canAffordBuilding(def),
+      unmetRequirementsFn: (def) => this._unmetRequirements(def),
       onSelectBuildingType: (key) => this.startPlacementMode(key)
     });
 
@@ -117,9 +119,15 @@ export class WorkerPlacementController {
     );
   }
 
+  /** Buildings this team must still own (data: building.requires) before `def` can be placed. */
+  _unmetRequirements(def) {
+    if (!def?.requires?.length) return [];
+    return unmetRequirements(def, this.simBridge.getInterpolatedBuildings?.() || [], 1, this.buildingDefs);
+  }
+
   startPlacementMode(buildingType) {
     const def = this.buildingDefs[buildingType];
-    if (!def || !this._canAffordBuilding(def)) return;
+    if (!def || !this._canAffordBuilding(def) || this._unmetRequirements(def).length) return;
     this.activePlacementType = buildingType;
     this.placementFacingDir = 256;
     this._isPlacementMouseDown = false;
@@ -159,6 +167,10 @@ export class WorkerPlacementController {
     const def = this.buildingDefs[type];
     if (!def || !this._canAffordBuilding(def)) {
       this.lastInvalidReason = 'Insufficient resources';
+      return false;
+    }
+    if (this._unmetRequirements(def).length) {
+      this.lastInvalidReason = 'Required building missing';
       return false;
     }
 

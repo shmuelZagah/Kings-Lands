@@ -24,7 +24,7 @@ export const SHARED_FILES = Object.freeze({
   engine: 'shared/engineConfig.json',
   unitsMeta: 'shared/unitsMeta.json',           // version, teamPalettes, actionRules, factions, arrowConfig
   unitStatsMeta: 'shared/unitStatsMeta.json',   // version, formationRules
-  buildings: 'shared/buildings.json',           // economy, sharedBuildingWatchtower, buildings
+  buildings: 'shared/buildings.json',           // economy, buildingCategories, buildings
   buildingVisuals: 'shared/buildingVisuals.json',
   heroesMeta: 'shared/heroesMeta.json',         // version, spellTrees, hybridSpells, animations
   gear: 'shared/gear.json',                     // prefabs without a race

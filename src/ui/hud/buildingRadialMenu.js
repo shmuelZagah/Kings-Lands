@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getBuildingAbilities } from '../../data/buildingRules.js';
 import { CommandTypes } from '../../core/commandBus.js';
 import { OPTION_SVG_ICONS, buildOrbDecorationsSvg } from './hudIcons.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
@@ -528,7 +529,7 @@ export class BuildingRadialMenu {
       return;
     }
 
-    if (def.isPassiveAoE) {
+    if (getBuildingAbilities(def).length > 0) {
       const stateKey = `passive:${selectedBlds.map((b) => `${b.id}:${b.level}:${b.xp}`).join(',')}`;
       if (this._lastRenderedKey !== stateKey) {
         this._lastRenderedKey = stateKey;

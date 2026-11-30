@@ -407,6 +407,7 @@
   ],
   "buildings.top": [
     "economy",
+    "buildingCategories",
     "buildings"
   ],
   "buildings.buildings": [

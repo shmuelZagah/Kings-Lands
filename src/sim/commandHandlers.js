@@ -1,3 +1,4 @@
+import { unmetRequirements } from '../data/buildingRules.js';
 import { FX_ONE, fxClamp, fxHypot } from '../core/fx.js';
 import { CommandTypes } from '../core/commandBus.js';
 import { FormationTypes } from './formations/formations.js';
@@ -499,6 +500,10 @@ export function processSimCommands(gameState, commands) {
         }
       }
     } else if (type === CommandTypes.PLACE_BUILDING) {
+      const placeDef = gameState.constructionSystem.buildingDefs?.[payload.buildingType];
+      const placeTeam = (payload.team | 0) || 1;
+      // buildings the team must already own (data: building.requires) - enforced here so no client or AI can skip it
+      if (placeDef && unmetRequirements(placeDef, gameState.constructionSystem.buildings.values(), placeTeam, gameState.constructionSystem.buildingDefs).length) continue;
       gameState.constructionSystem.createBuilding({
         type: payload.buildingType,
         team: (payload.team | 0) || 1,

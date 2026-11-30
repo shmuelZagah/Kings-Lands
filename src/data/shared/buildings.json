@@ -13,6 +13,7 @@
     "citadelCoinsPerInterval": 10,
     "houseCoinsPerInterval": 3
   },
+  "buildingCategories": [],
   "buildings": {
     "citadel": {
       "id": "citadel",
@@ -1116,21 +1117,25 @@
       "canAutoLevel": false,
       "maxLevel": 1,
       "trainSpeedBonusPctPerLevel": 0,
-      "isPassiveAoE": true,
       "xpPerLevel": 500,
-      "auraRadiusMeters": 22,
-      "healPerTick": 3,
-      "healPulseIntervalTicks": 10,
-      "outOfCombatDelaySec": 3,
-      "reinforceIntervalTicks": 70,
-      "reinforceCostPermille": 500,
       "damageStages": [
         70,
         35
       ],
       "options": [],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "abilities": [
+        {
+          "type": "heal_aura",
+          "radiusMeters": 22,
+          "healPerTick": 3,
+          "healPulseIntervalTicks": 10,
+          "outOfCombatDelaySec": 3,
+          "reinforceIntervalTicks": 70,
+          "reinforceCostPermille": 500
+        }
+      ]
     },
     "banner_house": {
       "id": "banner_house",
@@ -1152,19 +1157,20 @@
       "canAutoLevel": false,
       "maxLevel": 1,
       "trainSpeedBonusPctPerLevel": 0,
-      "isPassiveAoE": true,
       "xpPerLevel": 500,
-      "auraRadiusMeters": 26,
-      "damageBonusPermille": 200,
-      "defenseBonusPermille": 200,
-      "moraleRegenBonusPermille": 250,
       "damageStages": [
         70,
         35
       ],
       "options": [],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "abilities": [
+        {
+          "type": "buff_aura",
+          "radiusMeters": 26
+        }
+      ]
     }
   }
 }

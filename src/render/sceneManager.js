@@ -548,20 +548,27 @@ export class SceneManager {
     this.worldEffects.updateHoverBuildingBadge(hoveredBuildingObj);
 
     const selectedBld = selectedBlds.length === 1 ? selectedBlds[0] : null;
+    // Range ring: the selected building, else the hovered building (only for ones with an area ability)
+    const ringBld =
+      selectedBld && selectedBld.isCompleted
+        ? selectedBld
+        : hoveredBuildingObj && hoveredBuildingObj.isCompleted && hoveredBuildingObj.isPassiveAoE
+          ? hoveredBuildingObj
+          : null;
 
-    if (selectedBld && selectedBld.isCompleted) {
+    if (ringBld) {
       let ringRadius = 0;
       let ringColor = 0x38bdf8;
-      if (selectedBld.type === 'watchtower' || selectedBld.type === 'ballista_tower') {
-        ringRadius = selectedBld.turretRangeMeters || 28;
+      if (ringBld.type === 'watchtower' || ringBld.type === 'ballista_tower') {
+        ringRadius = ringBld.turretRangeMeters || 28;
         ringColor = 0xf87171;
-      } else if (selectedBld.isPassiveAoE || selectedBld.auraRadiusMeters > 0) {
-        ringRadius = selectedBld.auraRadiusMeters || 22;
-        ringColor = selectedBld.type === 'infirmary' ? 0x2dd4bf : 0xd97706;
+      } else if (ringBld.isPassiveAoE || ringBld.auraRadiusMeters > 0) {
+        ringRadius = ringBld.auraRadiusMeters || 22;
+        ringColor = ringBld.abilityRingColor || 0xd97706;
       }
 
       if (ringRadius > 0) {
-        this.rangeRingMesh.position.set(selectedBld.x, selectedBld.y + 0.35, selectedBld.z);
+        this.rangeRingMesh.position.set(ringBld.x, ringBld.y + 0.35, ringBld.z);
         this.rangeRingMesh.scale.set(ringRadius, ringRadius, 1);
         this.rangeRingMat.color.setHex(ringColor);
         this.rangeRingMesh.visible = true;

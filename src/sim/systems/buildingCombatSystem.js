@@ -3,7 +3,7 @@
  * (src/sim/systems/buildingCombatSystem.js)
  *
  * Implements:
- * 1. Tower Turret & Garrisoned Archers with +6m elevation bonus (`TOWER_HEIGHT_RANGE_BONUS_FX`).
+ * 1. Fire points & garrisoned archers (range bonus + 'can shoot' are building data, see data/buildingRules.js).
  * 2. Banner House AoE Aura (`26m`): grants `isBuffed = true` / `hasBannerBuff = true` (+20% damage, +20% defense, morale regen).
  * 3. Infirmary AoE Healing & Squad Reinforcement (`22m`):
  *    - Requires company/units to be out of combat (`ticksSinceLastHit >= 60` / `ticksSinceLastCombat >= 60`, i.e., 3 seconds).
@@ -15,11 +15,9 @@
  */
 
 import { fireStatsAtLevel } from '../../data/buildingParts.js';
+import { getAbility, abilityValue, garrisonCanShoot, garrisonRangeBonusMeters } from '../../data/buildingRules.js';
 import { FX_ONE, mulDiv, fxHypot, xorshift32, fxRandomRange } from '../../core/fx.js';
 
-const TOWER_HEIGHT_RANGE_BONUS_FX = 6 * FX_ONE; // +6m range bonus from tower elevation
-const OUT_OF_COMBAT_TICKS_REQUIRED = 60; // 3.0 seconds at 20 TPS
-const INFIRMARY_REINFORCE_INTERVAL_TICKS = 70; // 3.5 seconds at 20 TPS (Phase 6.1 doubled interval)
 
 const UNIT_SINGLE_HALF_COST_TABLE = Object.freeze({
   worker: { coins: 15, wood: 0, stone: 0, iron: 0 },
@@ -207,7 +205,7 @@ export class BuildingCombatSystem {
     return chosen;
   }
 
-  _stepGarrisonedArchers(gameState, b, AnimState, UnitTypeIndex) {
+  _stepGarrisonedArchers(gameState, b, AnimState, UnitTypeIndex, def) {
     if (!Array.isArray(b.garrisonCompanyIds) || b.garrisonCompanyIds.length === 0) return;
 
     const entitiesMap = gameState.entities;
@@ -224,7 +222,7 @@ export class BuildingCombatSystem {
         if (!archerEnt || archerEnt.hp <= 0 || !archerEnt.isGarrisoned) continue;
 
         const baseUnitRangeFx = (archerEnt.attackRangeFx || prof.attackRangeFx || 18432) | 0;
-        const effectiveRangeFx = (baseUnitRangeFx + TOWER_HEIGHT_RANGE_BONUS_FX) | 0;
+        const effectiveRangeFx = (baseUnitRangeFx + Math.round(garrisonRangeBonusMeters(def) * FX_ONE)) | 0;
         const baseUnitDamage = (archerEnt.damage || prof.damage || 5) | 0;
         const reloadMinTicks = (archerEnt.reloadMinTicks || prof.reloadMinTicks || 54) | 0;
         const reloadMaxTicks = (archerEnt.reloadMaxTicks || prof.reloadMaxTicks || 80) | 0;
@@ -288,13 +286,15 @@ export class BuildingCombatSystem {
     return UNIT_SINGLE_HALF_COST_TABLE[unitType] || UNIT_SINGLE_HALF_COST_TABLE.swordsman;
   }
 
-  _stepInfirmaryAuraAndReinforcement(gameState, b, def, AnimState, UnitTypeIndex) {
+  _stepInfirmaryAuraAndReinforcement(gameState, b, def, AnimState, UnitTypeIndex, ability) {
     const entitiesMap = gameState.entities;
     const companiesMap = gameState.companies;
-    const healRadiusMeters = (def?.auraRadiusMeters | 0) || 22;
-    const healRadiusFx = (healRadiusMeters * FX_ONE) | 0;
-    const healStep = (def?.healPerTick | 0) || 3;
-    const isHealPulseTick = gameState.tick % 10 === 0;
+    const healRadiusFx = Math.round(abilityValue(ability, 'radiusMeters') * FX_ONE) | 0;
+    const healStep = Math.max(1, abilityValue(ability, 'healPerTick') | 0);
+    const isHealPulseTick = gameState.tick % Math.max(1, abilityValue(ability, 'healPulseIntervalTicks') | 0) === 0;
+    const outOfCombatTicks = Math.round(abilityValue(ability, 'outOfCombatDelaySec') * 20) | 0;
+    const reinforceInterval = Math.max(10, abilityValue(ability, 'reinforceIntervalTicks') | 0);
+    const reinforceCostPermille = Math.max(0, abilityValue(ability, 'reinforceCostPermille') | 0);
 
     const nearbyIds = gameState.spatialHash.queryRadiusIds(
       b.xFx,
@@ -311,8 +311,8 @@ export class BuildingCombatSystem {
 
       const comp = companiesMap?.get(ally.squadIndex);
       const isOutOfCombat =
-        (ally.ticksSinceLastHit ?? 999) >= OUT_OF_COMBAT_TICKS_REQUIRED &&
-        (!comp || (comp.ticksSinceLastCombat ?? 999) >= OUT_OF_COMBAT_TICKS_REQUIRED);
+        (ally.ticksSinceLastHit ?? 999) >= outOfCombatTicks &&
+        (!comp || (comp.ticksSinceLastCombat ?? 999) >= outOfCombatTicks);
 
       if (!isOutOfCombat) continue;
 
@@ -372,14 +372,15 @@ export class BuildingCombatSystem {
       }
 
       comp.reinforceTickTimer = ((comp.reinforceTickTimer | 0) + 1) | 0;
-      const reinfInterval = Math.max(10, (def?.reinforceIntervalTicks | 0) || INFIRMARY_REINFORCE_INTERVAL_TICKS);
+      const reinfInterval = reinforceInterval;
       if (comp.reinforceTickTimer >= reinfInterval) {
         if (!this.cs.productionSystem.hasPopulationRoomFor(gameState, b.team, 1)) {
-          comp.reinforceTickTimer = (INFIRMARY_REINFORCE_INTERVAL_TICKS - 1) | 0;
+          comp.reinforceTickTimer = (reinforceInterval - 1) | 0;
           continue;
         }
         comp.reinforceTickTimer = 0;
-        const halfUnitCost = this._getSingleUnitReinforceCost(comp.unitType);
+        const baseCost = this._getSingleUnitReinforceCost(comp.unitType);
+        const halfUnitCost = reinforceCostPermille === 500 ? baseCost : Object.fromEntries(Object.entries(baseCost).map(([k, v]) => [k, Math.round((v * reinforceCostPermille) / 500)]));
         const category = comp.unitType === 'archer' ? 'unit' : 'unit';
         if (
           this.cs.economySystem.spendResources(
@@ -401,11 +402,10 @@ export class BuildingCombatSystem {
     }
   }
 
-  _stepBannerHouseAura(gameState, b, def) {
+  _stepBannerHouseAura(gameState, b, def, ability) {
     const entitiesMap = gameState.entities;
     const companiesMap = gameState.companies;
-    const buffRadiusMeters = (def?.auraRadiusMeters | 0) || 26;
-    const buffRadiusFx = (buffRadiusMeters * FX_ONE) | 0;
+    const buffRadiusFx = Math.round(abilityValue(ability, 'radiusMeters') * FX_ONE) | 0;
 
     const nearbyIds = gameState.spatialHash.queryRadiusIds(
       b.xFx,
@@ -533,18 +533,14 @@ export class BuildingCombatSystem {
       }
     }
 
-    // 2. Individual Garrisoned Archers
-    this._stepGarrisonedArchers(gameState, b, AnimState, UnitTypeIndex);
+    // 2. Individual Garrisoned Archers (unless the building says nobody shoots from inside)
+    if (garrisonCanShoot(def)) this._stepGarrisonedArchers(gameState, b, AnimState, UnitTypeIndex, def);
 
-    // 3. Infirmary Passive Healing & Squad Reinforcement
-    if (b.type === 'infirmary') {
-      this._stepInfirmaryAuraAndReinforcement(gameState, b, def, AnimState, UnitTypeIndex);
-    }
-
-    // 4. Banner House Passive AoE Damage/Defense/Morale Buff
-    if (b.type === 'banner_house') {
-      this._stepBannerHouseAura(gameState, b, def);
-    }
+    // 3. Area abilities (data: building.abilities) - healing + squad reinforcement, battle boost
+    const healAbility = getAbility(def, 'heal_aura');
+    if (healAbility) this._stepInfirmaryAuraAndReinforcement(gameState, b, def, AnimState, UnitTypeIndex, healAbility);
+    const buffAbility = getAbility(def, 'buff_aura');
+    if (buffAbility) this._stepBannerHouseAura(gameState, b, def, buffAbility);
 
     // 5. Ammo Resupply at Military/Supply Buildings
     this._stepSupplyAmmoResupply(gameState, b);
