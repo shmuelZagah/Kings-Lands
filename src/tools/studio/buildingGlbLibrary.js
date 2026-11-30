@@ -34,6 +34,21 @@ export const BUILDING_DETAIL_BUDGETS = Object.freeze({
   high: 16000
 });
 
+/** One list of model-quality choices, used by the animation lab, the map editor import and the placed-object panel. */
+export const DETAIL_OPTIONS = Object.freeze([
+  { id: 'original', label: 'Original' },
+  { id: 'high', label: 'High · 16,000' },
+  { id: 'medium', label: 'Medium · 9,000' },
+  { id: 'low', label: 'Low · 4,000' },
+  { id: 'custom', label: 'Custom' }
+]);
+
+/** <option> tags for a quality dropdown (`custom` only where a triangle budget field exists). */
+export function detailOptionsHtml(current = 'original', { custom = true, prefix = '' } = {}) {
+  return DETAIL_OPTIONS.filter((o) => custom || o.id !== 'custom')
+    .map((o) => `<option value="${o.id}" ${(current || 'original') === o.id ? 'selected' : ''}>${prefix}${o.label}</option>`).join('');
+}
+
 export const PRIMITIVE_SHAPES = Object.freeze([
   { shape: 'box', label: 'Box', icon: '⬜', defaultSize: [1, 1, 1] },
   { shape: 'sphere', label: 'Sphere', icon: '⚪', defaultSize: [0.55, 16, 12] },

@@ -728,7 +728,8 @@ export function hydrateMapState(raw) {
           z: Number(t.z) || 2048,
           scale: Number(t.scale) || 1.0,
           rotY: Number(t.rotY) || 0,
-          skinId: t.skinId || 'pine_emerald'
+          skinId: t.skinId || 'pine_emerald',
+          ...(t.label ? { label: String(t.label) } : {})
         }))
       : [],
     mines: Array.isArray(raw.mines)
@@ -740,7 +741,8 @@ export function hydrateMapState(raw) {
           type: m.type || m.resourceType || 'coins',
           skinId: m.skinId || 'gold_vein',
           rotY: Number(m.rotY) || 0,
-          scale: Number(m.scale) || 1.0
+          scale: Number(m.scale) || 1.0,
+          ...(m.label ? { label: String(m.label) } : {})
         }))
       : [],
     bridges: Array.isArray(raw.bridges)
@@ -1446,6 +1448,18 @@ export function createMineMeshBySkin(type = 'coins', skinId = 'gold_vein', scale
   return group;
 }
 
+/**
+ * World height of a placed object, shared by the map editor and the game renderer:
+ * it stands on the ground, or on the water surface where there is water (piers keep the ground level),
+ * plus an optional `yOffset` (sink a ship into the water, raise a banner...).
+ */
+export function decorativePropWorldY(propRecord, groundY, waterLevelMeters) {
+  const base = propRecord?.propType === 'dock_pier' || !Number.isFinite(Number(waterLevelMeters))
+    ? groundY
+    : Math.max(groundY, Number(waterLevelMeters));
+  return base + (Number(propRecord?.yOffset) || 0);
+}
+
 export function createDecorativePropMesh(propRecord, customPropAssets = []) {
   const { propType, scale = 1.0, rotY = 0, colorHex = '#cbd5e1', customAssetId = null } = propRecord || {};
   const group = new THREE.Group();
@@ -1606,8 +1620,10 @@ export function createDecorativePropMesh(propRecord, customPropAssets = []) {
     }
   }
 
-  group.scale.set(scale, scale, scale);
-  group.rotation.y = rotY;
+  const k = Array.isArray(propRecord?.scaleXYZ) ? propRecord.scaleXYZ : [1, 1, 1];   // optional per-axis stretch on top of `scale`
+  group.scale.set(scale * (Number(k[0]) || 1), scale * (Number(k[1]) || 1), scale * (Number(k[2]) || 1));
+  group.rotation.order = 'YXZ';   // yaw first, then tilt: a tilted object keeps pointing the way it was turned
+  group.rotation.set(Number(propRecord?.rotX) || 0, rotY, Number(propRecord?.rotZ) || 0);
   return group;
 }
 

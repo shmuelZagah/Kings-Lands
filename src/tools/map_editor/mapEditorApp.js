@@ -14,7 +14,9 @@
  */
 
 import * as THREE from 'three';
-import { initGlbLibrary, loadGlbLibrary, upsertGlbLibraryEntry, getGlbLibraryCategories, normalizeGlbCategory, deleteGlbCategory, deleteGlbLibraryEntry } from '../studio/buildingGlbLibrary.js';
+import { placedObjectsMethods } from './placedObjectsPanel.js';
+import { placedGizmoMethods } from './placedGizmo.js';
+import { initGlbLibrary, loadGlbLibrary, upsertGlbLibraryEntry, getGlbLibraryCategories, normalizeGlbCategory, deleteGlbCategory, deleteGlbLibraryEntry, detailOptionsHtml } from '../studio/buildingGlbLibrary.js';
 import { assetMemoryManager } from '../../data/assetMemoryManager.js';
 import { toFx, toFloat } from '../../core/fx.js';
 import { sampleTerrainHeightFx } from '../../sim/nav/grid.js';
@@ -44,6 +46,7 @@ import {
   createTreeMeshBySkin,
   createMineMeshBySkin,
   createDecorativePropMesh,
+  decorativePropWorldY,
   createSpawnBeaconMesh,
   parseWavefrontObjToVertices,
   renderStaticMeshThumbnailDataUrl,
@@ -217,7 +220,7 @@ export class MapEditorApp {
       iron: 'iron_outcrop',
       stone: 'stone_granite'
     };
-    this.resourcePlacementMode = 'single'; // 'single' | 'scatter' | 'erase'
+    this.resourcePlacementMode = 'select'; // 'select' (nothing in hand) | 'single' | 'scatter' | 'erase'
     this.resourceScale = 1.0;
     this.resourceRotDeg = 0;
 
@@ -226,7 +229,8 @@ export class MapEditorApp {
     this.propSearch = '';
     this.propImportCategory = 'General';
     this._collapsedPropCats = new Set();
-    this.propPlacementMode = 'place'; // 'place' | 'erase'
+    this.selectTool = false;   // ✋ in the top bar: the mouse only selects (no brush ring, nothing in hand)
+    this.propPlacementMode = 'select'; // 'select' (nothing in hand) | 'place' | 'erase'
     this.propScale = 1.0;
     this.propRotDeg = 0;
     this.propColorHex = '#cbd5e1';
@@ -383,6 +387,7 @@ export class MapEditorApp {
   // PLACEMENT VALIDATION & 3D GREEN / RED GHOST PREVIEW (INCLUDING STRETCH BRIDGE)
   // ==========================================================================
   isSinglePlacementRequested() {
+    if (this.selectTool) return false;
     if (this.activeMainTab === 'resources' && this.resourcePlacementMode === 'single') return true;
     if (this.activeMainTab === 'props' && this.propPlacementMode === 'place') return true;
     if (
@@ -433,11 +438,12 @@ export class MapEditorApp {
 
   _rebuildGhostPreviewMesh() {
     if (!this.ghostGroup) return;
+    this._syncPlacedGizmo?.();      // gizmo hides while an object is in hand
     this.ghostGroup.clear();
 
     if (!this.isSinglePlacementRequested()) {
       this.ghostGroup.visible = false;
-      if (this.brushRingMesh) this.brushRingMesh.visible = true;
+      if (this.brushRingMesh) this.brushRingMesh.visible = !this.selectTool;
       return;
     }
 
@@ -515,8 +521,8 @@ export class MapEditorApp {
       return;
     }
 
-    const gy = this.activeMainTab === 'props' && this.activePropType !== 'dock_pier'
-      ? Math.max(this.mapState.waterLevelMeters, this._sampleEditorGroundY(worldX, worldZ))
+    const gy = this.activeMainTab === 'props'
+      ? decorativePropWorldY({ propType: this.activePropType }, this._sampleEditorGroundY(worldX, worldZ), this.mapState.waterLevelMeters)
       : this._sampleEditorGroundY(worldX, worldZ);
     this.ghostGroup.position.set(worldX, gy, worldZ);
 
@@ -894,6 +900,7 @@ export class MapEditorApp {
         };
         this.mapState.trees.push(newTree);
         this._appendSingleTreeMesh(newTree);
+        this._selectPlaced('tree', newTree.uid);
       } else {
         const maxW = this.mapState.worldSizeMeters || MAP_WORLD_SIZE;
         const count = Math.max(2, Math.min(8, Math.round(this.brushRadius / 16)));
@@ -943,6 +950,7 @@ export class MapEditorApp {
       };
       this.mapState.mines.push(newMine);
       this._appendSingleMineMesh(newMine);
+      this._selectPlaced('mine', newMine.uid);
     }
 
     this._updateStatsHud();
@@ -995,6 +1003,40 @@ export class MapEditorApp {
     this.mapState.decorativeProps.push(newProp);
     this._appendSinglePropMesh(newProp);
     this._updateStatsHud();
+    this._selectPlaced('prop', newProp.id);   // the placed object is registered at the side and ready to be moved / rotated / re-scaled
+  }
+
+  /** 🗑 in the top bar: small list of saved maps, one click deletes. */
+  _toggleMapsManager(anchor) {
+    if (this._mapsPopEl) { this._mapsPopEl.remove(); this._mapsPopEl = null; return; }
+    const pop = document.createElement('div');
+    pop.className = 'fixed z-50 max-h-72 w-64 overflow-y-auto rounded-lg border border-slate-700 bg-slate-900 p-1.5 shadow-xl';
+    const r = anchor.getBoundingClientRect();
+    pop.style.left = `${Math.max(8, r.left - 180)}px`;
+    pop.style.top = `${r.bottom + 4}px`;
+    const draw = () => {
+      const list = getSavedMapsList();
+      pop.innerHTML = list.length
+        ? list.map((m) => `<div class="flex items-center gap-1 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"><span class="min-w-0 flex-1 truncate">${m.name}</span><button type="button" data-pop-del-map="${m.id}" class="font-bold text-rose-400 hover:text-rose-300 cursor-pointer" title="Delete map">🗑</button></div>`).join('')
+        : '<div class="p-2 text-[11px] text-slate-500">No saved maps.</div>';
+      pop.querySelectorAll('[data-pop-del-map]').forEach((b) => b.addEventListener('click', () => {
+        const id = b.getAttribute('data-pop-del-map');
+        const name = list.find((m) => m.id === id)?.name || id;
+        if (typeof confirm === 'function' && !confirm(`Delete map "${name}"?`)) return;
+        deleteMapFromLibrary(id);
+        this._refreshSavedMapsDropdown();
+        this._renderSidebarInspector();
+        draw();
+      }));
+    };
+    draw();
+    document.body.appendChild(pop);
+    this._mapsPopEl = pop;
+    const close = (ev) => {
+      if (pop.contains(ev.target) || anchor.contains(ev.target)) return;
+      pop.remove(); this._mapsPopEl = null; document.removeEventListener('mousedown', close, true);
+    };
+    document.addEventListener('mousedown', close, true);
   }
 
   /** ✕ on a card: removes the object from this map, from the shared library (so also from the animation lab) and every placed copy. */
@@ -1010,8 +1052,8 @@ export class MapEditorApp {
   }
 
   /** Quality of the selected object (render-time reduction; the stored file is never degraded). */
-  _setActivePropDetail(detail) {
-    const a = (this.mapState.customPropAssets || []).find((x) => x.id === this.activePropType);
+  _setPropAssetDetail(assetId, detail) {
+    const a = (this.mapState.customPropAssets || []).find((x) => x.id === assetId);
     if (!a) return;
     a.detail = ['high', 'medium', 'low'].includes(detail) ? detail : 'original';
     const lib = loadGlbLibrary().find((e) => e.id === a.id);
@@ -1336,12 +1378,16 @@ export class MapEditorApp {
           ).join('')}
         </select>
 
+        <button id="btn-select-tool" type="button" title="Select tool: the mouse only picks objects (box select, Ctrl+click adds) - no brush circle" class="rounded-lg border border-slate-600 bg-slate-800 px-2 py-1 text-xs font-extrabold text-slate-200 hover:bg-slate-700 cursor-pointer transition">☝</button>
+
         <!-- Saved Maps Dropdown + New Blank Flat Map -->
         <select id="select-saved-map" class="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs font-semibold text-slate-200 cursor-pointer">
           <option value="__current__">📂 Load Map (${savedMaps.length + 1})...</option>
           <option value="default_royal_valley">🏰 Royal Valley Crossroads (Default)</option>
           ${savedMaps.map((m) => `<option value="${m.id}">🗺️ ${m.name}</option>`).join('')}
         </select>
+
+        <button id="btn-manage-maps" type="button" title="Delete saved maps" class="rounded-lg border border-rose-500/50 bg-rose-500/10 hover:bg-rose-500/25 px-2 py-1 text-xs font-extrabold text-rose-300 cursor-pointer transition">🗑</button>
 
         <button id="btn-new-flat-map" type="button" class="rounded-lg border border-emerald-500/60 bg-emerald-500/15 hover:bg-emerald-500/30 px-2.5 py-1 text-xs font-extrabold text-emerald-300 cursor-pointer transition">
           ✨ + New Flat Map
@@ -1390,13 +1436,18 @@ export class MapEditorApp {
     this.viewportEl.className = 'relative flex-1 h-full overflow-hidden bg-slate-950 cursor-crosshair';
     bodyWrap.appendChild(this.viewportEl);
 
+    // right side: tree of everything placed + controls of the selected object (placedObjectsPanel.js)
+    this.rightPanelEl = document.createElement('aside');
+    this.rightPanelEl.className = 'hidden w-64 min-w-[240px] h-full flex-col gap-2 border-l border-slate-800 bg-slate-900/95 p-3 z-10 [&:not(.hidden)]:flex';
+    bodyWrap.appendChild(this.rightPanelEl);
+
     this.hudPillEl = document.createElement('div');
     this.hudPillEl.className =
       'pointer-events-none absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 text-xs';
     this.hudPillEl.innerHTML = `
       <div class="rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 py-1.5 text-slate-300 shadow backdrop-blur">
         <span class="font-bold text-amber-300">Controls:</span>
-        Click/Drag = Apply | <span class="text-emerald-300 font-semibold">R / Q / E = Rotate</span> | Right-Drag = Orbit | WASD = Pan
+        Click/Drag = Apply | <span class="text-emerald-300 font-semibold">T / E / R = Move / Rotate / Scale (object selected) · Ctrl+C/V/D/G</span> | Right-Drag = Orbit | WASD = Pan
       </div>
       <div class="flex items-center gap-2">
         <div id="map-editor-stats-line" class="mono rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-amber-300 shadow backdrop-blur"></div>
@@ -1514,6 +1565,9 @@ export class MapEditorApp {
       });
     }
 
+    topBar.querySelector('#btn-select-tool')?.addEventListener('click', () => this._setSelectTool(!this.selectTool));
+    topBar.querySelector('#btn-manage-maps')?.addEventListener('click', (e) => this._toggleMapsManager(e.currentTarget));
+
     topBar.querySelector('#btn-new-flat-map')?.addEventListener('click', () => {
       this._openNewMapSizeModal();
     });
@@ -1611,6 +1665,7 @@ export class MapEditorApp {
       el.textContent = `${sz}m×${sz}m | Trees:${this.mapState.trees.length} | Mines:${this.mapState.mines.length} | Bridges:${this.mapState.bridges.length} | Spawns:${(this.mapState.spawnPoints || []).length}`;
     }
     this._updateMainTabStyles();
+    this._scheduleRightPanel?.();
   }
 
   // ==========================================================================
@@ -1896,6 +1951,7 @@ export class MapEditorApp {
             <label class="block text-[11px] text-slate-400 mb-1">Placement Action</label>
             <select id="select-res-mode" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-200 cursor-pointer">
               <option value="single" ${this.resourcePlacementMode === 'single' ? 'selected' : ''}>📍 Single Object (Green/Red 3D Ghost)</option>
+              <option value="select" ${this.resourcePlacementMode === 'select' ? 'selected' : ''}>☝ Select &amp; move</option>
               <option value="scatter" ${this.resourcePlacementMode === 'scatter' ? 'selected' : ''}>🌲 Brush Scatter Grove</option>
               <option value="erase" ${this.resourcePlacementMode === 'erase' ? 'selected' : ''}>🗑️ Erase Resource at Cursor</option>
             </select>
@@ -1954,7 +2010,7 @@ export class MapEditorApp {
             </button>
           </div>
 
-          ${this.resourcePlacementMode !== 'single' ? brushControlsHtml : ''}
+          ${this.resourcePlacementMode !== 'single' && this.resourcePlacementMode !== 'select' ? brushControlsHtml : ''}
         </div>
       `;
     } else if (this.activeMainTab === 'props') {
@@ -1988,13 +2044,13 @@ export class MapEditorApp {
           isLibraryOnly: true
         }))
       ];
-      const allCats = ['Built-in', ...getGlbLibraryCategories(libEntries)];
+      const allCats = [...new Set(['Built-in', ...getGlbLibraryCategories(libEntries), ...(this._customEmptyCategories || [])])];
       const q = (this.propSearch || '').trim().toLowerCase();
       const catFilter = this.propCategoryFilter || 'All';
       const sub = this.propSubTab === 'import' ? 'import' : 'obj';
       const shownProps = allProps.filter((p) => (catFilter === 'All' || p.category === catFilter) && (!q || p.name.toLowerCase().includes(q)));
       const propCard = (p) => {
-        const isSel = this.activePropType === p.id;
+        const isSel = this.propPlacementMode === 'place' && this.activePropType === p.id;   // highlighted = in hand
         const imgSrc = p.thumbnailDataUrl || p.dataUrl;
         const preview = imgSrc
           ? `<img src="${imgSrc}" class="w-full h-full object-contain rounded" alt="" />`
@@ -2012,19 +2068,11 @@ export class MapEditorApp {
       };
       const tabBtn = (id, label) => `<button type="button" data-prop-sub="${id}" class="px-1 pb-0.5 text-[11px] font-extrabold cursor-pointer border-b-2 ${sub === id ? 'border-purple-400 text-purple-200' : 'border-transparent text-slate-400 hover:text-slate-200'}">${label}</button>`;
       const chip = (c) => `<button type="button" data-prop-cat-chip="${c}" class="rounded px-1.5 py-0.5 text-[10px] font-bold cursor-pointer ${catFilter === c ? 'bg-amber-400 text-slate-950' : 'border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'}">${c}</button>`;
-      const activeAsset = (this.mapState.customPropAssets || []).find((a) => a.id === this.activePropType && a.kind === 'glb_textured');
-      const detailOpts = [['original', 'Original'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']];
-      const qualityHtml = activeAsset
-        ? `<label class="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-2 py-1 text-[11px] text-slate-300">
-            <span class="truncate font-bold">${activeAsset.name}</span>
-            <span class="flex items-center gap-1">Quality
-              <select id="select-prop-detail" class="rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[11px] font-bold text-slate-100">${detailOpts.map(([v, l]) => `<option value="${v}" ${(activeAsset.detail || 'original') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></span></label>`
-        : '';
       const importHtml = `
           <div class="flex flex-col gap-1.5 rounded-lg border border-purple-500/40 bg-purple-950/20 p-2">
             <div class="grid grid-cols-2 gap-1.5">
               <select id="select-prop-import-cat" title="Category" class="rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[11px] text-slate-100">${[...allCats.filter((c) => c !== 'Built-in'), '__new__'].map((c) => `<option value="${c}" ${c === this.propImportCategory ? 'selected' : ''}>${c === '__new__' ? '+ New category…' : c}</option>`).join('')}</select>
-              <select id="select-prop-import-detail" title="Quality (heavy files can be reduced)" class="rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[11px] text-slate-100">${detailOpts.map(([v, l]) => `<option value="${v}" ${(this.propImportDetail || 'original') === v ? 'selected' : ''}>Quality: ${l}</option>`).join('')}</select>
+              <select id="select-prop-import-detail" title="Quality (heavy files can be reduced)" class="rounded border border-slate-700 bg-slate-900 px-1.5 py-1 text-[11px] text-slate-100">${detailOptionsHtml(this.propImportDetail, { custom: false, prefix: 'Quality: ' })}</select>
             </div>
             ${this.propImportCategory === '__new__' ? '<input id="input-prop-import-newcat" type="text" placeholder="Category name" class="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100" />' : ''}
             <label class="rounded-lg border border-purple-400/70 bg-purple-500/25 hover:bg-purple-500/40 px-2.5 py-1.5 text-center text-[11px] font-bold text-purple-100 cursor-pointer">
@@ -2035,10 +2083,9 @@ export class MapEditorApp {
           </div>`;
       const objHtml = `
           <input id="input-prop-search" type="search" placeholder="Search…" value="${(this.propSearch || '').replace(/"/g, '&quot;')}" class="w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100 outline-none focus:border-purple-400" />
-          <div class="flex flex-wrap items-center gap-1">${['All', ...allCats].map(chip).join('')}
+          <div class="flex flex-wrap items-center gap-1">${['All', ...allCats].map(chip).join('')}<button type="button" id="btn-prop-cat-new" title="New category" class="rounded border border-emerald-500/50 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300 hover:bg-emerald-500/20 cursor-pointer">+</button>
             ${catFilter !== 'All' && catFilter !== 'Built-in' && catFilter !== 'General' ? `<button type="button" id="btn-prop-cat-del" class="rounded border border-rose-500/50 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/20 cursor-pointer" title="Delete this category (its objects move to General)">🗑</button>` : ''}</div>
-          <div id="props-palette-grid" class="grid grid-cols-4 gap-1.5 max-h-60 overflow-y-auto pr-1">${shownProps.map(propCard).join('') || '<div class="col-span-4 p-2 text-[11px] text-slate-500">No objects here.</div>'}</div>
-          ${qualityHtml}`;
+          <div id="props-palette-grid" class="grid grid-cols-4 gap-1.5 max-h-60 overflow-y-auto pr-1">${shownProps.map(propCard).join('') || '<div class="col-span-4 p-2 text-[11px] text-slate-500">No objects here.</div>'}</div>`;
       const palettePanelHtml = `
           <div class="rounded-xl border border-slate-800 bg-slate-950/80 p-2 space-y-1.5">
             <div class="flex items-center gap-3 border-b border-slate-800">${tabBtn('obj', `Objects <span class="font-normal text-slate-500">${allProps.length}</span>`)}${tabBtn('import', 'Import')}</div>
@@ -2054,6 +2101,7 @@ export class MapEditorApp {
             <label class="block text-[11px] text-slate-400 mb-1">Action</label>
             <select id="select-prop-mode" class="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-200 cursor-pointer">
               <option value="place" ${this.propPlacementMode === 'place' ? 'selected' : ''}>✨ Place Object (Green/Red 3D Ghost)</option>
+              <option value="select" ${this.propPlacementMode === 'select' ? 'selected' : ''}>☝ Select &amp; move</option>
               <option value="erase" ${this.propPlacementMode === 'erase' ? 'selected' : ''}>🗑️ Erase Object at Cursor</option>
             </select>
           </div>
@@ -2360,6 +2408,7 @@ export class MapEditorApp {
     if (resModeSelect) {
       resModeSelect.addEventListener('change', () => {
         this.resourcePlacementMode = resModeSelect.value || 'single';
+        if (this.resourcePlacementMode !== 'select') this._setSelectTool(false);
         this._renderSidebarInspector();
         this._rebuildGhostPreviewMesh();
       });
@@ -2368,6 +2417,8 @@ export class MapEditorApp {
       btn.addEventListener('click', () => {
         const skinId = btn.getAttribute('data-skin-id');
         if (skinId) {
+          if (this.resourcePlacementMode === 'select') this.resourcePlacementMode = 'single';
+          this._setSelectTool(false);
           this.activeResourceSkins[this.activeResourceType] = skinId;
           this._renderSidebarInspector();
           this._rebuildGhostPreviewMesh();
@@ -2430,11 +2481,19 @@ export class MapEditorApp {
       this.propCategoryFilter = btn.getAttribute('data-prop-cat-chip');
       this._renderSidebarInspector();
     }));
+    sb.querySelector('#btn-prop-cat-new')?.addEventListener('click', () => {
+      const name = normalizeGlbCategory(globalThis.prompt?.('Category name') || '');
+      if (!name || name === 'General') return;
+      this.propImportCategory = name;   // new imports land here; use the Category dropdown of a selected object to move existing ones
+      this.propCategoryFilter = name;
+      this._customEmptyCategories = [...new Set([...(this._customEmptyCategories || []), name])];
+      this.propSubTab = 'import';
+      this._renderSidebarInspector();
+    });
     sb.querySelectorAll('[data-prop-sub]').forEach((btn) => btn.addEventListener('click', () => {
       this.propSubTab = btn.getAttribute('data-prop-sub');
       this._renderSidebarInspector();
     }));
-    sb.querySelector('#select-prop-detail')?.addEventListener('change', (e) => this._setActivePropDetail(e.target.value));
     sb.querySelector('#select-prop-import-detail')?.addEventListener('change', (e) => { this.propImportDetail = e.target.value; });
     sb.querySelector('#input-prop-import-newcat')?.addEventListener('input', (e) => { this._propImportNewCat = e.target.value; });
     if (!this._thumbFillRunning) this._fillMissingPropThumbnails();
@@ -2447,6 +2506,9 @@ export class MapEditorApp {
         const propId = btn.getAttribute('data-prop-id');
         if (!propId) return;
         if (btn.hasAttribute('data-prop-lib')) this._ensureLibraryAssetInMap(loadGlbLibrary().find((e) => e.id === propId));
+        // clicking the card that is already in hand puts it down (nothing in hand = click on the map selects)
+        this.propPlacementMode = this.propPlacementMode === 'place' && this.activePropType === propId ? 'select' : 'place';
+        if (this.propPlacementMode === 'place') this._setSelectTool(false);
         this.activePropType = propId;
         const def = DECORATIVE_PROPS_CATALOG.find((p) => p.id === this.activePropType);
         if (def?.defaultColor) this.propColorHex = def.defaultColor;
@@ -2465,6 +2527,7 @@ export class MapEditorApp {
     if (propModeSelect) {
       propModeSelect.addEventListener('change', () => {
         this.propPlacementMode = propModeSelect.value || 'place';
+        if (this.propPlacementMode !== 'select') this._setSelectTool(false);
         this._renderSidebarInspector();
         this._rebuildGhostPreviewMesh();
       });
@@ -2645,6 +2708,7 @@ export class MapEditorApp {
     this.renderer.setSize(w, h);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.viewportEl.insertBefore(this.renderer.domElement, this.viewportEl.firstChild);
+    this._initPlacedGizmo();
 
     const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.9);
     this.scene.add(hemi);
@@ -2830,6 +2894,7 @@ export class MapEditorApp {
     this._rebuildResourcesGroup();
     this._rebuildPropsGroup();
     this._rebuildSpawnsGroup();
+    this._renderRightPanel?.();     // selection rings + gizmo follow the rebuilt meshes (undo / redo / load)
   }
 
   _computeVertexColorInto(vIdx, h, colAttr) {
@@ -2975,8 +3040,7 @@ export class MapEditorApp {
     if (!this.propsGroup) return;
     if (!p.id) p.id = `prop_${Date.now()}_${this._nextUidCounter++}`;
     const mesh = createDecorativePropMesh(p, this.mapState.customPropAssets);
-    const gy0 = this._sampleEditorGroundY(p.x, p.z);
-    mesh.position.set(p.x, p.propType === 'dock_pier' ? gy0 : Math.max(gy0, this.mapState.waterLevelMeters), p.z);   // objects on water sit on the surface
+    mesh.position.set(p.x, decorativePropWorldY(p, this._sampleEditorGroundY(p.x, p.z), this.mapState.waterLevelMeters), p.z);
     mesh.userData = { wx: p.x, wz: p.z, id: p.id };
     this.propsGroup.add(mesh);
     this._propMeshById.set(p.id, mesh);
@@ -3110,7 +3174,9 @@ export class MapEditorApp {
       if (this.waterToolMode === 'place_bridge' && !isInitialClick) return;
       this.applyWaterToolAt(wx, wz);
     } else if (this.activeMainTab === 'resources') {
-      if (isInitialClick) {
+      if (this.resourcePlacementMode === 'select' || this.selectTool) {
+        this._placedPointerAction(wx, wz, isInitialClick);
+      } else if (isInitialClick) {
         this.pushUndoSnapshot();
         this._lastScatterPos = { x: wx, z: wz };
         this.placeOrScatterResourceAt(wx, wz);
@@ -3126,7 +3192,9 @@ export class MapEditorApp {
         }
       }
     } else if (this.activeMainTab === 'props') {
-      if (isInitialClick || this.propPlacementMode === 'erase') {
+      if (this.propPlacementMode === 'select' || this.selectTool) {
+        this._placedPointerAction(wx, wz, isInitialClick);
+      } else if (isInitialClick || this.propPlacementMode === 'erase') {
         if (isInitialClick) this.pushUndoSnapshot();
         this.placeOrEraseDecorativePropAt(wx, wz);
       }
@@ -3150,6 +3218,9 @@ export class MapEditorApp {
       } else if (e.button === 1) {
         this._isMiddlePanning = true;
       } else if (e.button === 0) {
+        if (this._gizmoIsHot()) return;                       // grabbing a gizmo handle, not the map
+        this._lastModifiers = { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey };
+        if (this.selectTool && !['props', 'resources'].includes(this.activeMainTab)) return;   // ✋ outside the object tabs: nothing to pick
         this._isPointerDown = true;
         const pt = this._raycastTerrain(e.clientX, e.clientY);
         if (pt) this._handleViewportToolAction(pt, true);
@@ -3204,6 +3275,8 @@ export class MapEditorApp {
         this.terrainMesh.geometry.computeVertexNormals();
       }
       this._isPointerDown = false;
+      this._draggingPlaced = false;
+      this._finishMarquee?.();
       this._isRightOrbiting = false;
       this._isMiddlePanning = false;
     };
@@ -3221,12 +3294,20 @@ export class MapEditorApp {
     this._onKeyDown = (e) => {
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
       this._keysDown.add(e.code);
+      if (this._placedKeyDown(e)) return;
       if (e.code === 'KeyR' || e.code === 'KeyE') {
         e.preventDefault();
         this.rotateActiveGhostBy(15);
       } else if (e.code === 'KeyQ') {
         e.preventDefault();
         this.rotateActiveGhostBy(-15);
+      } else if (e.code === 'Delete' && this._selectedList().length) {
+        e.preventDefault();
+        this._deletePlaced();
+      } else if (e.code === 'Escape' && !this.bridgeStretchStart && this._putObjectDown()) {
+        // nothing in hand any more: clicks on the map select objects
+      } else if (e.code === 'Escape' && this._selectedList().length && !this.bridgeStretchStart) {
+        this._selectPlaced(null, null);
       } else if (e.code === 'Escape' && this.bridgeStretchStart) {
         this.bridgeStretchStart = null;
         this._renderSidebarInspector();
@@ -3315,6 +3396,7 @@ export class MapEditorApp {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('resize', this._onResize);
+    this._placedGizmo?.dispose?.();
     if (this.renderer) {
       this.renderer.dispose();
       this.renderer = null;
@@ -3327,3 +3409,5 @@ export class MapEditorApp {
     }
   }
 }
+
+Object.assign(MapEditorApp.prototype, placedObjectsMethods, placedGizmoMethods);

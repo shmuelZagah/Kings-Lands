@@ -25,7 +25,8 @@ import {
   sampleCustomMapVertexRgb,
   createTreeMeshBySkin,
   createMineMeshBySkin,
-  createDecorativePropMesh
+  createDecorativePropMesh,
+  decorativePropWorldY
 } from '../tools/map_editor/mapStateManager.js';
 
 export class TerrainRenderer {
@@ -555,8 +556,7 @@ export class TerrainRenderer {
       const pz = Number(p.z) || 2048;
       const py = toFloat(sampleTerrainHeightFx(toFx(px), toFx(pz), false, this.worldSize));
       const mesh = createDecorativePropMesh(p, customMap.customPropAssets || []);
-      const waterY = Number(customMap.waterLevelMeters);
-      mesh.position.set(px, p.propType === 'dock_pier' || !Number.isFinite(waterY) ? py : Math.max(py, waterY), pz);   // objects placed on water sit on the surface
+      mesh.position.set(px, decorativePropWorldY(p, py, customMap.waterLevelMeters), pz);
       this.decorativePropsGroup.add(mesh);
     }
     this.rootGroup.add(this.decorativePropsGroup);

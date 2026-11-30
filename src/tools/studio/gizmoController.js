@@ -11,6 +11,80 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 
+function configureLightGizmo(transformControls) {
+  const gizmo = transformControls?._gizmo;
+  if (!gizmo) return;
+  // Remove outer yellow screen ring ('E') and multi-axis sphere ('XYZE') so hover/select never floods the model in yellow
+  for (const bucket of [gizmo.gizmo?.rotate, gizmo.picker?.rotate]) {
+    if (!bucket?.children) continue;
+    for (let i = bucket.children.length - 1; i >= 0; i--) {
+      const ch = bucket.children[i];
+      if (ch?.name === 'E' || ch?.name === 'XYZE') {
+        bucket.remove(ch);
+        ch.geometry?.dispose?.();
+        ch.material?.dispose?.();
+      }
+    }
+  }
+  // Remove infinite helper axis lines that cut across the model/viewport
+  for (const helperGroup of Object.values(gizmo.helper || {})) {
+    if (!helperGroup?.children) continue;
+    for (let i = helperGroup.children.length - 1; i >= 0; i--) {
+      const ch = helperGroup.children[i];
+      helperGroup.remove(ch);
+      ch.geometry?.dispose?.();
+      ch.material?.dispose?.();
+    }
+  }
+  // Keep axis rings/arrows subtle and light
+  for (const group of Object.values(gizmo.gizmo || {})) {
+    if (!group?.children) continue;
+    for (const ch of group.children) {
+      const m = ch?.material;
+      if (!m) continue;
+      if (ch.name === 'X' || ch.name === 'Y' || ch.name === 'Z') {
+        m.opacity = 0.78;
+        m._opacity = 0.78;
+      } else if (ch.name === 'XY' || ch.name === 'YZ' || ch.name === 'XZ' || ch.name === 'XYZ') {
+        m.opacity = 0.22;
+        m._opacity = 0.22;
+      }
+    }
+  }
+}
+
+/** The lab's look of TransformControls (no screen ring / helper lines, soft handles) – used by the animation lab and the map editor. */
+export function createTransformGizmo(camera, domElement, scene, { size = 0.85, space = 'local', mode = 'rotate' } = {}) {
+  const transformControls = new TransformControls(camera, domElement);
+  transformControls.setSize(size);
+  transformControls.setSpace(space);
+  transformControls.setMode(mode);
+  configureLightGizmo(transformControls);
+  // three r169+: TransformControls is no longer an Object3D – its helper is what goes into the scene.
+  const root = typeof transformControls.getHelper === 'function' ? transformControls.getHelper() : transformControls;
+  scene.add(root);
+  return { transformControls, root };
+}
+
+/** Move / Rotate / Scale tool buttons – one markup + one highlight routine shared by the animation lab and the map editor. */
+const GIZMO_TOOL_DEFS = [
+  { mode: 'translate', icon: '✥', title: 'Move' },
+  { mode: 'rotate', icon: '⟳', title: 'Rotate' },
+  { mode: 'scale', icon: '⤢', title: 'Scale' }
+];
+export function gizmoToolsHtml({ keys = {}, hideScale = false, scaleTitle = '' } = {}) {
+  return GIZMO_TOOL_DEFS.map((t) => {
+    const title = t.mode === 'scale' && scaleTitle ? scaleTitle : `${t.title}${keys[t.mode] ? ` (${keys[t.mode]})` : ''}`;
+    const hide = t.mode === 'scale' && hideScale ? ' style="display:none"' : '';
+    return `<button type="button" data-gizmo="${t.mode}" class="st-gt flex h-8 w-8 items-center justify-center rounded text-base"${hide} title="${title}">${t.icon}</button>`;
+  }).join('');
+}
+export function paintGizmoTools(root, mode) {
+  root?.querySelectorAll('.st-gt').forEach((b) => {
+    b.className = `st-gt flex h-8 w-8 items-center justify-center rounded text-base ${b.dataset.gizmo === mode ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:bg-slate-700'}`;
+  });
+}
+
 export class GizmoController {
   constructor(camera, domElement, scene, callbacks = {}) {
     this.camera = camera;
@@ -34,16 +108,9 @@ export class GizmoController {
     this.orbit.maxDistance = 120;
     this.orbit.target.set(0, 1.1, 0);
 
-    this.transformControls = new TransformControls(this.camera, this.domElement);
-    this.transformControls.setSize(0.85);
-    this.transformControls.setSpace('local');
-    this.transformControls.setMode('rotate');
-    this._configureLightGizmo();
-    // three r169+: TransformControls is no longer an Object3D – its helper is what goes into the scene.
-    this._gizmoRoot = typeof this.transformControls.getHelper === 'function'
-      ? this.transformControls.getHelper()
-      : this.transformControls;
-    this.scene.add(this._gizmoRoot);
+    const g = createTransformGizmo(this.camera, this.domElement, this.scene);
+    this.transformControls = g.transformControls;
+    this._gizmoRoot = g.root;
 
     this.selectedObject = null;
     this.selectionHighlight = this._createJointMarker();
@@ -51,48 +118,6 @@ export class GizmoController {
 
     this._bindEvents();
     this.snapToCloseupView();
-  }
-
-  _configureLightGizmo() {
-    const gizmo = this.transformControls?._gizmo;
-    if (!gizmo) return;
-    // Remove outer yellow screen ring ('E') and multi-axis sphere ('XYZE') so hover/select never floods the model in yellow
-    for (const bucket of [gizmo.gizmo?.rotate, gizmo.picker?.rotate]) {
-      if (!bucket?.children) continue;
-      for (let i = bucket.children.length - 1; i >= 0; i--) {
-        const ch = bucket.children[i];
-        if (ch?.name === 'E' || ch?.name === 'XYZE') {
-          bucket.remove(ch);
-          ch.geometry?.dispose?.();
-          ch.material?.dispose?.();
-        }
-      }
-    }
-    // Remove infinite helper axis lines that cut across the model/viewport
-    for (const helperGroup of Object.values(gizmo.helper || {})) {
-      if (!helperGroup?.children) continue;
-      for (let i = helperGroup.children.length - 1; i >= 0; i--) {
-        const ch = helperGroup.children[i];
-        helperGroup.remove(ch);
-        ch.geometry?.dispose?.();
-        ch.material?.dispose?.();
-      }
-    }
-    // Keep axis rings/arrows subtle and light
-    for (const group of Object.values(gizmo.gizmo || {})) {
-      if (!group?.children) continue;
-      for (const ch of group.children) {
-        const m = ch?.material;
-        if (!m) continue;
-        if (ch.name === 'X' || ch.name === 'Y' || ch.name === 'Z') {
-          m.opacity = 0.78;
-          m._opacity = 0.78;
-        } else if (ch.name === 'XY' || ch.name === 'YZ' || ch.name === 'XZ' || ch.name === 'XYZ') {
-          m.opacity = 0.22;
-          m._opacity = 0.22;
-        }
-      }
-    }
   }
 
   _createJointMarker() {

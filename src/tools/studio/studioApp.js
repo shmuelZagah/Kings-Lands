@@ -26,7 +26,7 @@ import { modelProvider } from '../../render/modelProvider.js';
 import { buildSculptedArrowGeometry, spawn3DSpellEffect } from '../../render/worldEffectsRenderer.js';
 import { Animator3D } from '../../render/animator3d.js';
 import { SynthAudio } from '../../audio/synthAudio.js';
-import { GizmoController } from './gizmoController.js';
+import { GizmoController, gizmoToolsHtml, paintGizmoTools } from './gizmoController.js';
 import { TimelineEditor } from './timelineEditor.js';
 import { SandboxArena } from './sandboxArena.js';
 import { StudioStateManager } from './studioStateManager.js';
@@ -766,9 +766,7 @@ export class StudioApp {
           <main class="relative flex-1 h-full min-w-0 bg-slate-950 overflow-hidden flex flex-col">
             <div id="st-viewport" class="w-full flex-1 min-h-0"></div>
             <div id="st-gizmo-tools" class="absolute left-3 top-1/2 -translate-y-1/2 z-10 flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/90 p-1">
-              <button type="button" data-gizmo="translate" class="st-gt flex h-8 w-8 items-center justify-center rounded text-base" title="Move (W)">✥</button>
-              <button type="button" data-gizmo="rotate" class="st-gt flex h-8 w-8 items-center justify-center rounded text-base" title="Rotate (E)">⟳</button>
-              <button type="button" data-gizmo="scale" class="st-gt flex h-8 w-8 items-center justify-center rounded text-base" style="display:none" title="Scale (R) - Rig mode only: changes the size of the part">⤢</button>
+              ${gizmoToolsHtml({ keys: { translate: 'W', rotate: 'E', scale: 'R' }, hideScale: true, scaleTitle: 'Scale (R) - Rig mode only: changes the size of the part' })}
             </div>
             <div id="st-inspector-mount" class="absolute top-3 right-3 bottom-3 z-10 hidden pointer-events-none flex flex-col items-end"></div>
 
@@ -1256,9 +1254,7 @@ export class StudioApp {
 
   _syncGizmoTools() {
     const mode = this.gizmoController?.getMode?.();
-    this.rootContainer?.querySelectorAll('.st-gt').forEach((b) => {
-      b.className = `st-gt flex h-8 w-8 items-center justify-center rounded text-base ${b.dataset.gizmo === mode ? 'bg-sky-500 text-slate-950' : 'text-slate-300 hover:bg-slate-700'}`;
-    });
+    paintGizmoTools(this.rootContainer, mode);
   }
 
   // ================================================================== modal, health check, portraits

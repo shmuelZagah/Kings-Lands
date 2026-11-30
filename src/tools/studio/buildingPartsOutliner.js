@@ -6,14 +6,8 @@
 
 import { isPartEffectivelyActive, getBuildingLevelCount } from '../../data/buildingParts.js';
 
-const DETAIL_OPTIONS = [
-  { id: 'original', label: 'Original' },
-  { id: 'high', label: 'High · 16,000' },
-  { id: 'medium', label: 'Medium · 9,000' },
-  { id: 'low', label: 'Low · 4,000' },
-  { id: 'custom', label: 'Custom' }
-];
 import {
+  detailOptionsHtml,
   BUILDING_DETAIL_BUDGETS,
   DEFAULT_GLB_CATEGORIES,
   PRIMITIVE_SHAPES,
@@ -270,7 +264,8 @@ function buildTargetParentOptionsHtml(parts, selectedTargetId) {
 const EYE_OPEN_SVG = `<svg viewBox="0 0 16 16" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4-6.5-4-6.5-4z"/><circle cx="8" cy="8" r="2"/></svg>`;
 const EYE_OFF_SVG = `<svg viewBox="0 0 16 16" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 2l12 12M4.4 4.5C2.6 5.7 1.5 8 1.5 8s2.4 4 6.5 4c1.5 0 2.8-.4 3.9-1.1M7 4.1c.3 0 .6-.1 1-.1 4.1 0 6.5 4 6.5 4s-.9 1.6-2.4 2.8"/></svg>`;
 
-function renderTransformGridHtml(tr) {
+/** Position / rotation (all 3 axes) / scale grid; also used by the map editor. `locked(group, axisIndex)` greys out fields that do not apply. */
+export function renderTransformGridHtml(tr, { title = 'Transform (synced with Inspector)', locked = null } = {}) {
   const pos = tr?.pos || [0, 0, 0];
   const rotDeg = tr?.rotDeg || [0, 0, 0];
   const scale = tr?.scale || [1, 1, 1];
@@ -285,13 +280,13 @@ function renderTransformGridHtml(tr) {
       ${axes.map((a, i) => `
         <label class="flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1 py-0.5">
           <span class="text-[10px] font-bold ${a.cls}">${a.label}</span>
-          <input type="number" step="${step}" data-rig-tr="${group}" data-axis="${i}" value="${Number(vals[i] || 0).toFixed(dec)}" class="w-full min-w-0 bg-transparent text-[11px] text-slate-100 mono focus:outline-none" />
+          <input type="number" step="${step}" data-rig-tr="${group}" data-axis="${i}" value="${Number(vals[i] || 0).toFixed(dec)}" ${locked?.(group, i) ? 'disabled' : ''} class="w-full min-w-0 bg-transparent text-[11px] text-slate-100 mono focus:outline-none ${locked?.(group, i) ? 'opacity-30' : ''}" />
         </label>
       `).join('')}
     </div>`;
   return `
     <div class="flex flex-col gap-1 border-t border-slate-800 pt-2 mt-1">
-      <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Transform (synced with Inspector)</div>
+      <div class="text-[10px] font-semibold uppercase tracking-wide text-slate-400">${title}</div>
       ${row('pos', 'Position', pos, '0.05', 3)}
       ${row('rot', 'Rot (°)', rotDeg, '1', 1)}
       ${row('scl', 'Scale', scale, '0.05', 3)}
@@ -515,7 +510,7 @@ export function renderBuildingRigPanelHtml({
         ${num('maxLevel', sel.maxLevel, 1, 'min="1" placeholder="none"')}
         <label class="flex items-center gap-1 text-slate-300 cursor-pointer"><input data-part-field="enabled" type="checkbox" ${sel.enabled === false ? '' : 'checked'} class="accent-emerald-400"> enabled</label>
         ${sel.model?.type === 'glb' ? `${num('fitSize', sel.model.fitSize, 0.1, 'min="0.1"')}<span class="text-slate-500">size (m)</span>
-        <label class="flex items-center gap-1 text-slate-400" title="Polygon reduction applied when drawing this part (the stored model stays at full quality). Use Low for small or far-away objects.">Detail<select data-part-field="detail" class="rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-slate-100">${DETAIL_OPTIONS.map((o) => `<option value="${o.id}" ${(sel.model.detail || 'original') === o.id ? 'selected' : ''}>${o.label}</option>`).join('')}</select></label>
+        <label class="flex items-center gap-1 text-slate-400" title="Polygon reduction applied when drawing this part (the stored model stays at full quality). Use Low for small or far-away objects.">Detail<select data-part-field="detail" class="rounded border border-slate-600 bg-slate-800 px-1.5 py-0.5 text-slate-100">${detailOptionsHtml(sel.model.detail)}</select></label>
         ${sel.model.detail === 'custom' ? num('customBudget', sel.model.customBudget, 500, 'min="200"') : ''}` : ''}
         ${sel.model?.type === 'primitive' && sel.model?.primitive ? `<label class="flex items-center gap-1 text-slate-400">Color<input data-part-color="1" type="color" value="${escHtml(primColor)}" class="h-5 w-7 rounded border border-slate-600 bg-slate-800 cursor-pointer" /></label><span class="text-[10px] text-slate-500">(${escHtml(primShape)})</span>` : ''}
         ${isFire
