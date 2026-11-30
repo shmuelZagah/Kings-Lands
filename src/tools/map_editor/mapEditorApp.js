@@ -3022,9 +3022,14 @@ export class MapEditorApp {
   // ==========================================================================
   // INTERACTION & CAMERA CONTROLS
   // ==========================================================================
+  /** The drawn canvas (not the wrapper): mouse -> ray must be measured on what is actually rendered. */
+  _canvasRect() {
+    return (this.renderer?.domElement || this.viewportEl)?.getBoundingClientRect?.();
+  }
+
   _raycastTerrain(clientX, clientY) {
     if (!this.terrainMesh || !this.viewportEl) return null;
-    const rect = this.viewportEl.getBoundingClientRect();
+    const rect = this._canvasRect();
     this.mouseNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.mouseNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.mouseNdc, this.camera);
@@ -3271,6 +3276,11 @@ export class MapEditorApp {
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('resize', this._onResize);
+    // the viewport also changes size when a side panel shows / hides (tab switch): the canvas must follow, otherwise the mouse and the brush drift apart
+    if (typeof ResizeObserver !== 'undefined') {
+      this._resizeObserver = new ResizeObserver(() => this._onResize());
+      this._resizeObserver.observe(this.viewportEl);
+    }
   }
 
   _animate() {
@@ -3330,6 +3340,7 @@ export class MapEditorApp {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('resize', this._onResize);
+    this._resizeObserver?.disconnect();
     this._placedGizmo?.dispose?.();
     if (this.renderer) {
       this.renderer.dispose();

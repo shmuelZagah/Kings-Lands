@@ -9,7 +9,7 @@
 The graphic gizmo, box select, copy / paste and groups live in placedGizmo.js.
  */
 import * as THREE from 'three';
-import { DECORATIVE_PROPS_CATALOG } from './mapStateManager.js';
+import { DECORATIVE_PROPS_CATALOG, RESOURCE_SKINS_CATALOG } from './mapStateManager.js';
 import { escHtml as esc } from '../studio/buildingPartsOutliner.js';
 import { transformBarRow } from '../studio/inspectorPanel.js';
 import { detailOptionsHtml, loadGlbLibrary, normalizeGlbCategory, upsertGlbLibraryEntry } from '../studio/buildingGlbLibrary.js';
@@ -44,7 +44,16 @@ export const placedObjectsMethods = {
       const a = (this.mapState.customPropAssets || []).find((x) => x.id === o.propType);
       return a?.name || DECORATIVE_PROPS_CATALOG.find((p) => p.id === o.propType)?.name || o.propType;
     }
-    return kind === 'tree' ? `🌲 ${o.skinId || 'tree'}` : `⛏ ${o.type || 'mine'} · ${o.skinId || ''}`;
+    return this._placedFolderName(kind, o);
+  },
+
+  /** Default folder of a resource: kind + skin (e.g. "🌲 Royal Emerald Pine"). */
+  _placedFolderName(kind, o) {
+    const type = kind === 'tree' ? 'wood' : (o.type || 'coins');
+    const skins = [...(RESOURCE_SKINS_CATALOG[type] || []), ...(this.mapState.customResourceSkins?.[type] || [])];
+    const skin = skins.find((k) => k.id === o.skinId);
+    const name = skin?.name || o.skinId || '';
+    return kind === 'tree' ? `🌲 ${name || 'Trees'}` : `⛏ ${type}${name ? ` · ${name}` : ''}`;
   },
 
   /** Esc: drop the object in hand (place / scatter / erase mode -> select mode). Returns true if something was put down. */
@@ -106,10 +115,11 @@ export const placedObjectsMethods = {
     return (this.mapState.customPropAssets || []).find((a) => a.id === d.propType && a.kind === 'glb_textured') || null;
   },
 
-  _placedGroupNames() {
+  /** Group names of the current tab (Objects and Resources keep separate folders). `all` also counts the other tab, for unique names. */
+  _placedGroupNames(all = false) {
     const out = new Set();
-    for (const kind of ['prop', 'tree', 'mine']) for (const o of this._placedArray(kind)) if (o.group) out.add(o.group);
-    for (const g of this._emptyGroups || []) out.add(g);    // groups made with the + button, still without members
+    for (const kind of all ? ['prop', 'tree', 'mine'] : tabKinds(this.activeMainTab)) for (const o of this._placedArray(kind)) if (o.group) out.add(o.group);
+    for (const [g, tab] of this._emptyGroups || []) if (all || tab === this.activeMainTab) out.add(g);   // made with the + button, still without members
     return out;
   },
 
@@ -152,7 +162,40 @@ export const placedObjectsMethods = {
     this._renderRightPanel();
   },
 
+  /** What is under the mouse: a ray through the object meshes first, then the nearest object centre within a few pixels. undefined = no screen to measure on. */
+  _pickPlacedOnScreen() {
+    const rect = this._canvasRect?.();
+    if (!rect || !rect.width || !this.camera || !this.raycaster || !Number.isFinite(this._lastMouseX)) return undefined;
+    const kinds = tabKinds(this.activeMainTab);
+    const owner = new Map();
+    for (const kind of kinds) for (const [id, mesh] of this._placedMeshMap(kind)) owner.set(mesh, { kind, id });
+    if (!owner.size) return null;
+    this.mouseNdc.x = ((this._lastMouseX - rect.left) / rect.width) * 2 - 1;
+    this.mouseNdc.y = -((this._lastMouseY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.mouseNdc, this.camera);
+    const hits = this.raycaster.intersectObjects([...owner.keys()], true);
+    for (const h of hits) {
+      let n = h.object;
+      while (n && !owner.has(n)) n = n.parent;
+      if (n) return owner.get(n);
+    }
+    // thin / far objects: closest projected centre within 22 px
+    let best = null;
+    let bestD = 22;
+    const v = new THREE.Vector3();
+    for (const [mesh, ref] of owner) {
+      v.copy(mesh.position).y += 1.5;
+      v.project(this.camera);
+      if (v.z > 1) continue;
+      const d = Math.hypot((v.x * 0.5 + 0.5) * rect.width + rect.left - this._lastMouseX, (-v.y * 0.5 + 0.5) * rect.height + rect.top - this._lastMouseY);
+      if (d < bestD) { best = ref; bestD = d; }
+    }
+    return best;
+  },
+
   _pickPlacedAt(wx, wz) {
+    const onScreen = this._pickPlacedOnScreen();
+    if (onScreen !== undefined) return onScreen;
     let best = null;
     let bestD = Infinity;
     for (const kind of tabKinds(this.activeMainTab)) {
@@ -341,8 +384,11 @@ export const placedObjectsMethods = {
     const byGroup = new Map();
     for (const name of this._placedGroupNames()) byGroup.set(name, []);
     const loose = [];
+    const auto = new Map();       // resources: default folders by kind + skin until the player moves them into a group of their own
     for (const kind of kinds) for (const o of this._placedArray(kind)) {
-      if (o.group) { if (!byGroup.has(o.group)) byGroup.set(o.group, []); byGroup.get(o.group).push({ kind, o }); } else loose.push({ kind, o });
+      if (o.group) { if (!byGroup.has(o.group)) byGroup.set(o.group, []); byGroup.get(o.group).push({ kind, o }); }
+      else if (kind === 'prop') loose.push({ kind, o });
+      else { const n = this._placedFolderName(kind, o); if (!auto.has(n)) auto.set(n, []); auto.get(n).push({ kind, o }); }
     }
     if (!this._collapsedPlaced) this._collapsedPlaced = new Set();
     const rowHtml = ({ kind, o }) => {
@@ -359,10 +405,17 @@ export const placedObjectsMethods = {
         <div data-po-head="${esc(name)}" data-po-drop="${esc(name)}" class="flex w-full items-center gap-1 rounded px-1 py-0.5 text-[11px] font-extrabold text-amber-200 hover:bg-slate-800 cursor-pointer"><span data-po-fold="${esc(name)}" class="w-4 text-slate-500">${open ? '▾' : '▸'}</span><span class="min-w-0 flex-1 truncate" data-po-rename="group:${esc(name)}">📁 ${esc(name)}</span><span class="font-normal text-slate-500">${items.length}</span></div>
         <div class="ml-3">${open ? cap(items) : ''}</div></div>`;
     }).join('');
+    const autoHtml = [...auto.entries()].map(([name, items]) => {
+      const key = `auto:${name}`;
+      const open = !this._collapsedPlaced.has(key);
+      return `<div>
+        <div data-po-auto="${esc(name)}" data-po-drop="" class="flex w-full items-center gap-1 rounded px-1 py-0.5 text-[11px] font-extrabold text-slate-200 hover:bg-slate-800 cursor-pointer"><span data-po-fold="${esc(key)}" class="w-4 text-slate-500">${open ? '▾' : '▸'}</span><span class="min-w-0 flex-1 truncate">${esc(name)}</span><span class="font-normal text-slate-500">${items.length}</span></div>
+        <div class="ml-3">${open ? cap(items) : ''}</div></div>`;
+    }).join('');
     const actions = [['newgroup', '📁+', 'New group'], ['group', '📁', 'Group the selection (Ctrl+G)'], ['ungroup', '🗂', 'Ungroup (Ctrl+Shift+G)'], ['copy', '⧉', 'Copy (Ctrl+C)'], ['paste', '📋', 'Paste at the cursor (Ctrl+V)'], ['dup', '➕', 'Duplicate (Ctrl+D)'], ['all', '☑', 'Select all (Ctrl+A)']]
       .map(([act, icon, tip]) => `<button type="button" data-po-act="${act}" title="${tip}" class="flex h-7 flex-1 items-center justify-center rounded border border-slate-700 bg-slate-900 text-xs hover:bg-slate-700 cursor-pointer">${icon}</button>`).join('');
     const treeHtml = `<div class="flex gap-1">${actions}</div>
-      <div data-po-drop="" data-po-tree class="min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">${groupsHtml}${cap(loose)}</div>`;
+      <div data-po-drop="" data-po-tree class="min-h-0 flex-1 space-y-0.5 overflow-y-auto pr-1">${groupsHtml}${autoHtml}${cap(loose)}</div>`;
 
     const tabBtn = (id, label) => `<button type="button" data-po-tab="${id}" class="flex-1 border-b-2 py-1 text-[11px] font-extrabold cursor-pointer ${tab === id ? 'border-amber-400 text-amber-300' : 'border-transparent text-slate-500 hover:text-slate-300'}">${label}</button>`;
     el.innerHTML = `
@@ -449,6 +502,22 @@ export const placedObjectsMethods = {
         this._selectMany(this._groupMembers(name));
         this._openPlacedMenu(e.clientX, e.clientY, { type: 'group', name });
       });
+    });
+    el.querySelectorAll('[data-po-auto]').forEach((h) => {
+      const name = h.getAttribute('data-po-auto');
+      h.addEventListener('click', (e) => {
+        const fold = e.target.closest('[data-po-fold]');
+        if (fold) {
+          const k = fold.getAttribute('data-po-fold');
+          if (this._collapsedPlaced.has(k)) this._collapsedPlaced.delete(k); else this._collapsedPlaced.add(k);
+          this._renderRightPanel();
+          return;
+        }
+        const all = [];
+        for (const kind of tabKinds(this.activeMainTab)) for (const o of this._placedArray(kind)) if (!o.group && this._placedFolderName(kind, o) === name) all.push({ kind, id: this._placedIdOf(kind, o) });
+        this._selectMany(all);
+      });
+      h.addEventListener('contextmenu', (e) => { e.preventDefault(); h.click(); this._openPlacedMenu(e.clientX, e.clientY, { type: 'blank' }); });
     });
     el.querySelector('[data-po-tree]')?.addEventListener('contextmenu', (e) => {
       if (e.target.closest('[data-po-row],[data-po-head]')) return;

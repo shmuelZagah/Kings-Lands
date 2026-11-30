@@ -67,7 +67,8 @@ export function applyPivotDelta(starts, mode, pivot, startPivot) {
       const s = starts[i];
       const base = Number(s.d.scale) || 1;
       const k = Array.isArray(s.d.scaleXYZ) ? s.d.scaleXYZ : [1, 1, 1];
-      const f = s.kind === 'prop' && single ? [pivot.scale.x, pivot.scale.y, pivot.scale.z] : [pivot.scale.x, pivot.scale.x, pivot.scale.x];
+      const dragged = [pivot.scale.x, pivot.scale.y, pivot.scale.z].reduce((a, b) => (Math.abs(b - 1) > Math.abs(a - 1) ? b : a));   // any handle gives a uniform size
+      const f = s.kind === 'prop' && single ? [pivot.scale.x, pivot.scale.y, pivot.scale.z] : [dragged, dragged, dragged];
       const vec = [0, 1, 2].map((a) => Math.max(0.05, base * (Number(k[a]) || 1) * f[a]));
       if (!single) {
         const ox = s.d.x - cx;
@@ -157,7 +158,7 @@ export const placedGizmoMethods = {
     tc.showY = full || tc.getMode() === 'rotate';
     if (tc.getMode() === 'rotate' && !full) { tc.showX = false; tc.showZ = false; }
     if (tc.getMode() === 'translate' && !list.every((p) => p.kind === 'prop')) tc.showY = false;
-    if (tc.getMode() === 'scale' && !full) { tc.showX = false; tc.showY = false; tc.showZ = false; }
+    if (tc.getMode() === 'scale') { tc.showX = tc.showY = tc.showZ = true; }      // three hides the centre cube unless all axes are on
     tc.attach(pivot);
   },
 
@@ -229,7 +230,7 @@ export const placedGizmoMethods = {
     if (this._marqueeEl) this._marqueeEl.style.display = 'none';
     if (!m) return;
     if (!m.moved) { if (!m.add) this._selectPlaced(null, null); return; }
-    const r = this.viewportEl.getBoundingClientRect();
+    const r = this._canvasRect();
     const xa = Math.min(m.x0, this._lastMouseX);
     const xb = Math.max(m.x0, this._lastMouseX);
     const ya = Math.min(m.y0, this._lastMouseY);
@@ -299,7 +300,7 @@ export const placedGizmoMethods = {
   },
 
   _uniqueGroupName(base) {
-    const names = this._placedGroupNames();
+    const names = this._placedGroupNames(true);
     if (!names.has(base)) return base;
     let i = 2;
     while (names.has(`${base} ${i}`)) i++;
@@ -333,7 +334,7 @@ export const placedGizmoMethods = {
   /** An empty folder (the + button) – lives until objects are put in or it is removed. */
   _newEmptyGroup() {
     const name = this._uniqueGroupName('Group');
-    (this._emptyGroups = this._emptyGroups || new Set()).add(name);
+    (this._emptyGroups = this._emptyGroups || new Map()).set(name, this.activeMainTab);
     this._rightTab = 'tree';
     this._pendingRename = `group:${name}`;
     return name;
@@ -342,17 +343,16 @@ export const placedGizmoMethods = {
   _renameGroup(from, to) {
     const name = String(to || '').trim();
     if (!name || name === from) return;
-    if (this._emptyGroups?.delete(from)) this._emptyGroups.add(name);
-    const members = [];
-    for (const kind of ['prop', 'tree', 'mine']) for (const o of this._placedArray(kind)) if (o.group === from) members.push({ data: o });
+    const tab = this._emptyGroups?.get(from);
+    if (tab && this._emptyGroups.delete(from)) this._emptyGroups.set(name, tab);
+    const members = this._groupMembers(from).map(({ kind, id }) => this._getPlaced({ kind, id }));
     if (members.length) this._setGroupOf(members, name);
   },
 
   /** Removes the folder; its objects go back to the loose list. */
   _dissolveGroup(name) {
     this._emptyGroups?.delete(name);
-    const members = [];
-    for (const kind of ['prop', 'tree', 'mine']) for (const o of this._placedArray(kind)) if (o.group === name) members.push({ data: o });
+    const members = this._groupMembers(name).map(({ kind, id }) => this._getPlaced({ kind, id }));
     if (members.length) this._setGroupOf(members, '');
     else this._renderRightPanel();
   },
