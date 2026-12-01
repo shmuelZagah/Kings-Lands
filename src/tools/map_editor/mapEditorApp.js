@@ -17,7 +17,6 @@ import * as THREE from 'three';
 import { placedObjectsMethods } from './placedObjectsPanel.js';
 import { placedGizmoMethods } from './placedGizmo.js';
 import { propHitboxMethods } from './propHitboxes.js';
-import { hasColliders } from '../../data/colliders.js';
 import { initGlbLibrary, loadGlbLibrary, upsertGlbLibraryEntry, getGlbLibraryCategories, normalizeGlbCategory, deleteGlbCategory, deleteGlbLibraryEntry, detailOptionsHtml } from '../studio/buildingGlbLibrary.js';
 import { assetMemoryManager } from '../../data/assetMemoryManager.js';
 import { toFx, toFloat } from '../../core/fx.js';
@@ -1049,7 +1048,9 @@ export class MapEditorApp {
     if (entry?.hash) {
       for (const a of this.mapState.customPropAssets || []) if (a.hash === entry.hash) this.deleteCustomPropAsset(a.id);
     }
+    if (this.activePropType === assetId) { this.propPlacementMode = 'select'; this._rebuildGhostPreviewMesh?.(); }
     this._renderSidebarInspector?.();
+    this._renderRightPanel?.();
   }
 
   /** Quality of the selected object (render-time reduction; the stored file is never degraded). */
@@ -1593,6 +1594,7 @@ export class MapEditorApp {
         this.bridgeStretchStart = null;
         this._updateMainTabStyles();
         this._renderSidebarInspector();
+        this._renderRightPanel();
         this._rebuildGhostPreviewMesh();
       });
     });
@@ -2028,7 +2030,6 @@ export class MapEditorApp {
         }))
       ];
       const allCats = [...new Set(['Built-in', ...getGlbLibraryCategories(libEntries), ...(this._customEmptyCategories || [])])];
-      const allCatsNoBuiltin = allCats.filter((c) => c !== 'Built-in');
       const q = (this.propSearch || '').trim().toLowerCase();
       const catFilter = this.propCategoryFilter || 'All';
       const sub = this.propSubTab === 'import' ? 'import' : 'obj';
@@ -2039,7 +2040,6 @@ export class MapEditorApp {
         const preview = imgSrc
           ? `<img src="${imgSrc}" class="w-full h-full object-contain rounded" alt="" />`
           : (p.isCustom || p.isLibraryOnly ? '<div class="text-2xl">📦</div>' : renderDecorativePropThumbnailSvg(p));
-        const removable = p.isCustom || p.isLibraryOnly;
         return `
           <div class="group relative" title="${p.name}">
             <button type="button" data-prop-id="${p.id}" ${p.isLibraryOnly ? 'data-prop-lib="1"' : ''}
@@ -2047,9 +2047,6 @@ export class MapEditorApp {
               <div class="flex h-14 w-full items-center justify-center overflow-hidden">${preview}</div>
               <span class="w-full truncate text-center text-[9px] font-semibold ${isSel ? 'text-amber-200' : 'text-slate-400'}">${p.name}</span>
             </button>
-            ${p.isLibraryOnly ? '' : `<button type="button" data-card-hitbox="${p.id}" title="Hitbox: edit the collision boxes of this object" class="absolute -left-1.5 -top-1.5 z-10 flex h-5 w-5 items-center justify-center rounded-full border ${hasColliders(this.mapState.propColliders?.[p.id]) ? 'border-sky-400 bg-sky-500/30 text-sky-200' : 'border-slate-600 bg-slate-900 text-slate-400'} text-[11px] font-bold hover:bg-sky-500/40 cursor-pointer">▣</button>`}
-            ${removable ? `<select data-card-cat="${p.id}" title="Category of this object" class="absolute inset-x-1 bottom-4 z-10 hidden rounded border border-slate-600 bg-slate-950/95 px-0.5 py-0 text-[9px] font-bold text-slate-100 group-hover:block cursor-pointer">${allCatsNoBuiltin.map((c) => `<option ${c === p.category ? 'selected' : ''}>${c}</option>`).join('')}</select>` : ''}
-            ${removable ? `<button type="button" data-del-custom-prop="${p.id}" title="Delete from the maps list and the shared library" class="absolute -right-1 -top-1 z-10 flex h-4 w-4 items-center justify-center rounded-full border border-slate-600 bg-slate-900 text-[9px] font-bold text-rose-400 hover:bg-rose-500/30 cursor-pointer">✕</button>` : ''}
           </div>`;
       };
       const tabBtn = (id, label) => `<button type="button" data-prop-sub="${id}" class="px-1 pb-0.5 text-[11px] font-extrabold cursor-pointer border-b-2 ${sub === id ? 'border-purple-400 text-purple-200' : 'border-transparent text-slate-400 hover:text-slate-200'}">${label}</button>`;
@@ -2435,8 +2432,6 @@ export class MapEditorApp {
       this.propCategoryFilter = btn.getAttribute('data-prop-cat-chip');
       this._renderSidebarInspector();
     }));
-    sb.querySelectorAll('[data-card-hitbox]').forEach((btn) => btn.addEventListener('click', (e) => { e.stopPropagation(); this._openHitboxLab(btn.getAttribute('data-card-hitbox')); }));
-    sb.querySelectorAll('[data-card-cat]').forEach((sel) => sel.addEventListener('change', () => this._setPropAssetCategory(sel.getAttribute('data-card-cat'), sel.value)));
     sb.querySelector('#btn-prop-cat-new')?.addEventListener('click', () => {
       const name = normalizeGlbCategory(globalThis.prompt?.('Category name') || '');
       if (!name || name === 'General') return;
@@ -2470,13 +2465,6 @@ export class MapEditorApp {
         if (def?.defaultColor) this.propColorHex = def.defaultColor;
         this._renderSidebarInspector();
         this._rebuildGhostPreviewMesh();
-      });
-    });
-    sb.querySelectorAll('[data-del-custom-prop]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const propId = btn.getAttribute('data-del-custom-prop');
-        if (propId) this.deleteObjectEverywhere(propId);
       });
     });
     const propModeSelect = sb.querySelector('#select-prop-mode');

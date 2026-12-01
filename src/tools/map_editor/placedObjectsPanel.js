@@ -13,7 +13,7 @@ import { DECORATIVE_PROPS_CATALOG, RESOURCE_SKINS_CATALOG } from './mapStateMana
 import { escHtml as esc } from '../studio/buildingPartsOutliner.js';
 import { hasColliders } from '../../data/colliders.js';
 import { transformBarRow } from '../studio/inspectorPanel.js';
-import { detailOptionsHtml, loadGlbLibrary, normalizeGlbCategory, upsertGlbLibraryEntry } from '../studio/buildingGlbLibrary.js';
+import { detailOptionsHtml, getGlbLibraryCategories, loadGlbLibrary, normalizeGlbCategory, upsertGlbLibraryEntry } from '../studio/buildingGlbLibrary.js';
 
 const ROW_CAP = 150;
 function tabKinds(tab) {
@@ -100,6 +100,7 @@ export const placedObjectsMethods = {
     const lib = loadGlbLibrary().find((e) => e.id === assetId);
     if (lib) upsertGlbLibraryEntry({ ...lib, category: cat });
     this._renderSidebarInspector?.();
+    this._renderRightPanel?.();
   },
 
   /** Quality of the selected objects only (each placed object keeps its own, the source object's default is untouched). */
@@ -384,6 +385,8 @@ export const placedObjectsMethods = {
         </div>`;
     }
 
+    else if (this.activeMainTab === 'props' && this.propPlacementMode === 'place' && this.activePropType) infoHtml = this._handCardHtml(this.activePropType, inp);
+
     // tree: your own groups (folders, also empty ones) first, then every other object in a flat list
     const byGroup = new Map();
     for (const name of this._placedGroupNames()) byGroup.set(name, []);
@@ -426,6 +429,23 @@ export const placedObjectsMethods = {
       <div class="flex items-center border-b border-slate-800">${tabBtn('info', '🛈 Info')}${tabBtn('tree', `🌳 Tree <span class="font-normal text-slate-500">${total}</span>`)}${this.activeMainTab === 'props' ? `<button type="button" data-po-showhb title="Show / hide hitboxes on the map" class="mx-1 rounded border px-1.5 py-0.5 text-[11px] font-bold cursor-pointer ${this.showHitboxes ? 'border-sky-400 bg-sky-500 text-slate-950' : 'border-slate-600 text-slate-400 hover:bg-slate-800'}">▣</button>` : ''}</div>
       ${tab === 'info' ? `<div class="min-h-0 flex-1 overflow-y-auto pr-1">${infoHtml}</div>` : treeHtml}`;
     this._bindRightPanel(el);
+  },
+
+  /** Info card of the object type held in the hand (picked in the palette, not placed yet): hitbox, category, delete everywhere. */
+  _handCardHtml(propId, inp) {
+    const lib = loadGlbLibrary();
+    const asset = (this.mapState.customPropAssets || []).find((a) => a.id === propId);
+    const entry = lib.find((e) => e.id === propId);
+    const own = Boolean(asset || entry);                      // built-in catalog objects can't be recategorised or deleted
+    const cat = normalizeGlbCategory(asset?.category || entry?.category);
+    const cats = [...new Set([...getGlbLibraryCategories(lib), ...(this._customEmptyCategories || []), cat])];
+    const n = this._propColliders(propId).length;
+    return `<div class="space-y-1.5 rounded-lg border border-amber-400/50 bg-slate-950/80 p-2">
+        <div class="flex items-center gap-1.5"><span class="min-w-0 flex-1 truncate text-[12px] font-extrabold text-amber-200">${esc(this._propDisplayName(propId))}</span>
+          ${own ? `<button type="button" data-po-hand-del="${esc(propId)}" title="Delete from this map, the shared library and every placed copy" class="rounded border border-rose-500/60 bg-rose-950/60 px-2 py-0.5 text-[11px] font-extrabold text-rose-200 hover:bg-rose-800/70 cursor-pointer">✕</button>` : ''}</div>
+        ${own ? `<select data-po-hand-cat title="Category" class="${inp}">${cats.map((c) => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
+        <button type="button" data-po-hitbox="${esc(propId)}" class="w-full rounded border ${n ? 'border-sky-500/60 text-sky-200' : 'border-slate-600 text-slate-300'} bg-slate-900 py-1 text-[11px] font-bold hover:bg-slate-700 cursor-pointer">▣ Hitbox ${n ? `(${n})` : ''}</button>
+      </div>`;
   },
 
   /** Swaps a name for a text field; Enter / click away keeps it, Esc cancels. */
@@ -541,6 +561,8 @@ export const placedObjectsMethods = {
     on_(el, '[data-po-del]', 'click', () => this._deletePlaced());
     on_(el, '[data-po-showhb]', 'click', () => this._setShowHitboxes(!this.showHitboxes));
     on_(el, '[data-po-hitbox]', 'click', (e) => this._openHitboxLab(e.currentTarget.getAttribute('data-po-hitbox')));
+    on_(el, '[data-po-hand-cat]', 'change', (e) => this._setPropAssetCategory(this.activePropType, e.target.value));
+    on_(el, '[data-po-hand-del]', 'click', (e) => this.deleteObjectEverywhere(e.currentTarget.getAttribute('data-po-hand-del')));
     on_(el, '[data-po-detail]', 'change', (e) => this._setPlacedDetail(this._selectedList(), e.target.value));
     if (this._pendingRename) { const k = this._pendingRename; this._pendingRename = null; this._startRename(k, false); return; }
     const p = this._getPlaced();
