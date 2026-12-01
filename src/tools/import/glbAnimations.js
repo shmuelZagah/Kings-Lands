@@ -8,6 +8,7 @@
 
 import { quatCanonical, quatInvert, quatMultiply, quatNormalize, quatSlerp, quatToEulerXYZ, eulerXYZToQuat } from '../studio/rotationMath.js';
 import { classifyBoneName } from './glbToUnit.js';
+import { simplifyTrack } from './keySimplify.js';
 
 export const IMPORTABLE_CLIP_SLOTS = Object.freeze([
   { id: '', label: '— Skip / Do not import —' },
@@ -233,6 +234,28 @@ function rotateVecByQuat(v, q) {
  * rotation away from the animation's rest pose, applied to the character's rest pose in world space, and only then turned back into
  * the character's local delta. Same axes -> same result as the local formula; different axes -> still correct.
  */
+const vNorm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const vDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const vCross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const quatAxisAngle = (axis, a) => { const s = Math.sin(a / 2); return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(a / 2)]; };
+/** Shortest rotation taking unit vector a onto unit vector b. */
+function quatArc(a, b) {
+  const d = vDot(a, b);
+  if (d > 0.999999) return [0, 0, 0, 1];
+  if (d < -0.999999) {
+    const ax = vNorm(Math.abs(a[0]) < 0.9 ? vCross(a, [1, 0, 0]) : vCross(a, [0, 1, 0]));
+    return quatAxisAngle(ax, Math.PI);
+  }
+  const c = vCross(a, b);
+  return quatNormalize([c[0], c[1], c[2], 1 + d]);
+}
+/** Rotation angle of q about the (unit) axis n, ignoring the swing part. */
+function twistAngleAbout(q, n) {
+  const p = q[0] * n[0] + q[1] * n[1] + q[2] * n[2];
+  return 2 * Math.atan2(p, q[3]);
+}
+const POSE_MISMATCH_RAD = (8 * Math.PI) / 180;
+
 function createSkinnedRotationRetargeter(animScene, srcAnim, unitDef, byBone, rotYRad) {
   const animNodes = animScene.nodes || [];
   const rotChByNode = new Map();
@@ -270,6 +293,38 @@ function createSkinnedRotationRetargeter(animScene, srcAnim, unitDef, byBone, ro
   };
   const yq = rotYRad ? [0, Math.sin(rotYRad / 2), 0, Math.cos(rotYRad / 2)] : null;
   const yqInv = yq ? quatInvert(yq) : null;
+  const childrenOf = new Map();
+  for (const b of unitDef.skeleton.bones || []) if (b.parent) { if (!childrenOf.has(b.parent)) childrenOf.set(b.parent, []); childrenOf.get(b.parent).push(b); }
+  const AIM_PARTS = new Set(['arm', 'forearm', 'leg', 'shin']);
+  const aimCache = new Map();
+  /** For limbs whose rest direction differs from the animation's: both "toward the next joint" directions in their own frames. */
+  const aimInfo = (name, bucket) => {
+    if (aimCache.has(name)) return aimCache.get(name);
+    let res = null;
+    const b = bones.get(name);
+    const cls = classifyBoneName(b?.rawName || name, true);
+    const isShoulder = /shoulder|clavicle|collar/.test(cls.compact || '');
+    if (b && (AIM_PARTS.has(cls.part) || isShoulder)) {
+      let kid = null;
+      for (const c of childrenOf.get(name) || []) {
+        const cb = byBone.get(c.name);
+        if (!cb) continue;
+        const len = Math.hypot(c.pos?.[0] || 0, c.pos?.[1] || 0, c.pos?.[2] || 0);
+        if (!kid || len > kid.len) kid = { c, cb, len };
+      }
+      const at = kid ? animNodes[kid.cb.node.index]?.translation : null;
+      if (kid && kid.len > 1e-5 && at && Math.hypot(at[0], at[1], at[2]) > 1e-9) {
+        const animChildDir = vNorm(at);
+        const charChildDir = vNorm(kid.c.pos);
+        const dirA0 = vNorm(rotateVecByQuat(animChildDir, animWorld(bucket.node.index, null)));
+        const dirC0 = vNorm(rotateVecByQuat(charChildDir, charRestWorld(name)));
+        const dirA0y = yq ? rotateVecByQuat(dirA0, yq) : dirA0;
+        if (Math.acos(Math.max(-1, Math.min(1, vDot(dirA0y, dirC0)))) > POSE_MISMATCH_RAD) res = { animChildDir, charChildDir };
+      }
+    }
+    aimCache.set(name, res);
+    return res;
+  };
   const charCache = new Map();
   const charWorld = (name, t) => {
     const key = `${t}|${name}`;
@@ -277,11 +332,36 @@ function createSkinnedRotationRetargeter(animScene, srcAnim, unitDef, byBone, ro
     if (q) return q;
     const b = bones.get(name);
     const bucket = byBone.get(name);
-    if (bucket) {
+    const aim = bucket ? aimInfo(name, bucket) : null;
+    if (aim) {
+      // Pose-independent: the limb must POINT where the animation's limb points at time t (the character may stand in a
+      // different rest pose than the animation file, e.g. T-pose vs arms-down), keeping the animation's twist.
       const idx = bucket.node.index;
-      let d = quatMultiply(animWorld(idx, t), quatInvert(animWorld(idx, null)));        // world rotation away from the animation's rest
-      if (yq) d = quatMultiply(quatMultiply(yq, d), yqInv);                              // "animation faces backwards"
-      q = quatNormalize(quatMultiply(d, charRestWorld(name)));
+      let dirA = vNorm(rotateVecByQuat(aim.animChildDir, animWorld(idx, t)));
+      if (yq) dirA = rotateVecByQuat(dirA, yq);
+      const cw0 = charRestWorld(name);
+      const dirC0 = vNorm(rotateVecByQuat(aim.charChildDir, cw0));
+      let d = quatMultiply(animWorld(idx, t), quatInvert(animWorld(idx, null)));
+      if (yq) d = quatMultiply(quatMultiply(yq, d), yqInv);
+      const twist = twistAngleAbout(d, dirC0);
+      q = quatNormalize(quatMultiply(quatMultiply(quatArc(dirC0, dirA), quatAxisAngle(dirC0, twist)), cw0));
+    } else if (bucket) {
+      const idx = bucket.node.index;
+      const par = animNodes[idx]?.parent ?? -1;
+      const A0 = animWorld(idx, null);
+      const K = quatMultiply(quatInvert(yq ? quatMultiply(yq, A0) : A0), charRestWorld(name));   // animation bone frame -> character bone frame
+      if (b?.parent && bones.has(b.parent) && par >= 0) {
+        // Parent-relative: the bone keeps its own rest bend against its (already moved) parent and adds only the animation's local change.
+        // (Otherwise a hand / finger / head would keep its absolute rest orientation while the arm swings away from it.)
+        const rel = (tt) => quatMultiply(quatInvert(animWorld(par, tt)), animWorld(idx, tt));
+        const delta = quatMultiply(quatInvert(rel(null)), rel(t));
+        const dl = quatNormalize(quatMultiply(quatMultiply(quatInvert(K), delta), K));
+        q = quatNormalize(quatMultiply(quatMultiply(charWorld(b.parent, t), quatNormalize(b.q || IDQ)), dl));
+      } else {
+        let d = quatMultiply(animWorld(idx, t), quatInvert(A0));                          // root: world rotation away from the animation's rest
+        if (yq) d = quatMultiply(quatMultiply(yq, d), yqInv);
+        q = quatNormalize(quatMultiply(d, charRestWorld(name)));
+      }
     } else if (b?.parent && bones.has(b.parent)) {
       q = quatNormalize(quatMultiply(charWorld(b.parent, t), quatNormalize(b.q || IDQ)));  // not animated: follows its parent rigidly
     } else {
@@ -449,7 +529,8 @@ export function buildKeyframeClipsFromGlb(animScene, mappings, unitDef, opts = {
           for (const k of track) k.rotKey = false;
         }
       }
-      tracks[boneName] = track;
+      const slim = opts.simplify === false ? track : simplifyTrack(track, opts.simplifyTolerance);
+      if (slim.length) tracks[boneName] = slim;
     }
 
     if (!Object.keys(tracks).length) continue;

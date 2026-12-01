@@ -35,3 +35,40 @@ test('rotateYDeg turns the motion for skinned units too', () => {
   const rel = spineQ(run(charUnit(rest), { rotateYDeg: 180 }));
   near(quatMultiply(rest, rel), qAxis(-1, 0, 0, 0.4));
 });
+
+test('character in T-pose, animation file default pose arms-down: the arm still points where the animation points', () => {
+  const n = (index, name, parent, t) => ({ index, name, parent, children: [], translation: t, rotation: [0, 0, 0, 1], scale: [1, 1, 1] });
+  const nodes = [n(0, 'mixamorig:Hips', -1, [0, 1, 0]), n(1, 'mixamorig:LeftArm', 0, [0, 0.5, 0]), n(2, 'mixamorig:LeftForeArm', 1, [0, -1, 0])];
+  const q90 = qAxis(0, 0, 1, Math.PI / 2);           // arm-down -> arm pointing +x
+  const scene = { nodes, animations: [{ name: 'Walking', duration: 1, channels: [
+    { targetNode: 1, path: 'rotation', interpolation: 'LINEAR', valueSize: 4, times: Float32Array.from([0, 1]), values: Float32Array.from([0, 0, 0, 1, ...q90]) },
+    { targetNode: 2, path: 'rotation', interpolation: 'LINEAR', valueSize: 4, times: Float32Array.from([0, 1]), values: Float32Array.from([0, 0, 0, 1, 0, 0, 0, 1]) }] }] };
+  const unit = { type: 'skinned_3d', skeleton: { bones: [
+    { name: 'mixamorig:Hips', parent: null, q: [0, 0, 0, 1], pos: [0, 1, 0] },
+    { name: 'mixamorig:LeftArm', parent: 'mixamorig:Hips', q: [0, 0, 0, 1], pos: [0, 0.5, 0] },
+    { name: 'mixamorig:LeftForeArm', parent: 'mixamorig:LeftArm', q: [0, 0, 0, 1], pos: [1, 0, 0] }] } };
+  const clips = buildKeyframeClipsFromGlb(scene, [{ targetSlot: 'walk', clipIndex: 0 }], unit, { simplify: false });
+  const track = clips.walk.tracks['mixamorig:LeftArm'];
+  const rot = (v, q) => { const [x, y, z, w] = q; const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])]; return [v[0] + w * t[0] + (y * t[2] - z * t[1]), v[1] + w * t[1] + (z * t[0] - x * t[2]), v[2] + w * t[2] + (x * t[1] - y * t[0])]; };
+  const end = rot([1, 0, 0], track.at(-1).q);       // character's arm direction at the end of the clip
+  assert.ok(Math.abs(end[0] - 1) < 1e-3 && Math.abs(end[1]) < 1e-3, `arm points ${end.map((v) => v.toFixed(2))}`);
+  const start = rot([1, 0, 0], track[0].q);          // and at the start it hangs down like the animation's first pose
+  assert.ok(Math.abs(start[1] + 1) < 1e-3, `start ${start.map((v) => v.toFixed(2))}`);
+});
+
+test('a hand that does not move relative to its forearm in the animation keeps the character\'s own rest bend (no twisted hands)', () => {
+  const n = (index, name, parent, t, r = [0, 0, 0, 1]) => ({ index, name, parent, children: [], translation: t, rotation: r, scale: [1, 1, 1] });
+  const nodes = [n(0, 'mixamorig:Hips', -1, [0, 1, 0]), n(1, 'mixamorig:LeftArm', 0, [0, 0.5, 0]), n(2, 'mixamorig:LeftForeArm', 1, [0, -1, 0]), n(3, 'mixamorig:LeftHand', 2, [0, -1, 0])];
+  const swing = qAxis(0, 0, 1, 1.0);
+  const ch = (node, vals) => ({ targetNode: node, path: 'rotation', interpolation: 'LINEAR', valueSize: 4, times: Float32Array.from([0, 1]), values: Float32Array.from(vals) });
+  const scene = { nodes, animations: [{ name: 'Walking', duration: 1, channels: [ch(1, [0, 0, 0, 1, ...swing]), ch(2, [0, 0, 0, 1, 0, 0, 0, 1]), ch(3, [0, 0, 0, 1, 0, 0, 0, 1])] }] };
+  const bend = qAxis(1, 0, 0, 1.0);                  // the character's hand is bent in its rest pose
+  const unit = { type: 'skinned_3d', skeleton: { bones: [
+    { name: 'mixamorig:Hips', parent: null, q: [0, 0, 0, 1], pos: [0, 1, 0] },
+    { name: 'mixamorig:LeftArm', parent: 'mixamorig:Hips', q: [0, 0, 0, 1], pos: [0, 0.5, 0] },
+    { name: 'mixamorig:LeftForeArm', parent: 'mixamorig:LeftArm', q: [0, 0, 0, 1], pos: [0, -1, 0] },
+    { name: 'mixamorig:LeftHand', parent: 'mixamorig:LeftForeArm', q: bend, pos: [0, -1, 0] }] } };
+  const clips = buildKeyframeClipsFromGlb(scene, [{ targetSlot: 'walk', clipIndex: 0 }], unit, { simplify: false });
+  const hand = clips.walk.tracks['mixamorig:LeftHand'];
+  assert.ok(!hand || hand.every((k) => Math.abs(k.q[3]) > 0.9999), 'hand adds no extra rotation on top of its forearm');
+});
