@@ -150,7 +150,10 @@ export function normalizeCategories(list) {
     const id = typeof c?.id === 'string' ? c.id : '';
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    out.push({ id, name: String(c.name || id) });
+    const cat = { id, name: String(c.name || id) };
+    // Optional picture shown as the category's title in the worker menu: a small data: image (set in the lab).
+    if (typeof c.icon === 'string' && /^data:image\/(png|jpeg|webp|svg\+xml);/.test(c.icon) && c.icon.length <= 200000) cat.icon = c.icon;
+    out.push(cat);
   }
   return out;
 }
@@ -170,7 +173,7 @@ export function categoryIdFromName(name, existing = []) {
 export function groupBuildingsByCategory(buildingDefs, categories, includeFn = () => true) {
   const cats = normalizeCategories(categories);
   const known = new Set(cats.map((c) => c.id));
-  const groups = new Map(cats.map((c) => [c.id, { id: c.id, name: c.name, buildingIds: [] }]));
+  const groups = new Map(cats.map((c) => [c.id, { id: c.id, name: c.name, icon: c.icon || null, buildingIds: [] }]));
   const rest = { id: '', name: '', buildingIds: [] };
   for (const [id, def] of Object.entries(buildingDefs || {})) {
     if (!def || !includeFn(id, def)) continue;

@@ -137,6 +137,8 @@ export class Company {
     this.isWorking = false;
     this.activeBuildTargetId = 0;
     this.activeDropoffBuildingId = 0;
+    this.doorPassBuildingId = 0;   // building whose door this company is walking through (drop-off, just recruited): its hitbox / ring does not push the company out
+    this.exitBuildingId = 0;       // set when recruited, cleared once the company has left the door area
     this.pendingGatherOrder = null;
     this.carriedResourceType = null;
     this.carriedResourceAmount = 0;
@@ -856,7 +858,7 @@ export class Company {
         }
 
         if (SlotConstraints.clampOutsideBuildings) {
-          const c = SlotConstraints.clampOutsideBuildings(slotXFx, slotZFx, 1536);
+          const c = SlotConstraints.clampOutsideBuildings(slotXFx, slotZFx, 1536, this.doorPassBuildingId | 0 || -1);
           slotXFx = c.xFx;
           slotZFx = c.zFx;
         }

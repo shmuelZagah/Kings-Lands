@@ -512,6 +512,12 @@ export class CombatSystem {
       dmgPermille = mulDiv(dmgPermille, (attacker.buffAtkPermille | 0) || 1200, 1000);
     }
 
+    const atkUpg = attacker ? this.upgradeFx?.[attacker.team] : null;
+    if (atkUpg) {
+      const pm = isMissile ? atkUpg.ranged_power : atkUpg.melee_attack;
+      if (pm) dmgPermille = mulDiv(dmgPermille, (1000 + pm) | 0, 1000);
+    }
+
     if (!isMissile && attackerComp && (attackerComp.staminaPermille | 0) < 300) {
       const stamScale = (750 + mulDiv(250, attackerComp.staminaPermille | 0, 300)) | 0;
       dmgPermille = mulDiv(dmgPermille, stamScale, 1000);
@@ -536,7 +542,8 @@ export class CombatSystem {
 
     if (defender.isHero || defender.unitTypeIdx === 5) {
       // Hero armor parameter (e.g. 15 = 15%) is percentage damage reduction; solo Heroes also cap flank/rear multiplier so a crowd cannot burst them instantly
-      const armorPct = Math.max(0, Math.min(85, (defender.armor ?? 15) | 0));
+      const heroDefPm = this.upgradeFx?.[defender.team]?.all_defense | 0;
+      const armorPct = Math.max(0, Math.min(85, mulDiv((defender.armor ?? 15) | 0, (1000 + heroDefPm) | 0, 1000)));
       const baseHeroIncoming = (rawDamage * 1000) | 0;
       const cappedArcMult = Math.min(1150, arcInfo?.damageMultiplierPermille || 1000);
       const heroIncomingPermille = mulDiv(baseHeroIncoming, cappedArcMult, 1000);
@@ -556,11 +563,13 @@ export class CombatSystem {
       baseArmor = mulDiv(baseArmor, 1500, 1000);
     }
 
-    const effectiveArmorPermille = mulDiv(
+    let effectiveArmorPermille = mulDiv(
       baseArmor * 1000,
       arcInfo.defenseMultiplierPermille,
       1000
     );
+    const defPm = this.upgradeFx?.[defender.team]?.all_defense | 0;
+    if (defPm) effectiveArmorPermille = mulDiv(effectiveArmorPermille, (1000 + defPm) | 0, 1000);
 
     const netPermille = Math.max(1000, (dmgPermille - effectiveArmorPermille) | 0);
     return Math.max(1, ((netPermille + 500) / 1000) | 0);

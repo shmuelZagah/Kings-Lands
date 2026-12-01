@@ -59,6 +59,7 @@ export function buildSimSnapshot(bundle, version = 0) {
     unitStats: clone({ formationRules: bundle.unitStats?.formationRules, units: bundle.unitStats?.units || {} }),
     buildings: clone({
       economy: bundle.buildings?.economy, sharedBuildingWatchtower: bundle.buildings?.sharedBuildingWatchtower,
+      upgrades: bundle.buildings?.upgrades || [],
       buildings: bundle.buildings?.buildings || {}
     }),
     unitsVisuals: clone({ units: uv.units || {}, prefabs: uv.prefabs || {}, actionRules: uv.actionRules }),
@@ -92,7 +93,7 @@ let externalSource = null;
 function shippedView() {
   return {
     unitStats: clone({ formationRules: defaultUnitStats.formationRules, units: defaultUnitStats.units || {} }),
-    buildings: clone({ economy: defaultBuildingsData.economy, sharedBuildingWatchtower: defaultBuildingsData.sharedBuildingWatchtower, buildings: defaultBuildingsData.buildings || {} }),
+    buildings: clone({ economy: defaultBuildingsData.economy, sharedBuildingWatchtower: defaultBuildingsData.sharedBuildingWatchtower, upgrades: defaultBuildingsData.upgrades || [], buildings: defaultBuildingsData.buildings || {} }),
     unitsVisuals: clone({ units: defaultUnitsVisuals.units || {}, prefabs: defaultUnitsVisuals.prefabs || {}, actionRules: defaultUnitsVisuals.actionRules }),
     heroes: clone({ heroes: defaultHeroesData.heroes || {}, spellTrees: defaultHeroesData.spellTrees || {}, hybridSpells: defaultHeroesData.hybridSpells || {} })
   };
@@ -136,6 +137,7 @@ export function applySimSnapshot(snapshot) {
   v.buildings.economy = v.buildings.economy || {};
   for (const [k, val] of Object.entries(buildings.economy || {})) syncKey(v.buildings.economy, k, val);
   syncKey(v.buildings, 'sharedBuildingWatchtower', buildings.sharedBuildingWatchtower);
+  syncKey(v.buildings, 'upgrades', buildings.upgrades || []);
   syncMap(v.buildings.buildings, buildings.buildings);
   syncMap(v.unitsVisuals.units, unitsVisuals.units);
   syncMap(v.unitsVisuals.prefabs, unitsVisuals.prefabs);

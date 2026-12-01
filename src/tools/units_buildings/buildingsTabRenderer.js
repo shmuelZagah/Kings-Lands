@@ -41,6 +41,10 @@ export function getFirstBuildingId(buildingsData) {
   return list[0]?.id || null;
 }
 
+// Which category the left list shows: '' = all buildings. Only a view filter, nothing is saved.
+let buildingListFilter = '';
+export function setBuildingListFilter(id) { buildingListFilter = id || ''; }
+
 export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId) {
   const icons = {
     citadel: '🏰',
@@ -57,7 +61,14 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId) {
     banner_house: '🚩'
   };
 
-  const list = getOrderedBuildingsList(stateManager.buildingsData);
+  const categories = stateManager.buildingsData?.buildingCategories || [];
+  if (buildingListFilter && !categories.some((c) => c.id === buildingListFilter)) buildingListFilter = '';
+  const all = getOrderedBuildingsList(stateManager.buildingsData);
+  const list = buildingListFilter ? all.filter((b) => b.category === buildingListFilter) : all;
+  const filterTab = (id, name) => `<button type="button" data-bld-list-filter="${id}" class="cursor-pointer text-[11px] font-bold transition ${buildingListFilter === id ? 'text-amber-300 underline underline-offset-4' : 'text-slate-400 hover:text-slate-200'}">${name}</button>`;
+  const filterRow = categories.length
+    ? `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1.5">${filterTab('', 'All')}${categories.map((c) => filterTab(c.id, c.name)).join('')}</div>`
+    : '';
   const selectedBld = stateManager.buildingsData?.buildings?.[selectedBuildingId];
   const canDeleteSelected = Boolean(selectedBld?.isCustom);
 
@@ -94,6 +105,7 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId) {
     .join('');
 
   return `
+    ${filterRow}
     <div class="flex flex-col gap-1.5 flex-1 overflow-y-auto pr-0.5">
       ${rows}
     </div>

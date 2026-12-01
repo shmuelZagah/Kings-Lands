@@ -48,7 +48,7 @@ export class WorkerBuildChainMenu {
 
     const categories = dataRegistry.getBuildings().buildingCategories || [];
     const groups = groupBuildingsByCategory(this.buildingDefs, categories, (id, def) => def.buildableByWorker !== false);
-    const flat = groups.length === 1 && groups[0].id === '';
+    const hasCategories = groups.some((g) => g.id !== '');
 
     const wrapper = document.createElement('div');
     wrapper.className =
@@ -59,7 +59,8 @@ export class WorkerBuildChainMenu {
     wrapper.appendChild(line);
 
     for (const g of groups) {
-      if (flat) {
+      if (!hasCategories || g.id === '') {
+        // No categories yet, or a building without one: it sits directly in the bar.
         for (const id of g.buildingIds) wrapper.appendChild(this._makeOption(id));
       } else {
         wrapper.appendChild(this._makeGroup(g));
@@ -83,7 +84,9 @@ export class WorkerBuildChainMenu {
     circle.type = 'button';
     circle.dataset.buildingCategory = g.id;
     circle.className = `${CIRCLE} border-amber-400/85 bg-slate-900/95 hover:border-teal-300 hover:scale-110 shadow-lg cursor-pointer`;
-    circle.innerHTML = this._icon(g.buildingIds[0]);
+    circle.innerHTML = g.icon
+      ? `<img src="${g.icon}" alt="" class="pointer-events-none w-6 h-6 rounded-full object-cover" />`
+      : this._icon(g.buildingIds[0]);
     circle.addEventListener('mousedown', (e) => e.stopPropagation());
     circle.addEventListener('mouseenter', () => { if (g.name) this._showText(circle, g.name); });
     circle.addEventListener('mouseleave', () => this.tooltipEl.classList.add('hidden'));

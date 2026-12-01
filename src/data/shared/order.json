@@ -408,6 +408,7 @@
   "buildings.top": [
     "economy",
     "buildingCategories",
+    "upgrades",
     "buildings"
   ],
   "buildings.buildings": [

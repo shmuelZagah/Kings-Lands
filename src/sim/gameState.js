@@ -1,4 +1,5 @@
 import { getBuildingAbilities, abilityMaxRadius, abilityRingColor } from '../data/buildingRules.js';
+import { effectPermille, UPGRADE_EFFECTS } from '../data/upgradeRules.js';
 import { applySimSnapshot, simBuildings } from './simConfig.js';
 import {
   FX_ONE,
@@ -180,6 +181,7 @@ export class GameState {
     };
 
     this.pendingEvents = [];
+    this.teamUpgrades = { 1: {}, 2: {} };   // global upgrades: team -> { upgradeId: researched level }
     this.constructionSystem.spawnStartingCitadels(this.config?.matchSetup || null);
     this._spawnInitialSquads();
     this.victorySystem.update(this, { AnimState, UnitTypeIndex });
@@ -516,6 +518,29 @@ export class GameState {
   }
 
 
+  getUpgradeLevel(team, id) {
+    return this.teamUpgrades?.[team | 0]?.[id] | 0;
+  }
+
+  setUpgradeLevel(team, id, level) {
+    const t = team | 0;
+    if (!this.teamUpgrades[t]) this.teamUpgrades[t] = {};
+    this.teamUpgrades[t][id] = Math.max(0, level | 0);
+  }
+
+  /** Total bonus per effect (permille) for every team: { team: { melee_attack, all_defense, ranged_power, fire_arrows } }. */
+  upgradeEffectsAll() {
+    const defs = simBuildings()?.upgrades || [];
+    const out = {};
+    for (const team of Object.keys(this.teamUpgrades || {})) {
+      const levels = this.teamUpgrades[team];
+      const fx = {};
+      for (const effect of Object.keys(UPGRADE_EFFECTS)) fx[effect] = effectPermille(defs, levels, effect);
+      out[team] = fx;
+    }
+    return out;
+  }
+
   exportSaveState() {
     const teamResources = [];
     for (const [tid, ledger] of this.economySystem.teamResources.entries()) {
@@ -567,6 +592,7 @@ export class GameState {
       nextCompanyId: this.nextCompanyId | 0,
       nextBuildingId: this.constructionSystem.nextBuildingId | 0,
       teamResources,
+      teamUpgrades: JSON.parse(JSON.stringify(this.teamUpgrades || {})),
       depletedTreeIds: this.economySystem.getDepletedTreeIds(),
       buildings,
       companies,
@@ -581,6 +607,8 @@ export class GameState {
     this.rngState = (save.rngState | 0) || this.rngState;
     this.nextEntityId = Math.max(1, save.nextEntityId | 0);
     this.nextCompanyId = Math.max(0, save.nextCompanyId | 0);
+
+    if (save.teamUpgrades && typeof save.teamUpgrades === 'object') this.teamUpgrades = { 1: {}, 2: {}, ...JSON.parse(JSON.stringify(save.teamUpgrades)) };
 
     if (Array.isArray(save.teamResources)) {
       this.economySystem.teamResources.clear();
@@ -1111,6 +1139,7 @@ export class GameState {
       entityData,
       economy: {
         ...ledger1,
+        teamUpgrades: { ...(this.teamUpgrades?.[1] || {}) },
         depletedTreeIds: this.economySystem.getDepletedTreeIds(),
         mines: minesSnapshot,
         companyStates,

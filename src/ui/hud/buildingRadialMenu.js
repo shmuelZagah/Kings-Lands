@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getBuildingAbilities } from '../../data/buildingRules.js';
+import { buildingUpgrades, nextUpgradeStep, upgradeStepState, UPGRADE_EFFECTS } from '../../data/upgradeRules.js';
 import { CommandTypes } from '../../core/commandBus.js';
 import { OPTION_SVG_ICONS, buildOrbDecorationsSvg } from './hudIcons.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
@@ -307,6 +308,10 @@ export class BuildingRadialMenu {
     }
     if (item.isDemolish) return OPTION_SVG_ICONS.demolish;
     if (item.isUngarrison) return OPTION_SVG_ICONS.ungarrison;
+    if (item.isUpgradeResearch) {
+      const k = { melee_attack: 'crimson_axe', all_defense: 'iron_skin', ranged_power: 'piercing_shot', fire_arrows: 'arrow_volley' }[item.upgradeEffect];
+      return OPTION_SVG_ICONS[k] || OPTION_SVG_ICONS.research;
+    }
     if (item.isUpgrade) return OPTION_SVG_ICONS.upgrade;
     if (OPTION_SVG_ICONS[item.id]) return OPTION_SVG_ICONS[item.id];
     if (item.unitRoleIcon && OPTION_SVG_ICONS[item.unitRoleIcon]) return OPTION_SVG_ICONS[item.unitRoleIcon];
@@ -368,6 +373,22 @@ export class BuildingRadialMenu {
     if (cost.stone > 0) parts.push(`${cost.stone} Stone`);
     if (cost.iron > 0) parts.push(`${cost.iron} Iron`);
     return parts.join(', ') || 'Free';
+  }
+
+  /** Cost line for the tooltip: every part in its own colour, ONLY what is missing (a resource, or population room) is red. */
+  _costHtml(cost, eco, popBlocked = false, seconds = 0) {
+    const have = eco || {};
+    const part = (amount, have_, label) =>
+      amount > 0 ? `<span class="${(have_ ?? 0) >= amount ? 'text-teal-300' : 'text-rose-400'}">${amount} ${label}</span>` : '';
+    const parts = [
+      part(cost?.coins | 0, have.coins, 'Coins'),
+      part(cost?.wood | 0, have.wood, 'Wood'),
+      part(cost?.stone | 0, have.stone, 'Stone'),
+      part(cost?.iron | 0, have.iron, 'Iron')
+    ].filter(Boolean);
+    if (popBlocked) parts.push('<span class="text-rose-400">Housing</span>');
+    if (seconds > 0) parts.push(`<span class="text-teal-300">⏱️ ${seconds}s</span>`);
+    return parts.length ? parts.join('<span class="text-slate-500"> • </span>') : '<span class="text-teal-300">Free</span>';
   }
 
   _formatRefundText(cost) {
@@ -534,7 +555,7 @@ export class BuildingRadialMenu {
 
     // Something besides entering that this building does: units to recruit, research, a level-up.
     const hasOtherFunctions =
-      (def.options || []).length > 0 || (def.canAutoLevel && (primaryBld.level || 1) < ((def.maxLevel | 0) || 3));
+      (def.options || []).length > 0 || (def.upgrades || []).length > 0 || (def.canAutoLevel && (primaryBld.level || 1) < ((def.maxLevel | 0) || 3));
     const canEnter = (primaryBld.maxGarrison || 0) > 0 && selectedBlds.length === 1;
     if (!canEnter || !hasOtherFunctions) this.isGarrisonViewOpen = false;
 
@@ -640,6 +661,7 @@ export class BuildingRadialMenu {
                     )
                   : Math.max(1, Number(p.trainTimeSec ?? 10))
               }s`,
+          costHtml: isAliveOnField ? null : this._costHtml(costObj, eco, anyPopHold),
           desc: 'Recruits Hero at the Main Base.',
           isHeroOption: true,
           isUpgrade: false,
@@ -738,6 +760,7 @@ export class BuildingRadialMenu {
             null,
           recruitIconKey: uStat?.recruitIconKey || null,
           unitRoleIcon,
+          costHtml: isLockedByLevel ? null : this._costHtml(effectiveCost, eco, anyPopHold),
           desc:
             opt.kind === 'slot_upgrade'
               ? 'Constructs defensive tower on this bastion slot.'
@@ -750,6 +773,39 @@ export class BuildingRadialMenu {
           isActiveProduction: anyActive,
           isPopHold: anyPopHold,
           progressPermille: maxProg
+        });
+      }
+    }
+
+    // Global upgrades this building researches (below the units it recruits).
+    if (!(primaryBld.type === 'citadel' && this.isHeroSubmenuOpen) && allSameType) {
+      const teamLevels = eco.teamUpgrades || {};
+      for (const up of buildingUpgrades(def, dataRegistry.getBuildings().upgrades)) {
+        const optId = `upgrade:${up.id}`;
+        const level = teamLevels[up.id] | 0;
+        const step = nextUpgradeStep(up, level);
+        if (!step) continue;   // fully researched: nothing left to buy
+        let count = 0; let active = false; let prog = 0; let queuedAnywhere = false;
+        for (const sb of selectedBlds) {
+          count += sb.queueCounts?.[optId] || 0;
+          if (sb.activeOptionId === optId) { active = true; prog = Math.max(prog, sb.progressPermille || 0); }
+        }
+        queuedAnywhere = count > 0;
+        const state = upgradeStepState(up, level, primaryBld.level || 1, queuedAnywhere ? step.level : 0);
+        const title = up.mode === 'toggle' ? up.name : `${up.name} ${step.level}`;
+        items.push({
+          id: optId,
+          name: state === 'locked' ? `${title} (Lv.${step.requiresBuildingLevel})` : title,
+          costText: state === 'locked' ? `Requires Building Lv.${step.requiresBuildingLevel}` : this._formatCostText(step.cost),
+          costHtml: state === 'locked' ? null : this._costHtml(step.cost, eco, false, Math.round(step.trainTicks / 20)),
+          desc: `${UPGRADE_EFFECTS[up.effect].label} +${step.valuePercent}%`,
+          isUpgradeResearch: true,
+          upgradeEffect: up.effect,
+          isUpgrade: false,
+          canAfford: state === 'ready' && this._canAffordCost(step.cost, eco),
+          count,
+          isActiveProduction: active,
+          progressPermille: prog
         });
       }
     }
@@ -810,7 +866,7 @@ export class BuildingRadialMenu {
       items
         .map(
           (it) =>
-            `${it.id}:${it.count}:${it.canAfford ? 1 : 0}:${it.isActiveProduction ? 1 : 0}:${it.isPopHold ? 1 : 0}:${it.costText}:${it.name}`
+            `${it.id}:${it.count}:${it.canAfford ? 1 : 0}:${it.isActiveProduction ? 1 : 0}:${it.isPopHold ? 1 : 0}:${it.costText}:${it.costHtml || ''}:${it.name}`
         )
         .join('|') +
       `|lv:${primaryBld.level}|xp:${primaryBld.xp}`;

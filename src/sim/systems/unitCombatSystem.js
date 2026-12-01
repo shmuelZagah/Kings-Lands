@@ -42,6 +42,7 @@ export class UnitCombatSystem {
 
   beginTick(gameState, enums) {
     this._gameState = gameState;
+    this.coreCombat.upgradeFx = gameState.upgradeEffectsAll?.() || null;
     this.coreCombat.cleanupSlotReservations(gameState.entities);
     this.coreCombat.stepBallisticProjectiles(gameState, enums);
   }

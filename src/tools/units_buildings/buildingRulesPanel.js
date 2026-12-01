@@ -10,6 +10,7 @@
 
 import { ABILITY_TYPES, abilityRadius, newAbility, getBuildingAbilities, normalizeRequires, normalizeCategories, categoryIdFromName, canGarrison, garrisonRangeBonusMeters, garrisonCanShoot } from '../../data/buildingRules.js';
 import { getBuildingLevelCount } from '../../data/buildingParts.js';
+import { renderUpgradesHtml, bindUpgradesPanel } from './upgradesPanel.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const BOX = 'rounded-xl border border-slate-700 bg-slate-950/75 p-2.5 flex flex-col gap-2';
@@ -53,6 +54,13 @@ export function renderBuildingRulesHtml(bDef, buildingId, buildingsData, ui = {}
           ${categories.map((c) => `<option value="${esc(c.id)}" ${bDef.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
         </select>
         <button type="button" data-rule-cat-add title="New category" class="rounded bg-emerald-600 hover:bg-emerald-500 px-2 py-1 text-xs font-black text-slate-950 cursor-pointer">+</button>
+        ${bDef.category && categories.some((c) => c.id === bDef.category)
+          ? `<label title="Picture of this category in the build menu" class="flex items-center gap-1 rounded border border-slate-700 bg-slate-900 hover:border-amber-400 px-1.5 py-0.5 text-[11px] font-bold text-slate-300 cursor-pointer">
+               ${categories.find((c) => c.id === bDef.category)?.icon ? `<img src="${categories.find((c) => c.id === bDef.category).icon}" alt="" class="w-4 h-4 rounded object-cover" />` : ''}Icon
+               <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" data-rule-cat-icon class="hidden" />
+             </label>
+             ${categories.find((c) => c.id === bDef.category)?.icon ? `<button type="button" data-rule-cat-icon-clear title="Remove picture" class="rounded bg-slate-800 hover:bg-slate-700 px-1.5 py-1 text-[10px] font-bold text-slate-300 cursor-pointer">×</button>` : ''}`
+          : ''}
         ${bDef.category && categories.some((c) => c.id === bDef.category) ? `<button type="button" data-rule-cat-del title="Delete this category" class="rounded bg-rose-950/80 hover:bg-rose-800 px-2 py-1 text-xs font-bold text-rose-300 cursor-pointer">×</button>` : ''}
       </div>
     </div>`;
@@ -138,7 +146,7 @@ export function renderBuildingRulesHtml(bDef, buildingId, buildingsData, ui = {}
         .join('')}
     </div>`;
 
-  return `${categoryHtml}${requiresHtml}${garrisonHtml}${abilitiesHtml}`;
+  return `${categoryHtml}${requiresHtml}${garrisonHtml}${abilitiesHtml}${renderUpgradesHtml(bDef, buildingsData, ui)}`;
 }
 
 /**
@@ -148,6 +156,7 @@ export function bindBuildingRulesPanel(root, ctx) {
   if (!root) return;
   const bDef = () => ctx.getBDef();
   const data = () => ctx.getBuildingsData();
+  bindUpgradesPanel(root, ctx);
 
   root.querySelector('[data-rule-category]')?.addEventListener('change', (e) => {
     const b = bDef(); if (!b) return;
@@ -165,6 +174,35 @@ export function bindBuildingRulesPanel(root, ctx) {
     b.category = id;
     ctx.save(); ctx.render();
   });
+  root.querySelector('[data-rule-cat-icon]')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0]; const b = bDef();
+    if (!file || !b?.category) return;
+    const cat = data().buildingCategories.find((c) => c.id === b.category);
+    if (!cat) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      // Shrink to 64x64 so the data stays small (svg is kept as it is).
+      if (String(reader.result).startsWith('data:image/svg+xml')) { cat.icon = String(reader.result); ctx.save(); ctx.render(); return; }
+      const img = new Image();
+      img.onload = () => {
+        const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+        const g = cv.getContext('2d');
+        const s = Math.max(64 / img.width, 64 / img.height);
+        g.drawImage(img, (64 - img.width * s) / 2, (64 - img.height * s) / 2, img.width * s, img.height * s);
+        cat.icon = cv.toDataURL('image/png');
+        ctx.save(); ctx.render();
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+  root.querySelector('[data-rule-cat-icon-clear]')?.addEventListener('click', () => {
+    const b = bDef(); const cat = b?.category && data().buildingCategories.find((c) => c.id === b.category);
+    if (!cat) return;
+    delete cat.icon;
+    ctx.save(); ctx.render();
+  });
+
   root.querySelector('[data-rule-cat-del]')?.addEventListener('click', () => {
     const b = bDef(); const d = data();
     if (!b?.category) return;

@@ -422,7 +422,7 @@ export const buildingRadialRendererMethods = {
       btn.addEventListener('mouseenter', () => {
         this.tooltipEl.innerHTML = `
           <div class="text-[11px] font-extrabold text-amber-300 uppercase">${item.name}${item.isPopHold ? ' — HOLD (Full Pop)' : ''}</div>
-          <div class="text-[10px] font-semibold ${item.isPopHold ? 'text-amber-300' : item.canAfford ? 'text-teal-300' : 'text-rose-400'} mono mt-0.5">${item.isPopHold ? 'Waiting for House / Population Space (99%)' : item.costText}</div>
+          <div class="text-[10px] font-semibold ${item.costHtml ? '' : item.isPopHold ? 'text-amber-300' : item.canAfford ? 'text-teal-300' : 'text-rose-400'} mono mt-0.5">${item.costHtml || (item.isPopHold ? 'Waiting for House / Population Space (99%)' : item.costText)}</div>
         `;
         this.tooltipEl.classList.remove('hidden');
       });

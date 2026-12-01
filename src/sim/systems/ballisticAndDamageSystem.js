@@ -102,8 +102,12 @@ export const ballisticAndDamageMethods = {
     targetZFx,
     extraOpts = {}
   ) {
+    // Fire-arrows upgrade: every shot of the team has that percent chance (deterministic rng) to be a fire arrow.
+    const fireChancePm = (!(extraOpts.isBallista || shooterProf?.isSiege || shooter?.unitTypeIdx === 6) && this.upgradeFx?.[shooter.team]?.fire_arrows) | 0;
+    const upgradeFire = fireChancePm > 0 && fxRandomRange(gameState, 0, 999) < fireChancePm;
     const isFireArrow = Boolean(
       extraOpts.isFireArrow ||
+        upgradeFire ||
         shooterComp?.ammoType === 'FIRE_ARROW' ||
         shooter.ammoType === 'FIRE_ARROW'
     );

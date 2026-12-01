@@ -187,7 +187,8 @@ export class UnitCollisionSystem {
     };
   }
 
-  clampPointOutsideBuildingsFx(xFx, zFx, clearanceMarginFx, buildingsMap, sortedBuildingIds) {
+  /** `ignoreBuildingId`: the building the caller is entering / leaving through its door - it does not push the point out. */
+  clampPointOutsideBuildingsFx(xFx, zFx, clearanceMarginFx, buildingsMap, sortedBuildingIds, ignoreBuildingId = -1) {
     let outX = xFx | 0;
     let outZ = zFx | 0;
     const hitMargin = Math.min(clearanceMarginFx || 800, HITBOX_MARGIN_CAP_FX) | 0;
@@ -206,7 +207,7 @@ export class UnitCollisionSystem {
 
     for (let i = 0; i < sortedBuildingIds.length; i++) {
       const b = buildingsMap.get(sortedBuildingIds[i]);
-      if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0) continue;
+      if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0 || b.id === ignoreBuildingId) continue;
       const bfps = buildingFootprints(b);
       if (bfps.length > 0) { pushOutOfFootprints(bfps); continue; }
 

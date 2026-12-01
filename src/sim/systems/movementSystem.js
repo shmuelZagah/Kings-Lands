@@ -643,6 +643,33 @@ export class MovementSystem {
     }
   }
 
+  /**
+   * Which building's door a company is using right now: the drop-off it was sent to, the building that just recruited it
+   * (until it is a few metres away), or - for workers - a resource drop-off they are next to. That building neither
+   * steers nor pushes them away, so they walk in / out through the door instead of bouncing off the walls.
+   */
+  _refreshDoorPass(comp, gameState) {
+    const cs = gameState.constructionSystem;
+    const bMap = cs?.buildings;
+    let id = comp.activeDropoffBuildingId | 0;
+    const near = (b, extraM) => {
+      const reach = Math.round(((b.footprintRadiusMeters || 4) + extraM) * FX_ONE) | 0;
+      return fxHypot((comp.anchorXFx - b.xFx) | 0, (comp.anchorZFx - b.zFx) | 0) <= reach;
+    };
+    if (id <= 0 && (comp.exitBuildingId | 0) > 0) {
+      const b = bMap?.get(comp.exitBuildingId);
+      if (b && !b.isDestroyed && near(b, 9)) id = b.id;
+      else comp.exitBuildingId = 0;
+    }
+    if (id <= 0 && comp.unitType === 'worker' && bMap && Array.isArray(cs.sortedBuildingIds)) {
+      for (let i = 0; i < cs.sortedBuildingIds.length; i++) {
+        const b = bMap.get(cs.sortedBuildingIds[i]);
+        if (b && b.isCompleted && b.hp > 0 && cs.buildingDefs?.[b.type]?.isResourceDropoff && near(b, 6)) { id = b.id; break; }
+      }
+    }
+    comp.doorPassBuildingId = id | 0;
+  }
+
   _updateCompanies(gameState) {
     const companies = gameState.companies;
     const entitiesMap = gameState.entities;
@@ -653,6 +680,7 @@ export class MovementSystem {
     // Pre-pass: evaluate stamina & run state for all companies so Alt groups can synchronize gait & slowest pace deterministically
     for (let cIdx = 0; cIdx < companyIds.length; cIdx++) {
       const comp = companies.get(companyIds[cIdx]);
+      if (comp) this._refreshDoorPass(comp, gameState);
       if (!comp || comp.garrisonedBuildingId > 0 || comp.activeChargeRush) continue;
       comp.syncCasualtiesAndPromoteRear(entitiesMap);
       if (comp.memberIds.length === 0) continue;
@@ -892,7 +920,8 @@ export class MovementSystem {
             w.zFx | 0,
             1700,
             gameState.constructionSystem?.buildings,
-            gameState.constructionSystem?.sortedBuildingIds
+            gameState.constructionSystem?.sortedBuildingIds,
+            comp.doorPassBuildingId | 0 || -1
           );
         const wp = ringedWp(comp.pathWaypoints[comp.pathIndex]);
         const wpDist = fxHypot(wp.xFx - comp.anchorXFx, wp.zFx - comp.anchorZFx);
@@ -998,7 +1027,7 @@ export class MovementSystem {
             distSteer,
             gameState.constructionSystem?.buildings,
             gameState.constructionSystem?.sortedBuildingIds,
-            comp.targetEnemyBuildingId > 0 ? comp.targetEnemyBuildingId : -1
+            comp.targetEnemyBuildingId > 0 ? comp.targetEnemyBuildingId : ((comp.doorPassBuildingId | 0) > 0 ? comp.doorPassBuildingId : -1)
           );
 
           const marchAngle = fxAtan2(bldSteer.vzFx, bldSteer.vxFx);
@@ -1083,7 +1112,8 @@ export class MovementSystem {
             (comp.anchorZFx + stepZ) | 0,
             1536,
             gameState.constructionSystem?.buildings,
-            gameState.constructionSystem?.sortedBuildingIds
+            gameState.constructionSystem?.sortedBuildingIds,
+            comp.doorPassBuildingId | 0 || -1
           );
           comp.anchorXFx = clampedAnchor.xFx;
           comp.anchorZFx = clampedAnchor.zFx;

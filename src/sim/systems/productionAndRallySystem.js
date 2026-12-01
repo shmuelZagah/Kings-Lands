@@ -7,7 +7,8 @@
  * - Initializes all Phase 6 combat/ammo/morale fields on newly spawned and Infirmary-reinforced units.
  */
 
-import { simUnitStats } from '../simConfig.js';
+import { simUnitStats, simBuildings } from '../simConfig.js';
+import { getUpgrade, nextUpgradeStep } from '../../data/upgradeRules.js';
 import {
   FX_ONE,
   PERMILLE_ONE,
@@ -255,6 +256,10 @@ export class ProductionAndRallySystem {
       return true;
     }
 
+    if (typeof optionId === 'string' && optionId.startsWith('upgrade:')) {
+      return this._queueUpgradeResearch(b, def, optionId.slice(8), team);
+    }
+
     const opt = def.options.find((o) => o.id === optionId);
     if (!opt || opt.kind === 'heroes_menu') return false;
     const reqLevel = (opt.unlockLevel | 0) || 1;
@@ -305,6 +310,36 @@ export class ProductionAndRallySystem {
       b.productionTotalTicks = b.productionQueue[0].trainTicks;
     }
 
+    return true;
+  }
+
+  /** Global upgrade: the next level (or the one step of a toggle) of `upgradeId`, researched by this building. */
+  _queueUpgradeResearch(b, def, upgradeId, team) {
+    const gs = this.cs.gameStateRef;
+    const up = getUpgrade(simBuildings()?.upgrades, upgradeId);
+    if (!gs || !up || !(def.upgrades || []).includes(upgradeId)) return false;
+    const step = nextUpgradeStep(up, gs.getUpgradeLevel(team, upgradeId));
+    if (!step || (b.level || 1) < step.requiresBuildingLevel) return false;
+    const optionId = `upgrade:${upgradeId}`;
+    for (const other of this.cs.buildings.values()) {
+      if (other.team === (team | 0) && other.productionQueue?.some((q) => q.optionId === optionId)) return false;   // one at a time, anywhere
+    }
+    if (!this.cs.economySystem.spendResources(team, step.cost, 'research', optionId)) return false;
+    b.productionQueue.push({
+      optionId,
+      name: up.mode === 'toggle' ? up.name : `${up.name} ${step.level}`,
+      kind: 'upgrade',
+      unitType: null,
+      upgradeId,
+      upgradeLevel: step.level,
+      cost: { ...step.cost },
+      trainTicks: Math.max(20, step.trainTicks | 0),
+      xpReward: 35
+    });
+    if (b.productionQueue.length === 1) {
+      b.productionProgressTicks = 0;
+      b.productionTotalTicks = b.productionQueue[0].trainTicks;
+    }
     return true;
   }
 
@@ -657,6 +692,7 @@ export class ProductionAndRallySystem {
       maxMemberCount: totalUnits
     });
 
+    company.exitBuildingId = building.id;
     gameState.companies.set(companyId, company);
 
     building.doorOpenTicks = Math.max(building.doorOpenTicks | 0, 32);
@@ -1020,6 +1056,9 @@ export class ProductionAndRallySystem {
           UnitTypeIndex,
           { WALK: 1, IDLE: 0 }
         );
+        this.addBuildingXp(building, currentItem.xpReward);
+      } else if (currentItem.kind === 'upgrade') {
+        gameState.setUpgradeLevel(building.team, currentItem.upgradeId, currentItem.upgradeLevel);
         this.addBuildingXp(building, currentItem.xpReward);
       } else if (currentItem.kind === 'unit') {
         this.startSequentialCompanySpawn(gameState, building, currentItem, UnitTypeIndex);

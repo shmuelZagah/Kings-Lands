@@ -176,3 +176,13 @@ test('sim: garrisoned archers shoot from the garrison point when the building ha
   const without = run([]);
   assert.equal(without.fromYFx, 7 * 1024 + 512, 'no point: unchanged legacy spot');
 });
+
+test('category picture: only small data images are kept; groups carry the picture; uncategorized stay a separate group', () => {
+  const ok = 'data:image/png;base64,AAAA';
+  const cats = normalizeCategories([{ id: 'a', name: 'A', icon: ok }, { id: 'b', name: 'B', icon: 'https://evil/x.png' }, { id: 'c', name: 'C' }]);
+  assert.equal(cats[0].icon, ok);
+  assert.equal(cats[1].icon, undefined);
+  const groups = groupBuildingsByCategory({ x: { category: 'a' }, y: {}, z: { category: 'zz' } }, cats);
+  assert.equal(groups.find((g) => g.id === 'a').icon, ok);
+  assert.deepEqual(groups.find((g) => g.id === '').buildingIds, ['y', 'z']);
+});

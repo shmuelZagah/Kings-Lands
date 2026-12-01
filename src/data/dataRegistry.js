@@ -19,6 +19,7 @@
  */
 
 import { legacyAbilitiesFromDef, LEGACY_ABILITY_KEYS, normalizeCategories } from './buildingRules.js';
+import { normalizeUpgrades } from './upgradeRules.js';
 import { dataHash } from './dataHash.js';
 import { defaultUnitsVisuals } from './defaults.js';
 import { defaultUnitStats } from './defaults.js';
@@ -398,6 +399,7 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
   if (!unitStats.units) unitStats.units = {};
   if (!buildings.buildings) buildings.buildings = {};
   buildings.buildingCategories = normalizeCategories(buildings.buildingCategories);
+  buildings.upgrades = normalizeUpgrades(buildings.upgrades);
   if (!buildingVisuals.animations) buildingVisuals.animations = { keyframes: {}, procedural: {} };
   if (!heroes.heroes) heroes.heroes = {};
 
@@ -632,6 +634,7 @@ function buildOverridesPayload(bundle) {
   if (bDiff.deleted.length) bOv.deletedBuildings = bDiff.deleted;
   if (!stableEqual(bld.economy, bbld.economy)) bOv.economy = deepClone(bld.economy);
   if (!stableEqual(bld.buildingCategories || [], bbld.buildingCategories || [])) bOv.buildingCategories = deepClone(bld.buildingCategories || []);
+  if (!stableEqual(bld.upgrades || [], bbld.upgrades || [])) bOv.upgrades = deepClone(bld.upgrades || []);
   if (Object.keys(bOv).length) overrides.buildings = bOv;
 
   // 4. buildingVisuals overrides
@@ -771,6 +774,7 @@ function hydrateBundleFromOverrides(pack) {
     }
     if (bOv.economy) bundle.buildings.economy = deepClone(bOv.economy);
     if (Array.isArray(bOv.buildingCategories)) bundle.buildings.buildingCategories = deepClone(bOv.buildingCategories);
+    if (Array.isArray(bOv.upgrades)) bundle.buildings.upgrades = deepClone(bOv.upgrades);
   }
   cleanLegacyBuildingFields(bundle.buildings);
 

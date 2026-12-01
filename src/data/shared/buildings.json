@@ -14,6 +14,150 @@
     "houseCoinsPerInterval": 3
   },
   "buildingCategories": [],
+  "upgrades": [
+    {
+      "id": "melee_attack",
+      "name": "Melee Attack",
+      "effect": "melee_attack",
+      "mode": "levels",
+      "levels": [
+        {
+          "valuePercent": 10,
+          "cost": {
+            "coins": 150,
+            "wood": 0,
+            "stone": 0,
+            "iron": 80
+          },
+          "trainTicks": 200,
+          "requiresBuildingLevel": 1
+        },
+        {
+          "valuePercent": 20,
+          "cost": {
+            "coins": 250,
+            "wood": 0,
+            "stone": 0,
+            "iron": 140
+          },
+          "trainTicks": 240,
+          "requiresBuildingLevel": 1
+        },
+        {
+          "valuePercent": 30,
+          "cost": {
+            "coins": 400,
+            "wood": 0,
+            "stone": 0,
+            "iron": 220
+          },
+          "trainTicks": 280,
+          "requiresBuildingLevel": 2
+        }
+      ]
+    },
+    {
+      "id": "all_defense",
+      "name": "Defense",
+      "effect": "all_defense",
+      "mode": "levels",
+      "levels": [
+        {
+          "valuePercent": 10,
+          "cost": {
+            "coins": 150,
+            "wood": 0,
+            "stone": 0,
+            "iron": 80
+          },
+          "trainTicks": 200,
+          "requiresBuildingLevel": 1
+        },
+        {
+          "valuePercent": 20,
+          "cost": {
+            "coins": 250,
+            "wood": 0,
+            "stone": 0,
+            "iron": 140
+          },
+          "trainTicks": 240,
+          "requiresBuildingLevel": 1
+        },
+        {
+          "valuePercent": 30,
+          "cost": {
+            "coins": 400,
+            "wood": 0,
+            "stone": 0,
+            "iron": 220
+          },
+          "trainTicks": 280,
+          "requiresBuildingLevel": 2
+        }
+      ]
+    },
+    {
+      "id": "ranged_power",
+      "name": "Ranged Power",
+      "effect": "ranged_power",
+      "mode": "levels",
+      "levels": [
+        {
+          "valuePercent": 10,
+          "cost": {
+            "coins": 150,
+            "wood": 80,
+            "stone": 0,
+            "iron": 0
+          },
+          "trainTicks": 200,
+          "requiresBuildingLevel": 1
+        },
+        {
+          "valuePercent": 20,
+          "cost": {
+            "coins": 250,
+            "wood": 140,
+            "stone": 0,
+            "iron": 0
+          },
+          "trainTicks": 240,
+          "requiresBuildingLevel": 1
+        },
+        {
+          "valuePercent": 30,
+          "cost": {
+            "coins": 400,
+            "wood": 220,
+            "stone": 0,
+            "iron": 0
+          },
+          "trainTicks": 280,
+          "requiresBuildingLevel": 2
+        }
+      ]
+    },
+    {
+      "id": "fire_arrows",
+      "name": "Fire Arrows",
+      "effect": "fire_arrows",
+      "mode": "toggle",
+      "levels": [
+        {
+          "valuePercent": 20,
+          "cost": {
+            "coins": 300,
+            "wood": 120,
+            "stone": 0,
+            "iron": 0
+          },
+          "trainTicks": 240,
+          "requiresBuildingLevel": 1
+        }
+      ]
+    }
+  ],
   "buildings": {
     "citadel": {
       "id": "citadel",
