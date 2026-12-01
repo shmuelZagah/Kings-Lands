@@ -148,26 +148,28 @@ export function listStudioBaseChoices(unitsVisualsData, unitStatsData, unitId, b
 
   for (const b of baseTemplates) {
     if (b.race !== activeRace) continue;
-    if (!unitsVis[b.id]?.hierarchy) continue;
+    const bVis = unitsVis[b.id];
+    if (!bVis?.hierarchy && bVis?.type !== 'skinned_3d') continue;
     seen.add(b.id);
     out.push({
       id: b.id,
       label: b.label,
       race: b.race,
       bare: Boolean(b.bare),
-      isImported: false,
+      isImported: Boolean(b.isImported),
       current: b.id === curId
     });
   }
 
   for (const [uid, vis] of Object.entries(unitsVis)) {
-    if (seen.has(uid) || !vis?.importInfo || vis.isBuildingEntity || !vis.hierarchy) continue;
+    if (seen.has(uid) || !vis?.importInfo || vis.isBuildingEntity) continue;
+    if (!vis.hierarchy && vis.type !== 'skinned_3d') continue;
     const impRace = vis.race || activeRace;
     if (impRace !== activeRace && vis.race) continue;
     seen.add(uid);
     out.push({
       id: uid,
-      label: `${vis.displayName || uid} (Imported GLB)`,
+      label: `${vis.displayName || uid} (Imported)`,
       race: impRace,
       bare: false,
       isImported: true,

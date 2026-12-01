@@ -963,6 +963,142 @@ export class ModelFactory {
     }
   }
 
+  _buildSkinnedMeshGeometry(meshDef) {
+    const vin = meshDef.vertices || [];
+    const fin = meshDef.faces || meshDef.indices || [];
+    const pos = vin.length && Array.isArray(vin[0]) ? vin.flat() : vin;
+    const idx = [];
+    if (fin.length && Array.isArray(fin[0])) {
+      for (const f of fin) for (let k = 1; k < f.length - 1; k++) idx.push(f[0], f[k], f[k + 1]);
+    } else {
+      for (let i = 0; i + 2 < fin.length; i += 3) idx.push(fin[i], fin[i + 1], fin[i + 2]);
+    }
+    const nVerts = vin.length && Array.isArray(vin[0]) ? vin.length : Math.floor(vin.length / 3);
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    if (Array.isArray(meshDef.colors) && meshDef.colors.length) {
+      const c = new THREE.Color();
+      const col = new Float32Array(meshDef.colors.length * 3);
+      for (let i = 0; i < meshDef.colors.length; i++) {
+        const q = meshDef.colors[i];
+        c.setRGB(q[0] / 255, q[1] / 255, q[2] / 255, THREE.SRGBColorSpace);
+        col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+      }
+      geom.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    const siRaw = Array.isArray(meshDef.skinIndices) && Array.isArray(meshDef.skinIndices[0])
+      ? meshDef.skinIndices.flat()
+      : (meshDef.skinIndices || []);
+    const swRaw = Array.isArray(meshDef.skinWeights) && Array.isArray(meshDef.skinWeights[0])
+      ? meshDef.skinWeights.flat()
+      : (meshDef.skinWeights || []);
+    geom.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(siRaw, 4));
+    geom.setAttribute('skinWeight', new THREE.Float32BufferAttribute(swRaw, 4));
+    geom.setIndex(idx);
+    if (Array.isArray(meshDef.normals) && meshDef.normals.length === nVerts) {
+      const nn = Array.isArray(meshDef.normals[0]) ? meshDef.normals.flat() : meshDef.normals;
+      geom.setAttribute('normal', new THREE.Float32BufferAttribute(nn, 3));
+    } else {
+      geom.computeVertexNormals();
+    }
+    geom.computeBoundingBox();
+    geom.computeBoundingSphere();
+    return geom;
+  }
+
+  _buildSkinnedUnit(unitDef, rootGroup, socketsMap, restPosesMap, teamPalette, materialRegistry, cacheScopeKey) {
+    const bonesSpec = unitDef?.skeleton?.bones || [];
+    const bones = [];
+    const boneByName = new Map();
+
+    // Create THREE.Bone hierarchy in topological order
+    for (const bSpec of bonesSpec) {
+      const bone = new THREE.Bone();
+      bone.name = bSpec.name;
+      const pos = Array.isArray(bSpec.pos) ? bSpec.pos : [0, 0, 0];
+      const rot = Array.isArray(bSpec.rot) ? bSpec.rot : [0, 0, 0];
+      bone.position.set(pos[0] || 0, pos[1] || 0, pos[2] || 0);
+      if (Array.isArray(bSpec.q) && bSpec.q.length === 4) {
+        bone.quaternion.set(bSpec.q[0], bSpec.q[1], bSpec.q[2], bSpec.q[3]).normalize();
+      } else {
+        bone.rotation.set(rot[0] || 0, rot[1] || 0, rot[2] || 0, 'XYZ');
+      }
+      const parentObj = bSpec.parent && boneByName.get(bSpec.parent) ? boneByName.get(bSpec.parent) : rootGroup;
+      parentObj.add(bone);
+      bones.push(bone);
+      boneByName.set(bSpec.name, bone);
+      socketsMap[bSpec.name] = bone;
+      restPosesMap[bSpec.name] = {
+        pos: [bone.position.x, bone.position.y, bone.position.z],
+        rot: [bone.rotation.x, bone.rotation.y, bone.rotation.z],
+        scale: [1, 1, 1]
+      };
+    }
+
+    // Attach equipment/banner sockets on corresponding bones
+    for (const skSpec of unitDef?.skeleton?.sockets || []) {
+      const parentBone = (skSpec.parent && boneByName.get(skSpec.parent)) || boneByName.get('torso') || bones[0] || rootGroup;
+      const grp = new THREE.Group();
+      grp.name = skSpec.name;
+      const pos = Array.isArray(skSpec.pos) ? skSpec.pos : [0, 0, 0];
+      const rot = Array.isArray(skSpec.rot) ? skSpec.rot : [0, 0, 0];
+      grp.position.set(pos[0] || 0, pos[1] || 0, pos[2] || 0);
+      grp.rotation.set(rot[0] || 0, rot[1] || 0, rot[2] || 0, 'XYZ');
+      parentBone.add(grp);
+      socketsMap[skSpec.name] = grp;
+      restPosesMap[skSpec.name] = {
+        pos: [...pos],
+        rot: [...rot],
+        scale: [1, 1, 1]
+      };
+    }
+
+    // Cache LOD geometries keyed by unit identity + vertex/face length
+    const buildOrGetGeom = (lodKey, meshDef) => {
+      if (!meshDef) return null;
+      const gKey = `skinned:${unitDef.id || 'u'}:${lodKey}:${meshDef.vertices?.length || 0}:${meshDef.faces?.length || 0}`;
+      if (this.adapter._geometryCache.has(gKey)) return this.adapter._geometryCache.get(gKey);
+      const geom = this._buildSkinnedMeshGeometry(meshDef);
+      this.adapter._geometryCache.set(gKey, geom);
+      return geom;
+    };
+
+    const geom0 = buildOrGetGeom(0, unitDef.skinnedMesh);
+    const lodGeometries = { 0: geom0 };
+    if (unitDef.skinnedLods?.[1]) lodGeometries[1] = buildOrGetGeom(1, unitDef.skinnedLods[1]);
+    if (unitDef.skinnedLods?.[2]) lodGeometries[2] = buildOrGetGeom(2, unitDef.skinnedLods[2]);
+
+    const smDef = unitDef.skinnedMesh || {};
+    const hasVc = Array.isArray(smDef.colors) && smDef.colors.length > 0;
+    const hex = this.adapter.resolveColor(smDef.color || '#ffffff', teamPalette);
+    const mat = this.adapter.getSharedStandardMaterial(
+      hex,
+      smDef.roughness ?? 0.82,
+      smDef.metalness ?? 0.08,
+      cacheScopeKey,
+      hasVc
+    );
+
+    const skinnedMesh = new THREE.SkinnedMesh(geom0, mat);
+    skinnedMesh.name = `${unitDef.id || 'unit'}_skinned_mesh`;
+    skinnedMesh.castShadow = true;
+    skinnedMesh.receiveShadow = true;
+    skinnedMesh.frustumCulled = false;
+
+    // Bind skeleton in identity rootGroup local space so boneInverses stay scale/position-independent
+    const prevScale = rootGroup.scale.clone();
+    rootGroup.scale.set(1, 1, 1);
+    rootGroup.add(skinnedMesh);
+    rootGroup.updateMatrixWorld(true);
+    const skeleton = new THREE.Skeleton(bones);
+    skeleton.calculateInverses();
+    skinnedMesh.bind(skeleton, new THREE.Matrix4());
+    rootGroup.scale.copy(prevScale);
+    rootGroup.updateMatrixWorld(true);
+
+    return { skinnedMesh, skeleton, bones, lodGeometries };
+  }
+
   createVisual(visualId, options = {}) {
     const unitDef = this.visualsData.units?.[visualId] || this.visualsData.units?.swordsman;
     const teamId = options.teamId ?? 1;
@@ -985,6 +1121,7 @@ export class ModelFactory {
     const restPosesMap = {};
     const materialRegistry = { primary: [], secondary: [], cloth: [], metal: [], darkMetal: [] };
     const attachedPrefabs = {};
+    let skinnedInfo = null;
 
     const ringRadius = unitDef?.selectionRingRadius ?? 0.75;
     const ringMat = new THREE.MeshBasicMaterial({
@@ -1009,7 +1146,17 @@ export class ModelFactory {
     ringMesh.matrixAutoUpdate = false;
     rootGroup.add(ringMesh);
 
-    if (unitDef?.type === 'gltf' && unitDef.gltfUrl && this.adapter._externalGltfLoader) {
+    if (unitDef?.type === 'skinned_3d' && unitDef?.skeleton?.bones && unitDef?.skinnedMesh) {
+      skinnedInfo = this._buildSkinnedUnit(
+        unitDef,
+        rootGroup,
+        socketsMap,
+        restPosesMap,
+        teamPalette,
+        materialRegistry,
+        cacheScopeKey
+      );
+    } else if (unitDef?.type === 'gltf' && unitDef.gltfUrl && this.adapter._externalGltfLoader) {
       const gltfGroup = this.adapter._externalGltfLoader(unitDef.gltfUrl);
       if (gltfGroup) {
         rootGroup.add(gltfGroup);
@@ -1041,7 +1188,7 @@ export class ModelFactory {
       }
     }
 
-    const requiredSockets = unitDef?.hierarchy ? ['torso'] : REQUIRED_UNIT_SOCKETS;
+    const requiredSockets = (unitDef?.hierarchy || unitDef?.type === 'skinned_3d') ? ['torso'] : REQUIRED_UNIT_SOCKETS;
     for (const socketName of requiredSockets) {
       if (!socketsMap[socketName]) {
         const fallback = new THREE.Group();
@@ -1354,7 +1501,14 @@ export class ModelFactory {
       carryProps,
       bowstringRig,
       lastCarryType: 0,
-      isMounted: Boolean(unitDef?.isMounted)
+      isMounted: Boolean(unitDef?.isMounted),
+      ...(skinnedInfo ? {
+        isSkinnedUnit: true,
+        skinnedMesh: skinnedInfo.skinnedMesh,
+        skeleton: skinnedInfo.skeleton,
+        bones: skinnedInfo.bones,
+        lodGeometries: skinnedInfo.lodGeometries
+      } : {})
     };
 
     if (bowstringRig) updateBowstringRig(rootGroup);

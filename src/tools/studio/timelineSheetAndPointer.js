@@ -297,7 +297,8 @@ export const timelineSheetAndPointerMethods = {
 
   /** Jump to a clip (used by the health check). `scope` = 'unit' | 'global' | null (keep). */
   showBase(base, scope = null) {
-    this.animMode = (!this.isBuildingSession && MOVE_CLIPS.includes(base)) ? 'procedural' : 'keyframes';
+    const preferKeys = Boolean(this.callbacks.hasKeyframeClip?.(base) || this.callbacks.isSkinnedUnit?.());
+    this.animMode = (!this.isBuildingSession && MOVE_CLIPS.includes(base) && !preferKeys) ? 'procedural' : 'keyframes';
     this.activeBaseName = this.clipList.includes(base) ? base : this.clipList[0];
     if (scope === 'unit' || scope === 'global') this.scope = scope;
     this._afterClipChange();

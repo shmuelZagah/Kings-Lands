@@ -71,7 +71,7 @@ import { SandboxArena } from './sandboxArena.js';
 import { StudioStateManager } from './studioStateManager.js';
 import { HeroStateManager, getHeroSpellClipBases, findSpellDef, invalidateHeroPortraitCache } from '../heroes/heroStateManager.js';
 import { InspectorPanel } from './inspectorPanel.js';
-import { ACTION_CLIPS, clipNameFor, getCombatBase, resolveClip, resolveClipVariants, variantIndexOf, withVariantIndex } from './clipResolver.js';
+import { ACTION_CLIPS, MOVE_CLIPS, clipNameFor, getCombatBase, resolveClip, resolveClipVariants, variantIndexOf, withVariantIndex } from './clipResolver.js';
 import { BUILDING_STUDIO_CLIPS } from '../units_buildings/buildingStudioAdapter.js';
 import { EQUIPMENT_SOCKETS, HAND_SOCKETS, STOW_SOCKETS, STOW_DEFAULTS, MAIN_LOADOUT, asLoadout, restow, equipmentOf, grantedActions, isDualWield, isTwoHanded, loadoutsOf, lockedHand, weaponTypeOf } from './weaponRules.js';
 import { runHealthCheck } from './healthCheck.js';
@@ -1380,6 +1380,16 @@ export const studioGearAndPoseMethods = {
     if (Object.keys(u?.loadouts || {}).length) { set.add('switch_weapon'); why.switch_weapon = ['two gear sets']; }
     const list = ACTION_CLIPS.filter((b) => set.has(b));
 
+    for (const mBase of MOVE_CLIPS) {
+      if (list.includes(mBase)) continue;
+      const kfClip = this._readKeyframeClip(mBase);
+      const hasKfTracks = Boolean(kfClip?.tracks && Object.keys(kfClip.tracks).length > 0);
+      if (u?.type === 'skinned_3d' || hasKfTracks) {
+        list.push(mBase);
+        why[mBase] = [u?.type === 'skinned_3d' ? 'skinned locomotion clip' : 'keyframed locomotion clip'];
+      }
+    }
+
     // Phase 8: Dynamic Spell Animation Slots for Heroes (deduplicated per unique spell in the Hero's Spell Tree)
     if (this.entityCategory === 'heroes' && u) {
       this.heroStateManager.ensureSpellAnimationSlotsForHero(u);
@@ -2358,6 +2368,28 @@ export const studioGearAndPoseMethods = {
     };
     walk(unitDef.hierarchy);
     walk(unitDef.mountHierarchy);
+    if (unitDef?.type === 'skinned_3d' && unitDef.skeleton) {
+      const skBone = (unitDef.skeleton.bones || []).find((b) => b.name === jointName);
+      if (skBone) {
+        skBone.pos = [...pos];
+        skBone.rot = [...rot];
+        skBone.q = eulerXYZToQuat(rot);
+        const skel = this.currentUnitGroup?.userData?.skeleton;
+        if (skel && this.currentUnitGroup) {
+          const prevScale = this.currentUnitGroup.scale.clone();
+          this.currentUnitGroup.scale.set(1, 1, 1);
+          this.currentUnitGroup.updateMatrixWorld(true);
+          skel.calculateInverses();
+          this.currentUnitGroup.scale.copy(prevScale);
+          this.currentUnitGroup.updateMatrixWorld(true);
+        }
+      }
+      const skSock = (unitDef.skeleton.sockets || []).find((s) => s.name === jointName);
+      if (skSock) {
+        skSock.pos = [...pos];
+        skSock.rot = [...rot];
+      }
+    }
     const part = unitDef.isBuildingEntity ? (unitDef.parts || []).find((q) => q.id === jointName) : null;
     if (part) {   // a building part: the edit belongs to parts[i] (saved with the building)
       part.pos = [...pos]; part.rot = [...rot]; part.scale = [...scl];

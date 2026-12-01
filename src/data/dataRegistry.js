@@ -83,7 +83,7 @@ function hashString(str) {
  * edited in place - nothing in the code base mutates them). That makes cloning the 8 MB units data ~10x faster than
  * structuredClone / JSON round-trips while every other value is still copied.
  */
-const BLOB_KEYS = new Set(['vertices', 'faces', 'indices', 'colors', 'normals', 'uvs']);
+const BLOB_KEYS = new Set(['vertices', 'faces', 'indices', 'colors', 'normals', 'uvs', 'skinIndices', 'skinWeights']);
 const BLOB_MIN = 32;
 
 function cloneData(v, key) {
@@ -312,7 +312,7 @@ function isBaseUnitEntry(id, uDef) {
 function baseEntryToMeta(id, uDef) {
   const bare = uDef.bare !== undefined ? Boolean(uDef.bare) : Boolean(hasMeshShape(uDef.hierarchy) && !uDef.importInfo);
   const label = uDef.importInfo
-    ? `${uDef.displayName || id} (Imported GLB)`
+    ? `${uDef.displayName || id} (Imported)`
     : (uDef.displayName || id);
   return {
     id,
@@ -460,7 +460,7 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
       restow(compatData, visDef);
       if (!uStat.loadoutCapabilities) uStat.loadoutCapabilities = {};
       for (const ld of loadoutsOf(visDef)) {
-        const caps = computeCapabilitiesForLoadout(uStat, visDef, compatData, ld.id);
+        const caps = computeCapabilitiesForLoadout(uStat, visDef, compatData, ld.id, unitStats.formationRules || {});
         uStat.loadoutCapabilities[ld.id] = {
           allowedFormations: caps.allowedFormations,
           allowedModes: caps.allowedModes
@@ -1078,6 +1078,7 @@ function clearLegacyKeys() {
 
 let _version = 1;
 let _bundle = null;
+let _loadingBundle = null;
 let _notice = '';
 let _lastValidation = null;
 let _lastChanged = ['*'];
@@ -1260,10 +1261,15 @@ function loadInitialBundle() {
     };
   }
 
-  normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats: true });
-  hydrateGlbRefsInBundle(bundle);
-  _lastValidation = validateRegistryState(bundle);
-  _bundle = bundle;
+  _loadingBundle = bundle;
+  try {
+    normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats: true });
+    hydrateGlbRefsInBundle(bundle);
+    _lastValidation = validateRegistryState(bundle);
+    _bundle = bundle;
+  } finally {
+    _loadingBundle = null;
+  }
 
   if (needsSave && _lastValidation.ok) {
     persistOverridesToStorage(_bundle);
@@ -1272,7 +1278,9 @@ function loadInitialBundle() {
 }
 
 function ensureLoaded() {
-  if (!_bundle) loadInitialBundle();
+  if (_bundle) return _bundle;
+  if (_loadingBundle) return _loadingBundle;
+  loadInitialBundle();
   return _bundle;
 }
 

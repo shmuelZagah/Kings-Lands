@@ -131,10 +131,46 @@ export async function browserDecodeImage(bytes, mimeType) {
   return { width: id.width, height: id.height, data: id.data };
 }
 
+function decomposeMat4TRS(m) {
+  const tx = m[12], ty = m[13], tz = m[14];
+  let sx = Math.hypot(m[0], m[1], m[2]) || 1;
+  let sy = Math.hypot(m[4], m[5], m[6]) || 1;
+  let sz = Math.hypot(m[8], m[9], m[10]) || 1;
+  const det =
+    m[0] * (m[5] * m[10] - m[6] * m[9]) -
+    m[4] * (m[1] * m[10] - m[2] * m[9]) +
+    m[8] * (m[1] * m[6] - m[2] * m[5]);
+  if (det < 0) sx = -sx;
+  const r00 = m[0] / sx, r01 = m[4] / sy, r02 = m[8] / sz;
+  const r10 = m[1] / sx, r11 = m[5] / sy, r12 = m[9] / sz;
+  const r20 = m[2] / sx, r21 = m[6] / sy, r22 = m[10] / sz;
+  const tr = r00 + r11 + r22;
+  let qx, qy, qz, qw;
+  if (tr > 0) {
+    const s = Math.sqrt(tr + 1.0) * 2;
+    qw = 0.25 * s; qx = (r21 - r12) / s; qy = (r02 - r20) / s; qz = (r10 - r01) / s;
+  } else if (r00 > r11 && r00 > r22) {
+    const s = Math.sqrt(1.0 + r00 - r11 - r22) * 2;
+    qw = (r21 - r12) / s; qx = 0.25 * s; qy = (r01 + r10) / s; qz = (r02 + r20) / s;
+  } else if (r11 > r22) {
+    const s = Math.sqrt(1.0 + r11 - r00 - r22) * 2;
+    qw = (r02 - r20) / s; qx = (r01 + r10) / s; qy = 0.25 * s; qz = (r12 + r21) / s;
+  } else {
+    const s = Math.sqrt(1.0 + r22 - r00 - r11) * 2;
+    qw = (r10 - r01) / s; qx = (r02 + r20) / s; qy = (r12 + r21) / s; qz = 0.25 * s;
+  }
+  const ql = Math.hypot(qx, qy, qz, qw) || 1;
+  return {
+    translation: [tx, ty, tz],
+    rotation: [qx / ql, qy / ql, qz / ql, qw / ql],
+    scale: [sx, sy, sz]
+  };
+}
+
 // ------------------------------------------------------------------ main
 /**
  * @param {ArrayBuffer} arrayBuffer
- * @param {{ decodeImage?: (bytes:Uint8Array, mime:string)=>Promise<{width,height,data}> }} [opts]
+ * @param {{ decodeImage?: (bytes:Uint8Array, mime:string)=>Promise<{width,height,data}>, allowEmptyMeshes?: boolean }} [opts]
  */
 export async function readGlb(arrayBuffer, opts = {}) {
   const { json, bin } = parseGlbContainer(arrayBuffer);
@@ -142,13 +178,26 @@ export async function readGlb(arrayBuffer, opts = {}) {
   const decodeImage = opts.decodeImage || (typeof createImageBitmap === 'function' ? browserDecodeImage : null);
   const warnings = [];
 
-  // nodes + rest-pose world matrices
-  const nodes = (json.nodes || []).map((n, i) => ({
-    index: i, name: n.name || `node_${i}`, parent: -1, children: n.children || [],
-    local: n.matrix ? Float64Array.from(n.matrix) : mat4FromTRS(n.translation, n.rotation, n.scale),
-    world: null, mesh: n.mesh, skin: n.skin
-  }));
-  nodes.forEach((n) => n.children.forEach((c) => { nodes[c].parent = n.index; }));
+  // nodes + rest-pose local TRS + world matrices
+  const nodes = (json.nodes || []).map((n, i) => {
+    const local = n.matrix ? Float64Array.from(n.matrix) : mat4FromTRS(n.translation, n.rotation, n.scale);
+    const trs = n.matrix
+      ? decomposeMat4TRS(local)
+      : {
+          translation: Array.isArray(n.translation) ? [n.translation[0], n.translation[1], n.translation[2]] : [0, 0, 0],
+          rotation: Array.isArray(n.rotation) ? [n.rotation[0], n.rotation[1], n.rotation[2], n.rotation[3]] : [0, 0, 0, 1],
+          scale: Array.isArray(n.scale) ? [n.scale[0], n.scale[1], n.scale[2]] : [1, 1, 1]
+        };
+    return {
+      index: i, name: n.name || `node_${i}`, parent: -1, children: n.children || [],
+      local,
+      translation: trs.translation,
+      rotation: trs.rotation,
+      scale: trs.scale,
+      world: null, mesh: n.mesh, skin: n.skin
+    };
+  });
+  nodes.forEach((n) => n.children.forEach((c) => { if (nodes[c]) nodes[c].parent = n.index; }));
   const computeWorld = (n) => {
     if (n.world) return n.world;
     n.world = n.parent < 0 ? n.local : mat4Mul(computeWorld(nodes[n.parent]), n.local);
@@ -159,8 +208,43 @@ export async function readGlb(arrayBuffer, opts = {}) {
   const skins = (json.skins || []).map((s) => {
     const ibm = s.inverseBindMatrices != null ? readAccessor(json, bin, s.inverseBindMatrices).data : null;
     return {
+      skeleton: s.skeleton ?? -1,
       joints: s.joints,
       inverseBind: s.joints.map((_, i) => (ibm ? Float64Array.from(ibm.subarray(i * 16, i * 16 + 16)) : mat4Identity()))
+    };
+  });
+
+  // animations
+  const animations = (json.animations || []).map((anim, aIdx) => {
+    const channels = [];
+    let maxTime = 0;
+    for (const ch of anim.channels || []) {
+      const targetNode = ch?.target?.node;
+      const path = ch?.target?.path;
+      if (targetNode == null || (path !== 'translation' && path !== 'rotation' && path !== 'scale')) continue;
+      const sampler = anim.samplers?.[ch.sampler];
+      if (!sampler || sampler.input == null || sampler.output == null) continue;
+      const input = readAccessor(json, bin, sampler.input);
+      const output = readAccessor(json, bin, sampler.output);
+      const times = Float32Array.from(input.data);
+      const values = Float32Array.from(output.data);
+      if (!times.length) continue;
+      const tEnd = times[times.length - 1];
+      if (Number.isFinite(tEnd) && tEnd > maxTime) maxTime = tEnd;
+      channels.push({
+        targetNode,
+        targetName: nodes[targetNode]?.name || `node_${targetNode}`,
+        path,
+        interpolation: sampler.interpolation || 'LINEAR',
+        valueSize: output.size || (path === 'rotation' ? 4 : 3),
+        times,
+        values
+      });
+    }
+    return {
+      name: anim.name || `clip_${aIdx + 1}`,
+      duration: maxTime > 1e-4 ? maxTime : 1.0,
+      channels
     };
   });
 
@@ -228,6 +312,8 @@ export async function readGlb(arrayBuffer, opts = {}) {
       });
     }
   }
-  if (!primitives.length) throw new Error('The GLB has no triangle meshes.');
-  return { nodes, skins, primitives, warnings };
+  if (!primitives.length && !(opts.allowEmptyMeshes && animations.length)) {
+    throw new Error('The GLB has no triangle meshes.');
+  }
+  return { nodes, skins, primitives, animations, warnings };
 }

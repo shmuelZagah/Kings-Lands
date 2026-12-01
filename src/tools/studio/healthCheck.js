@@ -37,6 +37,12 @@ function collectJoints(tree, out = new Set()) {
   return out;
 }
 
+function collectSkinnedJoints(u, out = new Set()) {
+  for (const b of u?.skeleton?.bones || []) if (b?.name) out.add(b.name);
+  for (const s of u?.skeleton?.sockets || []) if (s?.name) out.add(s.name);
+  return out;
+}
+
 function eachNode(tree, fn, path = '') {
   for (const [name, node] of Object.entries(tree || {})) {
     fn(name, node, `${path}${name}`);
@@ -77,7 +83,11 @@ export function runHealthCheck(data) {
 
   // ---------------------------------------------------------------- joints known to the game
   const allJoints = new Set(['cape_back', 'quiver_back', 'arrow_socket', 'bowstring_mid']);
-  for (const u of Object.values(units)) { collectJoints(u?.hierarchy, allJoints); collectJoints(u?.mountHierarchy, allJoints); }
+  for (const u of Object.values(units)) {
+    collectJoints(u?.hierarchy, allJoints);
+    collectJoints(u?.mountHierarchy, allJoints);
+    collectSkinnedJoints(u, allJoints);
+  }
 
   const checkMeshes = (owner, jointName, node, goto) => {
     for (const m of node?.meshes || []) {
@@ -128,9 +138,35 @@ export function runHealthCheck(data) {
     const goto = { unit: id };
     if (u?.id && u.id !== id) add('warn', `unit ${id}`, `id "${u.id}" differs from its key "${id}"`, goto);
     if (!(u?.scale > 0)) add('warn', `unit ${id}`, `scale should be > 0 (${u?.scale})`, goto);
-    if ((!u?.hierarchy || !Object.keys(u.hierarchy).length) && !(u?.isMounted && u?.mountHierarchy)) { add('error', `unit ${id}`, 'has no hierarchy (no body)', goto); continue; }
+    const isSkinned = u?.type === 'skinned_3d';
+    if (isSkinned) {
+      if (!Array.isArray(u?.skeleton?.bones) || u.skeleton.bones.length === 0) {
+        add('error', `unit ${id}`, 'skinned_3d unit has no skeleton bones', goto);
+        continue;
+      }
+      if (!u.skinnedMesh) {
+        add('error', `unit ${id}`, 'skinned_3d unit has no skinnedMesh', goto);
+      } else {
+        checkMeshes(`unit ${id}`, 'skinnedMesh', { meshes: [{ name: 'skinnedMesh', shape: 'mesh', color: '#ffffff', ...u.skinnedMesh }] }, goto);
+        const vin = u.skinnedMesh.vertices || [];
+        const nV = Array.isArray(vin[0]) ? vin.length : Math.floor(vin.length / 3);
+        const si = u.skinnedMesh.skinIndices || [];
+        const sw = u.skinnedMesh.skinWeights || [];
+        const nSi = Array.isArray(si[0]) ? si.length : Math.floor(si.length / 4);
+        const nSw = Array.isArray(sw[0]) ? sw.length : Math.floor(sw.length / 4);
+        if (nSi !== nV || nSw !== nV) {
+          add('error', `unit ${id}`, `skinnedMesh skinIndices (${nSi}) / skinWeights (${nSw}) do not match vertex count (${nV})`, goto);
+        }
+      }
+    } else if ((!u?.hierarchy || !Object.keys(u.hierarchy).length) && !(u?.isMounted && u?.mountHierarchy)) {
+      add('error', `unit ${id}`, 'has no hierarchy (no body)', goto);
+      continue;
+    }
     const joints = collectJoints(u.hierarchy || {});
-    if (!joints.has('torso') && !collectJoints(u.mountHierarchy || {}).has('torso')) add('error', `unit ${id}`, 'hierarchy has no "torso" joint', goto);
+    if (isSkinned) collectSkinnedJoints(u, joints);
+    if (!joints.has('torso') && !collectJoints(u.mountHierarchy || {}).has('torso')) {
+      add(isSkinned ? 'warn' : 'error', `unit ${id}`, isSkinned ? 'skinned skeleton has no canonical "torso" bone' : 'hierarchy has no "torso" joint', goto);
+    }
     if (u.isMounted && !u.mountHierarchy) add('error', `unit ${id}`, 'isMounted is true but mountHierarchy is missing', goto);
     const allOfUnit = collectJoints(u.mountHierarchy, new Set([...joints, 'cape_back', 'quiver_back', 'arrow_socket', 'bowstring_mid']));
 
@@ -405,8 +441,9 @@ export function validateCrossReferences({
       }
     }
     const joints = collectJoints(hDef.hierarchy || {});
+    if (hDef.type === 'skinned_3d') collectSkinnedJoints(hDef, joints);
     const mountJoints = collectJoints(hDef.mountHierarchy || {});
-    if (!joints.has('torso') && !mountJoints.has('torso')) {
+    if (!joints.has('torso') && !mountJoints.has('torso') && hDef.type !== 'skinned_3d') {
       add('error', 'cross-ref', `Hero "${hid}" hierarchy is missing required "torso" joint`, { hero: hid });
     }
     for (const ld of loadoutsOf(hDef)) {

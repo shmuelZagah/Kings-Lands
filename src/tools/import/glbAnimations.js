@@ -1,0 +1,409 @@
+/**
+ * Kings Lands — GLB Animation Extractor, Auto-Mapper & Clip Builder (pure data, no THREE dependency).
+ * (src/tools/import/glbAnimations.js)
+ *
+ * Samples glTF animation channels (LINEAR, STEP, CUBICSPLINE) and emits `animations.keyframes` clips
+ * compatible with Animator3D (relative quaternion `q` + Euler `rot` + optional root-motion `pos` delta).
+ */
+
+import { quatCanonical, quatInvert, quatMultiply, quatNormalize, quatSlerp, quatToEulerXYZ, eulerXYZToQuat } from '../studio/rotationMath.js';
+import { classifyBoneName } from './glbToUnit.js';
+
+export const IMPORTABLE_CLIP_SLOTS = Object.freeze([
+  { id: '', label: '— Skip / Do not import —' },
+  { id: 'idle', label: 'idle (עמידה)' },
+  { id: 'walk', label: 'walk (הליכה)' },
+  { id: 'run', label: 'run (ריצה)' },
+  { id: 'charge', label: 'charge (הסתערות)' },
+  { id: 'retreat_run', label: 'retreat_run (נסיגה)' },
+  { id: 'gallop', label: 'gallop (דהירה - פרשים)' },
+  { id: 'attack_slash', label: 'attack_slash (תקיפת חרב/גרזן)' },
+  { id: 'attack_thrust', label: 'attack_thrust (דקירת חנית)' },
+  { id: 'shoot_bow', label: 'shoot_bow (ירי בקשת)' },
+  { id: 'throw_javelin', label: 'throw_javelin (זריקת כידון)' },
+  { id: 'attack_bash', label: 'attack_bash (מכת מגן)' },
+  { id: 'block', label: 'block (הגנה/חסימה)' },
+  { id: 'take_damage', label: 'take_damage (קבלת מכה)' },
+  { id: 'knocked_down', label: 'knocked_down (נפילה/העפה)' },
+  { id: 'die', label: 'die (מוות)' },
+  { id: 'victory_cheer', label: 'victory_cheer (ניצחון)' },
+  { id: 'switch_weapon', label: 'switch_weapon (החלפת נשק)' },
+  { id: 'worker_build', label: 'worker_build (בנייה)' },
+  { id: 'worker_chop', label: 'worker_chop (חטיבה)' },
+  { id: 'worker_mine', label: 'worker_mine (חציבה)' }
+]);
+
+const LOCOMOTION_SLOTS = new Set(['idle', 'walk', 'run', 'charge', 'retreat_run', 'gallop']);
+const WORKER_LOOP_SLOTS = new Set(['worker_build', 'worker_chop', 'worker_mine']);
+const FULLBODY_ONCE_SLOTS = new Set(['die', 'knocked_down']);
+const RANGED_SLOTS = new Set(['shoot_bow', 'throw_javelin']);
+const MELEE_SLOTS = new Set(['attack_slash', 'attack_thrust', 'attack_bash']);
+
+/** Strip common exporter prefixes/namespaces so mesh & animation GLBs match cleanly. */
+export function normalizeGlbBoneName(rawName) {
+  let s = String(rawName || '').trim();
+  s = s.replace(/^.*[:|]/, '');
+  s = s.replace(/^Armature[_-]?/i, '');
+  s = s.replace(/^mixamorig\d*_?/i, '');
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+/** Auto-guess a Kings Lands animation slot from an arbitrary glTF/Mixamo/Blender clip name. */
+export function guessAnimationSlot(rawName) {
+  const n = String(rawName || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!n) return '';
+  if (/\b(die|death|dead|dying|perish|collapse)\b/.test(n)) return 'die';
+  if (/\b(knock|knockdown|knocked|fall|ragdoll|stun|stumble)\b/.test(n)) return 'knocked_down';
+  if (/\b(hit|hurt|damage|impact|pain|flinch|recoil)\b/.test(n)) return 'take_damage';
+  if (/\b(block|guard|parry|defend|shield)\b/.test(n)) return 'block';
+  if (/\b(bow|shoot|arrow|archery|draw|aim|fire|crossbow)\b/.test(n)) return 'shoot_bow';
+  if (/\b(throw|javelin|toss|hurl|cast)\b/.test(n)) return 'throw_javelin';
+  if (/\b(thrust|stab|poke|spear|lunge|pike)\b/.test(n)) return 'attack_thrust';
+  if (/\b(bash|shove|slam|kick)\b/.test(n)) return 'attack_bash';
+  if (/\b(attack|slash|swing|strike|cleave|sword|melee|fight|combat)\b/.test(n)) return 'attack_slash';
+  if (/\b(retreat|flee|rout|escape)\b/.test(n)) return 'retreat_run';
+  if (/\b(charge|sprint|dash|rush)\b/.test(n)) return 'charge';
+  if (/\b(gallop|canter|trot)\b/.test(n)) return 'gallop';
+  if (/\b(run|running|jog|jogging)\b/.test(n)) return 'run';
+  if (/\b(walk|walking|march|marching|stride|patrol|move)\b/.test(n)) return 'walk';
+  if (/\b(victory|cheer|celebrate|win|taunt)\b/.test(n)) return 'victory_cheer';
+  if (/\b(switch|equip|sheathe|unsheathe|draw weapon)\b/.test(n)) return 'switch_weapon';
+  if (/\b(chop|axe|wood|lumber)\b/.test(n)) return 'worker_chop';
+  if (/\b(mine|pickaxe|dig|quarry)\b/.test(n)) return 'worker_mine';
+  if (/\b(build|hammer|craft|work|repair)\b/.test(n)) return 'worker_build';
+  if (/\b(idle|stand|breath|wait|rest|alert)\b/.test(n)) return 'idle';
+  return '';
+}
+
+function findSegment(times, sec) {
+  const n = times.length;
+  if (n <= 1 || sec <= times[0]) return { i0: 0, i1: 0, alpha: 0, dt: 0 };
+  if (sec >= times[n - 1]) return { i0: n - 1, i1: n - 1, alpha: 0, dt: 0 };
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= sec) lo = mid;
+    else hi = mid;
+  }
+  const dt = times[hi] - times[lo];
+  const alpha = dt > 1e-8 ? Math.max(0, Math.min(1, (sec - times[lo]) / dt)) : 0;
+  return { i0: lo, i1: hi, alpha, dt };
+}
+
+/** Sample a glTF animation channel at time `sec`. Supports LINEAR, STEP, CUBICSPLINE. */
+export function sampleChannelAt(channel, sec) {
+  const { times, values, interpolation, path } = channel;
+  const stride = path === 'rotation' ? 4 : 3;
+  const isCubic = interpolation === 'CUBICSPLINE';
+  const block = isCubic ? stride * 3 : stride;
+  const { i0, i1, alpha, dt } = findSegment(times, sec);
+  const valOffset = (idx) => idx * block + (isCubic ? stride : 0);
+
+  if (i0 === i1 || interpolation === 'STEP') {
+    const o = valOffset(i0);
+    if (stride === 4) {
+      return quatNormalize([values[o], values[o + 1], values[o + 2], values[o + 3]]);
+    }
+    return [values[o], values[o + 1], values[o + 2]];
+  }
+
+  if (isCubic) {
+    const t = alpha;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const h00 = 2 * t3 - 3 * t2 + 1;
+    const h10 = t3 - 2 * t2 + t;
+    const h01 = -2 * t3 + 3 * t2;
+    const h11 = t3 - t2;
+    const p0 = i0 * block + stride;
+    const b0 = i0 * block + stride * 2;
+    const a1 = i1 * block;
+    const p1 = i1 * block + stride;
+    const out = new Array(stride);
+    for (let k = 0; k < stride; k++) {
+      out[k] = h00 * values[p0 + k] + h10 * dt * values[b0 + k] + h01 * values[p1 + k] + h11 * dt * values[a1 + k];
+    }
+    return stride === 4 ? quatNormalize(out) : out;
+  }
+
+  const o0 = valOffset(i0);
+  const o1 = valOffset(i1);
+  if (stride === 4) {
+    const q0 = [values[o0], values[o0 + 1], values[o0 + 2], values[o0 + 3]];
+    const q1 = [values[o1], values[o1 + 1], values[o1 + 2], values[o1 + 3]];
+    return quatSlerp(q0, q1, alpha);
+  }
+  return [
+    values[o0] + (values[o1] - values[o0]) * alpha,
+    values[o0 + 1] + (values[o1 + 1] - values[o0 + 1]) * alpha,
+    values[o0 + 2] + (values[o1 + 2] - values[o0 + 2]) * alpha
+  ];
+}
+
+function collectJointNamesRecursive(tree, out = []) {
+  for (const [k, node] of Object.entries(tree || {})) {
+    out.push(k);
+    if (node?.children) collectJointNamesRecursive(node.children, out);
+  }
+  return out;
+}
+
+/**
+ * Build nodeIndex -> targetBone mapping from an animation GLB scene onto a target unit definition.
+ */
+function buildTargetBoneMatcher(animScene, unitDef) {
+  const targetBones = new Map(); // normalizedName -> { name, worldPosX, scaleToMeters, worldPreQuat }
+  const isSkinned = unitDef?.type === 'skinned_3d' && Array.isArray(unitDef?.skeleton?.bones);
+
+  if (isSkinned) {
+    for (const b of unitDef.skeleton.bones) {
+      const entry = {
+        name: b.name,
+        rawName: b.rawName || b.name,
+        scaleToMeters: Number.isFinite(b.parentScaleToMeters) && b.parentScaleToMeters > 0 ? b.parentScaleToMeters : 1,
+        posDeltaQuat: Array.isArray(b.posDeltaQuat) ? b.posDeltaQuat : [0, 0, 0, 1]
+      };
+      targetBones.set(normalizeGlbBoneName(b.name), entry);
+      if (b.rawName) targetBones.set(normalizeGlbBoneName(b.rawName), entry);
+    }
+  } else {
+    const names = collectJointNamesRecursive(unitDef?.hierarchy);
+    for (const jn of names) {
+      targetBones.set(normalizeGlbBoneName(jn), { name: jn, rawName: jn, scaleToMeters: 1, posDeltaQuat: [0, 0, 0, 1] });
+    }
+  }
+
+  // Fallback canonical bone mapping when source animation uses e.g. Mixamo names and unit has canonical names
+  const usedAnimNodes = (animScene.nodes || []).filter((n) => n.name);
+  const rigHasThigh = usedAnimNodes.some((n) => /upleg|upperleg|thigh|femur/.test(classifyBoneName(n.name).compact));
+
+  // Estimate overall height/scale if animation GLB came from Mixamo cm (Armature 0.01 scale etc.)
+  let estimatedArmatureScale = 1;
+  for (const n of animScene.nodes || []) {
+    if (/armature/i.test(n.name) && Array.isArray(n.scale)) {
+      const s = Math.abs(n.scale[0] || 1);
+      if (s > 1e-5 && s < 0.5) { estimatedArmatureScale = s; break; }
+    }
+  }
+
+  const mapNodeToTarget = (node) => {
+    if (!node) return null;
+    const direct = targetBones.get(normalizeGlbBoneName(node.name));
+    if (direct) return direct;
+
+    // Try canonical classification (e.g. mixamorig:LeftArm -> arm_L)
+    const cls = classifyBoneName(node.name, rigHasThigh);
+    if (!cls.part) return null;
+    const raw = String(node.name).toLowerCase();
+    let side = '';
+    if (/(?:^|[^a-z])(left|lf|l)(?:$|[^a-z0-9])|_l$|\.l$/i.test(raw) || /left/i.test(raw)) side = 'L';
+    else if (/(?:^|[^a-z])(right|rt|r)(?:$|[^a-z0-9])|_r$|\.r$/i.test(raw) || /right/i.test(raw)) side = 'R';
+    if (!side && node.world) {
+      const wx = node.world[12];
+      if (Math.abs(wx) > 1e-4) side = wx > 0 ? 'R' : 'L';
+    }
+    const isLimb = ['arm', 'forearm', 'hand', 'leg', 'shin', 'foot'].includes(cls.part);
+    const canonName = isLimb && side ? `${cls.part}_${side}` : cls.part;
+    return targetBones.get(normalizeGlbBoneName(canonName)) || (isSkinned ? null : (collectJointNamesRecursive(unitDef?.hierarchy).includes(canonName) ? { name: canonName, scaleToMeters: estimatedArmatureScale, posDeltaQuat: [0, 0, 0, 1] } : null));
+  };
+
+  return mapNodeToTarget;
+}
+
+function rotateVecByQuat(v, q) {
+  const [vx, vy, vz] = v;
+  const [qx, qy, qz, qw] = q;
+  const ix = qw * vx + qy * vz - qz * vy;
+  const iy = qw * vy + qz * vx - qx * vz;
+  const iz = qw * vz + qx * vy - qy * vx;
+  const iw = -qx * vx - qy * vy - qz * vz;
+  return [
+    ix * qw + iw * -qx + iy * -qz - iz * -qy,
+    iy * qw + iw * -qy + iz * -qx - ix * -qz,
+    iz * qw + iw * -qz + ix * -qy - iy * -qx
+  ];
+}
+
+const r4 = (v) => Math.round(v * 1e4) / 1e4 + 0;
+const r5 = (v) => Math.round(v * 1e5) / 1e5 + 0;
+
+/**
+ * Convert selected glTF animation clips into Kings Lands keyframe clips.
+ *
+ * @param {Awaited<ReturnType<import('./glbReader.js').readGlb>>} animScene
+ * @param {Array<{ clipIndex: number, targetSlot: string, rootMotionMode?: 'bob_only'|'full'|'none' }>} mappings
+ * @param {object} unitDef
+ * @param {{ clipKeyFn?: (slot: string) => string, maxKeysPerTrack?: number }} [opts]
+ * @returns {Record<string, object>} map of clipKey -> keyframe clip
+ */
+export function buildKeyframeClipsFromGlb(animScene, mappings, unitDef, opts = {}) {
+  const clips = {};
+  const anims = animScene?.animations || [];
+  const matcher = buildTargetBoneMatcher(animScene, unitDef);
+  const maxKeys = Math.max(8, opts.maxKeysPerTrack ?? 36);
+  const clipKeyFn = opts.clipKeyFn || ((slot) => slot);
+  const rotYRad = unitDef?.type !== 'skinned_3d' && opts.rotateYDeg ? (opts.rotateYDeg * Math.PI) / 180 : 0;
+  const cosY = rotYRad ? Math.cos(rotYRad) : 1;
+  const sinY = rotYRad ? Math.sin(rotYRad) : 0;
+
+  for (const mapEntry of mappings || []) {
+    const slot = mapEntry?.targetSlot ?? mapEntry?.slot;
+    if (!slot) continue;
+    const clipIdx = (mapEntry?.clipIndex ?? mapEntry?.index) | 0;
+    const srcAnim = anims[clipIdx];
+    if (!srcAnim || !Array.isArray(srcAnim.channels) || !srcAnim.channels.length) continue;
+
+    const dur = Math.max(0.05, Number(srcAnim.duration) || 1.0);
+    // Group channels by target bone name
+    const byBone = new Map();
+    for (const ch of srcAnim.channels) {
+      if (ch.path !== 'rotation' && ch.path !== 'translation') continue;
+      const node = animScene.nodes?.[ch.targetNode];
+      const match = matcher(node);
+      if (!match) continue;
+      let bucket = byBone.get(match.name);
+      if (!bucket) {
+        bucket = { match, node, rotCh: null, posCh: null };
+        byBone.set(match.name, bucket);
+      }
+      if (ch.path === 'rotation' && !bucket.rotCh) bucket.rotCh = ch;
+      if (ch.path === 'translation' && !bucket.posCh) bucket.posCh = ch;
+    }
+
+    const rootMotionMode = mapEntry.rootMotionMode || (LOCOMOTION_SLOTS.has(slot) ? 'bob_only' : 'full');
+    const tracks = {};
+
+    for (const [boneName, bucket] of byBone.entries()) {
+      const { match, node, rotCh, posCh } = bucket;
+      const isRootBone = boneName === 'pelvis' || normalizeGlbBoneName(boneName) === 'hips';
+
+      // Collect candidate timestamps from existing channel keys (or uniform resample if super dense)
+      const timeSet = new Set([0, dur]);
+      for (const ch of [rotCh, posCh]) {
+        if (!ch) continue;
+        for (let i = 0; i < ch.times.length; i++) {
+          const tSec = Math.max(0, Math.min(dur, ch.times[i]));
+          timeSet.add(tSec);
+        }
+      }
+      let timesSec = [...timeSet].sort((a, b) => a - b);
+      // Deduplicate timestamps within 1ms
+      const dedup = [];
+      for (const t of timesSec) {
+        if (!dedup.length || t - dedup[dedup.length - 1] > 0.002) dedup.push(t);
+      }
+      if (dedup[dedup.length - 1] < dur - 0.002) dedup[dedup.length - 1] = dur;
+      timesSec = dedup;
+
+      if (timesSec.length > maxKeys) {
+        const resampled = [];
+        for (let i = 0; i < maxKeys; i++) resampled.push((i / (maxKeys - 1)) * dur);
+        timesSec = resampled;
+      }
+
+      const restQ = quatNormalize(node.rotation || [0, 0, 0, 1]);
+      const restQInv = quatInvert(restQ);
+      const restPos = node.translation || [0, 0, 0];
+      const scaleToMeters = match.scaleToMeters || 1;
+      const deltaQ = match.posDeltaQuat || [0, 0, 0, 1];
+
+      const track = [];
+      let anyRot = false;
+      let anyPos = false;
+
+      for (const tSec of timesSec) {
+        const normT = Math.max(0, Math.min(1, dur > 1e-6 ? tSec / dur : 0));
+        let qRel = [0, 0, 0, 1];
+        let rot = [0, 0, 0];
+        let pos = [0, 0, 0];
+
+        if (rotCh) {
+          const qSample = sampleChannelAt(rotCh, tSec);
+          qRel = quatCanonical(quatMultiply(restQInv, qSample));
+          rot = quatToEulerXYZ(qRel);
+          if (Math.abs(qRel[0]) + Math.abs(qRel[1]) + Math.abs(qRel[2]) > 1e-4) anyRot = true;
+        }
+        if (posCh && !(isRootBone && rootMotionMode === 'none')) {
+          const pSample = sampleChannelAt(posCh, tSec);
+          const rawDelta = [
+            (pSample[0] - restPos[0]) * scaleToMeters,
+            (pSample[1] - restPos[1]) * scaleToMeters,
+            (pSample[2] - restPos[2]) * scaleToMeters
+          ];
+          let rotDelta = rotateVecByQuat(rawDelta, deltaQ);
+          if (rotYRad) {
+            rotDelta = [
+              rotDelta[0] * cosY + rotDelta[2] * sinY,
+              rotDelta[1],
+              -rotDelta[0] * sinY + rotDelta[2] * cosY
+            ];
+          }
+          if (isRootBone && rootMotionMode === 'bob_only') {
+            pos = [0, rotDelta[1], 0];
+          } else {
+            pos = rotDelta;
+          }
+          if (Math.hypot(pos[0], pos[1], pos[2]) > 1e-4) anyPos = true;
+        }
+
+        track.push({
+          t: Math.round(normT * 1000) / 1000,
+          rot: [r4(rot[0]), r4(rot[1]), r4(rot[2])],
+          pos: [r4(pos[0]), r4(pos[1]), r4(pos[2])],
+          q: [r5(qRel[0]), r5(qRel[1]), r5(qRel[2]), r5(qRel[3])],
+          easing: 'linear',
+          rotKey: Boolean(rotCh),
+          posKey: Boolean(posCh && !(isRootBone && rootMotionMode === 'none'))
+        });
+      }
+
+      if (!anyRot && !anyPos) continue;
+      // Clean static flags on properties that never changed
+      for (const kf of track) {
+        if (!anyRot) { kf.rot = [0, 0, 0]; kf.q = [0, 0, 0, 1]; kf.rotKey = false; }
+        if (!anyPos) { kf.pos = [0, 0, 0]; kf.posKey = false; }
+      }
+      if (!anyPos && track.length > 2) {
+        // Check rot is actually animating
+        const first = track[0].q;
+        const variesRot = track.some((k) => Math.abs(k.q[0] - first[0]) + Math.abs(k.q[1] - first[1]) + Math.abs(k.q[2] - first[2]) > 1e-4);
+        if (!variesRot) {
+          for (const k of track) k.rotKey = false;
+        }
+      }
+      tracks[boneName] = track;
+    }
+
+    if (!Object.keys(tracks).length) continue;
+
+    const layer = LOCOMOTION_SLOTS.has(slot)
+      ? 'lowerBody'
+      : FULLBODY_ONCE_SLOTS.has(slot)
+        ? 'fullBody'
+        : 'upperBody';
+    const loop = LOCOMOTION_SLOTS.has(slot) || WORKER_LOOP_SLOTS.has(slot);
+    const clampWhenFinished = FULLBODY_ONCE_SLOTS.has(slot);
+    const events = [];
+    if (MELEE_SLOTS.has(slot) || WORKER_LOOP_SLOTS.has(slot)) {
+      events.push({ time: Math.round(dur * 0.52 * 100) / 100, type: 'hit' });
+    } else if (RANGED_SLOTS.has(slot)) {
+      events.push({ time: Math.round(dur * 0.65 * 100) / 100, type: 'release' });
+    }
+
+    const key = clipKeyFn(slot);
+    clips[key] = {
+      name: key,
+      mode: 'keyframes',
+      layer,
+      duration: Math.round(dur * 1000) / 1000,
+      loop,
+      ...(clampWhenFinished ? { clampWhenFinished: true } : {}),
+      tracks,
+      events
+    };
+  }
+
+  // Ensure every clip key has tracks compatible with euler fallback just in case
+  void eulerXYZToQuat;
+  return clips;
+}

@@ -163,11 +163,13 @@ export function getLoadoutWeaponTypes(unitStatDef, unitVisualDef, visualsData = 
 export function computeCapabilitiesForLoadout(
   unitStatDef,
   unitVisualDef = null,
-  visualsData = simUnitsVisuals(),
-  loadoutId = MAIN_LOADOUT
+  visualsData = null,
+  loadoutId = MAIN_LOADOUT,
+  formationRules = null
 ) {
+  const resolvedVisuals = visualsData || simUnitsVisuals();
   const uStat = unitStatDef || {};
-  const uVis = unitVisualDef || visualsData?.units?.[uStat.id] || {};
+  const uVis = unitVisualDef || resolvedVisuals?.units?.[uStat.id] || {};
   const isMounted = Boolean(
     uStat.isMounted ||
       (uStat.mountType && uStat.mountType !== 'none') ||
@@ -180,7 +182,7 @@ export function computeCapabilitiesForLoadout(
   const effectiveLoadoutId =
     loadoutId && lds.some((l) => l.id === loadoutId) ? loadoutId : MAIN_LOADOUT;
 
-  const weaponTypes = getLoadoutWeaponTypes(uStat, uVis, visualsData, effectiveLoadoutId);
+  const weaponTypes = getLoadoutWeaponTypes(uStat, uVis, resolvedVisuals, effectiveLoadoutId);
   const isRangedLoadout = weaponTypes.has('bow') || weaponTypes.has('thrown') || Boolean(uStat.isSiege);
 
   const savedLoadoutCaps = uStat.loadoutCapabilities?.[effectiveLoadoutId] || null;
@@ -196,9 +198,10 @@ export function computeCapabilitiesForLoadout(
       ? uStat.allowedModes
       : null;
 
+  const resolvedFormationRules = formationRules ?? simUnitStats()?.formationRules ?? {};
   const rulesSource = {
     ...FORMATION_RULES_CATALOG,
-    ...(simUnitStats()?.formationRules || {})
+    ...resolvedFormationRules
   };
 
   const formations = [];
@@ -299,5 +302,5 @@ export function resolveUnitActiveCapabilities(
   const uVis = unitsVisualsData?.units?.[unitType] || simUnitsVisuals()?.units?.[unitType] || null;
   const lds = uVis ? loadoutsOf(uVis) : [{ id: MAIN_LOADOUT }];
   const targetLd = activeLoadoutIdx === 1 && lds[1] ? lds[1].id : MAIN_LOADOUT;
-  return computeCapabilitiesForLoadout(uStat, uVis, unitsVisualsData, targetLd);
+  return computeCapabilitiesForLoadout(uStat, uVis, unitsVisualsData, targetLd, unitStatsData?.formationRules ?? null);
 }

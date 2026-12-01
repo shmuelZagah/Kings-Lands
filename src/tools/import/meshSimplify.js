@@ -11,11 +11,14 @@
  */
 
 /** Merge vertices that sit at the same place (glTF duplicates vertices on UV / normal seams). */
-export function weldByPosition(positions, colors, indices, tolerance = 1e-5) {
+export function weldByPosition(positions, colors, indices, tolerance = 1e-5, skinOpts = null) {
   const n = positions.length / 3;
   const map = new Int32Array(n);
   const grid = new Map();
   const outPos = [], outCol = [];
+  const hasSkin = Boolean(skinOpts?.skinIndices && skinOpts?.skinWeights);
+  const outSkinIdx = hasSkin ? [] : null;
+  const outSkinW = hasSkin ? [] : null;
   const q = 1 / tolerance;
   for (let i = 0; i < n; i++) {
     const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
@@ -26,6 +29,20 @@ export function weldByPosition(positions, colors, indices, tolerance = 1e-5) {
       grid.set(key, id);
       outPos.push(x, y, z);
       outCol.push(colors ? colors[i * 3] : 200, colors ? colors[i * 3 + 1] : 200, colors ? colors[i * 3 + 2] : 200);
+      if (hasSkin) {
+        const o4 = i * 4;
+        let wsum = 0;
+        const idx4 = [skinOpts.skinIndices[o4] | 0, skinOpts.skinIndices[o4 + 1] | 0, skinOpts.skinIndices[o4 + 2] | 0, skinOpts.skinIndices[o4 + 3] | 0];
+        const w4 = [skinOpts.skinWeights[o4] || 0, skinOpts.skinWeights[o4 + 1] || 0, skinOpts.skinWeights[o4 + 2] || 0, skinOpts.skinWeights[o4 + 3] || 0];
+        for (let k = 0; k < 4; k++) { if (w4[k] < 0) w4[k] = 0; wsum += w4[k]; }
+        if (wsum > 1e-6) {
+          for (let k = 0; k < 4; k++) w4[k] /= wsum;
+        } else {
+          idx4[0] = 0; w4[0] = 1; w4[1] = 0; w4[2] = 0; w4[3] = 0;
+        }
+        outSkinIdx.push(idx4[0], idx4[1], idx4[2], idx4[3]);
+        outSkinW.push(w4[0], w4[1], w4[2], w4[3]);
+      }
     }
     map[i] = id;
   }
@@ -34,7 +51,13 @@ export function weldByPosition(positions, colors, indices, tolerance = 1e-5) {
     const a = map[indices[f]], b = map[indices[f + 1]], c = map[indices[f + 2]];
     if (a !== b && b !== c && a !== c) outIdx.push(a, b, c);
   }
-  return { positions: Float32Array.from(outPos), colors: Uint8Array.from(outCol), indices: Uint32Array.from(outIdx), map };
+  return {
+    positions: Float32Array.from(outPos),
+    colors: Uint8Array.from(outCol),
+    indices: Uint32Array.from(outIdx),
+    map,
+    ...(hasSkin ? { skinIndices: Uint16Array.from(outSkinIdx), skinWeights: Float32Array.from(outSkinW) } : {})
+  };
 }
 
 function planeQuadric(nx, ny, nz, d, w, out) {
@@ -81,6 +104,38 @@ class MinHeap {
   }
 }
 
+function blendSkinPair(sIdx, sW, a, b, tB, outVert) {
+  const tA = 1 - tB;
+  const merged = [];
+  const add = (bone, weight) => {
+    if (!(weight > 1e-6)) return;
+    for (let i = 0; i < merged.length; i++) {
+      if (merged[i][0] === bone) { merged[i][1] += weight; return; }
+    }
+    merged.push([bone, weight]);
+  };
+  for (let k = 0; k < 4; k++) add(sIdx[a * 4 + k], sW[a * 4 + k] * tA);
+  for (let k = 0; k < 4; k++) add(sIdx[b * 4 + k], sW[b * 4 + k] * tB);
+  merged.sort((u, v) => v[1] - u[1]);
+  let sum = 0;
+  for (let k = 0; k < 4; k++) {
+    if (k < merged.length) {
+      sIdx[outVert * 4 + k] = merged[k][0];
+      sW[outVert * 4 + k] = merged[k][1];
+      sum += merged[k][1];
+    } else {
+      sIdx[outVert * 4 + k] = 0;
+      sW[outVert * 4 + k] = 0;
+    }
+  }
+  if (sum > 1e-6) {
+    for (let k = 0; k < 4; k++) sW[outVert * 4 + k] /= sum;
+  } else {
+    sIdx[outVert * 4] = 0;
+    sW[outVert * 4] = 1;
+  }
+}
+
 /**
  * Joint-part awareness (optional): pass `labels` (Int16Array, one label per triangle = the joint part it belongs to). The
  * WHOLE character is then simplified as one welded mesh, so the shared seam vertices between two parts are decimated
@@ -89,9 +144,12 @@ class MinHeap {
  *   - vertices where 3+ parts meet are locked,
  *   - `minPerLabel[label]` is a floor of triangles each part keeps (a hand never vanishes).
  *
- * @param {{positions:Float32Array, colors?:Uint8Array, indices:Uint32Array, locked?:Uint8Array, labels?:Int16Array, minPerLabel?:Int32Array}} mesh  (already welded)
+ * Skinned mesh support (optional): pass `skinIndices` & `skinWeights` (4 per vertex); weights are blended along collapsed
+ * edges and renormalized to top-4 bones.
+ *
+ * @param {{positions:Float32Array, colors?:Uint8Array, indices:Uint32Array, locked?:Uint8Array, labels?:Int16Array, minPerLabel?:Int32Array, skinIndices?:Uint16Array, skinWeights?:Float32Array}} mesh  (already welded)
  * @param {number} targetTris
- * @returns {{positions:Float32Array, colors:Uint8Array, indices:Uint32Array, locked:Uint8Array, labels:Int16Array|null, triangles:number}}
+ * @returns {{positions:Float32Array, colors:Uint8Array, indices:Uint32Array, locked:Uint8Array, labels:Int16Array|null, skinIndices?:Uint16Array, skinWeights?:Float32Array, triangles:number}}
  */
 export function simplifyMesh(mesh, targetTris, opts = {}) {
   const minDot = opts.minNormalDot ?? 0.15;
@@ -100,6 +158,9 @@ export function simplifyMesh(mesh, targetTris, opts = {}) {
   const pos = Float64Array.from(mesh.positions);
   const col = Float32Array.from(mesh.colors || new Uint8Array(nV * 3).fill(200));
   const locked = mesh.locked ? Uint8Array.from(mesh.locked) : new Uint8Array(nV);
+  const hasSkin = Boolean(mesh.skinIndices && mesh.skinWeights);
+  const sIdx = hasSkin ? Uint16Array.from(mesh.skinIndices) : null;
+  const sW = hasSkin ? Float32Array.from(mesh.skinWeights) : null;
   const tri = Int32Array.from(mesh.indices);
   const labels = mesh.labels || null;
   const labelCount = new Map();
@@ -251,8 +312,19 @@ export function simplifyMesh(mesh, targetTris, opts = {}) {
       if (blocked) continue;
       for (const [l, n] of dying) labelCount.set(l, labelCount.get(l) - n);
     }
+    let tB = 0.5;
+    if (hasSkin) {
+      const abx = pos[b * 3] - pos[a * 3], aby = pos[b * 3 + 1] - pos[a * 3 + 1], abz = pos[b * 3 + 2] - pos[a * 3 + 2];
+      const len2 = abx * abx + aby * aby + abz * abz;
+      if (len2 > 1e-14) {
+        tB = Math.max(0, Math.min(1, ((ev.px - pos[a * 3]) * abx + (ev.py - pos[a * 3 + 1]) * aby + (ev.pz - pos[a * 3 + 2]) * abz) / len2));
+      }
+    }
     pos[keep * 3] = ev.px; pos[keep * 3 + 1] = ev.py; pos[keep * 3 + 2] = ev.pz;
-    if (!locked[keep]) { for (let k = 0; k < 3; k++) col[keep * 3 + k] = (col[a * 3 + k] + col[b * 3 + k]) / 2; }
+    if (!locked[keep]) {
+      for (let k = 0; k < 3; k++) col[keep * 3 + k] = (col[a * 3 + k] + col[b * 3 + k]) / 2;
+      if (hasSkin) blendSkinPair(sIdx, sW, a, b, tB, keep);
+    }
     for (let i = 0; i < 10; i++) Q[keep][i] += Q[rem][i];
     for (const f of [...vFaces[rem]]) {
       if (vFaces[keep].has(f)) { // face contained both → dies
@@ -277,6 +349,8 @@ export function simplifyMesh(mesh, targetTris, opts = {}) {
   function compact() {
     const remap = new Int32Array(nV).fill(-1);
     const p = [], c = [], l = [], idx = [], fl = [];
+    const skI = hasSkin ? [] : null;
+    const skW = hasSkin ? [] : null;
     for (let f = 0; f < nF; f++) {
       if (!alive[f]) continue;
       if (labels) fl.push(labels[f]);
@@ -287,10 +361,22 @@ export function simplifyMesh(mesh, targetTris, opts = {}) {
           p.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
           c.push(Math.round(col[v * 3]), Math.round(col[v * 3 + 1]), Math.round(col[v * 3 + 2]));
           l.push(locked[v]);
+          if (hasSkin) {
+            skI.push(sIdx[v * 4], sIdx[v * 4 + 1], sIdx[v * 4 + 2], sIdx[v * 4 + 3]);
+            skW.push(sW[v * 4], sW[v * 4 + 1], sW[v * 4 + 2], sW[v * 4 + 3]);
+          }
         }
         idx.push(remap[v]);
       }
     }
-    return { positions: Float32Array.from(p), colors: Uint8Array.from(c), indices: Uint32Array.from(idx), locked: Uint8Array.from(l), labels: labels ? Int16Array.from(fl) : null, triangles: idx.length / 3 };
+    return {
+      positions: Float32Array.from(p),
+      colors: Uint8Array.from(c),
+      indices: Uint32Array.from(idx),
+      locked: Uint8Array.from(l),
+      labels: labels ? Int16Array.from(fl) : null,
+      ...(hasSkin ? { skinIndices: Uint16Array.from(skI), skinWeights: Float32Array.from(skW) } : {}),
+      triangles: idx.length / 3
+    };
   }
 }

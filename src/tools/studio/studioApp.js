@@ -387,6 +387,8 @@ export class StudioApp {
     this._multiDragSnapshot = null;
     this.currentUnitGroup = null;
     this.currentAnimator = null;
+    this._showBones = false;
+    this._skeletonHelper = null;
     this._buildingFootprintGroup = null;
     this._lastFramedBuildingId = null;
 
@@ -767,6 +769,8 @@ export class StudioApp {
             <div id="st-viewport" class="w-full flex-1 min-h-0"></div>
             <div id="st-gizmo-tools" class="absolute left-3 top-1/2 -translate-y-1/2 z-10 flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/90 p-1">
               ${gizmoToolsHtml({ keys: { translate: 'W', rotate: 'E', scale: 'R' }, hideScale: true, scaleTitle: 'Scale (R) - Rig mode only: changes the size of the part' })}
+              <div class="my-0.5 h-px bg-slate-700"></div>
+              <button type="button" id="st-toggle-bones" data-testid="toggle-bones-btn" title="Show / hide skeleton bones overlay (B)" class="flex h-8 w-8 items-center justify-center rounded text-xs font-bold text-slate-300 hover:bg-slate-800 transition">🦴</button>
             </div>
             <div id="st-inspector-mount" class="absolute top-3 right-3 bottom-3 z-10 hidden pointer-events-none flex flex-col items-end"></div>
 
@@ -1091,8 +1095,48 @@ export class StudioApp {
     if (this.timelineEditor) { this.timelineEditor.refreshClipList(); this._syncClipSelection(); }
     else this._selectJoint(this.selectedSocketName);
     { const bl = this.rootContainer.querySelector('#st-banner-label'); if (bl) bl.style.display = this._isBuildingNow() ? 'none' : ''; }
+    this._refreshSkeletonHelper();
     this._refreshBaseCharControl();
     this._renderImportPanel();
+  }
+
+  _clearSkeletonHelper() {
+    if (this._skeletonHelper) {
+      this.studioPedestalGroup?.remove(this._skeletonHelper);
+      this._skeletonHelper.geometry?.dispose?.();
+      this._skeletonHelper.material?.dispose?.();
+      this._skeletonHelper = null;
+    }
+  }
+
+  _refreshSkeletonHelper() {
+    this._clearSkeletonHelper();
+    const btn = this.rootContainer?.querySelector('#st-toggle-bones');
+    const hasBones = Boolean(this.currentUnitGroup?.userData?.bones?.length);
+    if (btn) {
+      btn.classList.toggle('hidden', this._isBuildingNow() || !hasBones);
+      btn.className = `flex h-8 w-8 items-center justify-center rounded text-xs font-bold transition ${
+        this._showBones ? 'bg-amber-500 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
+      }${this._isBuildingNow() || !hasBones ? ' hidden' : ''}`;
+    }
+    if (!this._showBones || this.view !== 'studio' || !this.currentUnitGroup || !hasBones || this._isBuildingNow()) {
+      return;
+    }
+    const helper = new THREE.SkeletonHelper(this.currentUnitGroup);
+    helper.name = 'studio_skeleton_helper';
+    helper.renderOrder = 10;
+    if (helper.material) {
+      helper.material.depthTest = false;
+      helper.material.transparent = true;
+      helper.material.opacity = 0.92;
+    }
+    this.studioPedestalGroup?.add(helper);
+    this._skeletonHelper = helper;
+  }
+
+  _toggleBonesOverlay() {
+    this._showBones = !this._showBones;
+    this._refreshSkeletonHelper();
   }
 
   _clearBuildingFootprintDisplay() {
@@ -1144,7 +1188,11 @@ export class StudioApp {
     const anim = this.currentAnimator;
 
     if (tl.animMode === 'procedural') anim.setLocomotion(tl.getClipName());
-    else anim.setLocomotion('idle');
+    else {
+      const base = this._base();
+      const isMove = ['idle', 'walk', 'run', 'charge', 'retreat_run', 'gallop'].includes(base);
+      anim.setLocomotion(isMove ? tl.getClipName() : 'idle');
+    }
     anim.lowerLayer.normTime = tl.scrubNormTime;
     this._cleaned = false;
 

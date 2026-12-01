@@ -12,6 +12,8 @@
 import { buildBuildingsStudioViewData } from '../units_buildings/buildingStudioAdapter.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { ensureUnitStatsForVisualUnit, removeUnitAcrossLabs } from '../labSync.js';
+import { IMPORTABLE_CLIP_SLOTS, guessAnimationSlot } from '../import/glbAnimations.js';
+import { clipNameFor } from './clipResolver.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'imported';
@@ -31,18 +33,26 @@ const GEAR_SLOTS = [
 
 /** Detail kits = triangle budgets. Lower LODs of a unit are made automatically (30 % and 8 %). */
 const DETAIL = {
-  unit:     { low: 3000, medium: 6000, high: 10000 },
-  gear:     { low: 600,  medium: 1800, high: 4500 },
-  building: { low: 4000, medium: 9000, high: 16000 }
+  unit:       { low: 3000, medium: 6000, high: 10000 },
+  gear:       { low: 600,  medium: 1800, high: 4500 },
+  building:   { low: 4000, medium: 9000, high: 16000 },
+  animations: { low: 3000, medium: 6000, high: 10000 }
 };
 
 export const studioImportMethods = {
   _impState() {
-    if (!this._imp) this._imp = { kind: null, file: null, name: '', detail: 'medium', custom: '', slot: 'head', sides: 'both', size: '', flip: false, skirts: true, buildingId: '', equip: true, scale: 1 };
+    if (!this._imp) {
+      this._imp = {
+        kind: null, file: null, name: '', detail: 'medium', custom: '', slot: 'head',
+        sides: 'both', size: '', flip: false, skirts: true, buildingId: '', equip: true, scale: 1,
+        rigMode: 'skinned', animScope: 'unit',
+        inspect: null, inspecting: false, inspectError: null, clipMaps: []
+      };
+    }
     const isBld = this._isBuildingNow();
     if (isBld) {
       this._imp.kind = 'building';
-    } else if (this._imp.kind !== 'unit' && this._imp.kind !== 'gear') {
+    } else if (this._imp.kind !== 'unit' && this._imp.kind !== 'gear' && this._imp.kind !== 'animations') {
       this._imp.kind = 'unit';
     }
     return this._imp;
@@ -63,6 +73,97 @@ export const studioImportMethods = {
     if (custom >= 200) return Math.min(40000, Math.round(custom));
     const bucket = DETAIL[st.kind] || DETAIL.unit;
     return bucket[st.detail] || bucket.medium;
+  },
+
+  async _inspectSelectedGlb(file) {
+    const st = this._impState();
+    st.inspect = null;
+    st.inspectError = null;
+    st.clipMaps = [];
+    this._impSceneCache = null;
+    if (!file) {
+      st.inspecting = false;
+      this._renderImportPanel();
+      return;
+    }
+    const token = (this._impInspectToken = (this._impInspectToken || 0) + 1);
+    st.inspecting = true;
+    this._renderImportPanel();
+    try {
+      const [{ readModelBuffer }, { inspectGlbScene }] = await Promise.all([
+        import('../import/fbxReader.js'),
+        import('../import/glbToSkinnedUnit.js')
+      ]);
+      const buf = await file.arrayBuffer();
+      const scene = await readModelBuffer(buf, { allowEmptyMeshes: true, fileName: file.name });
+      if (token !== this._impInspectToken) return;
+      const info = inspectGlbScene(scene);
+      this._impSceneCache = { file, scene };
+      st.inspect = info;
+      st.inspecting = false;
+      if (!info.hasMesh && !info.animations.length) {
+        st.inspectError = 'No meshes or animations found in this .glb / .fbx';
+      } else {
+        st.rigMode = info.hasSkin ? 'skinned' : 'procedural';
+        const stem = String(file.name || '').replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').trim();
+        st.clipMaps = (info.animations || []).map((a) => ({
+          index: a.index,
+          name: a.name,
+          duration: a.duration,
+          slot: guessAnimationSlot(a.name) || (info.animations.length === 1 ? guessAnimationSlot(stem) : '') || '',
+          rootMotionMode: 'bob_only'
+        }));
+      }
+    } catch (e) {
+      if (token !== this._impInspectToken) return;
+      st.inspecting = false;
+      st.inspectError = e?.message || 'Could not read .glb / .fbx';
+    }
+    this._renderImportPanel();
+  },
+
+  _clipMappingRowsHtml(st, inp) {
+    if (!st.clipMaps?.length) {
+      if (st.inspect && !st.inspecting) {
+        return `<div class="rounded border border-slate-800 bg-slate-950/40 px-2 py-1.5 text-[10px] text-slate-500">No embedded animations found in this file.</div>`;
+      }
+      return '';
+    }
+    const slotOpts = (cur) => [
+      `<option value="">— Ignore —</option>`,
+      ...IMPORTABLE_CLIP_SLOTS.filter((s) => (typeof s === 'string' ? Boolean(s) : Boolean(s?.id))).map((s) => {
+        const id = typeof s === 'string' ? s : s.id;
+        const lbl = typeof s === 'string' ? s : (s.label || s.id);
+        return `<option value="${esc(id)}" ${id === cur ? 'selected' : ''}>${esc(lbl)}</option>`;
+      })
+    ].join('');
+    const rmOpts = (cur) => [
+      ['bob_only', 'Y bounce only'],
+      ['none', 'No root move'],
+      ['full', 'Full 3D root']
+    ].map(([v, lbl]) => `<option value="${v}" ${v === (cur || 'bob_only') ? 'selected' : ''}>${lbl}</option>`).join('');
+
+    return `
+      <div class="rounded-lg border border-violet-500/30 bg-violet-950/15 p-2 flex flex-col gap-1.5">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-violet-300">Animations detected (${st.clipMaps.length})</span>
+          <span class="text-[10px] text-slate-400">Map → slot</span>
+        </div>
+        <div class="flex flex-col gap-1.5 max-h-48 overflow-y-auto pr-0.5">
+          ${st.clipMaps.map((cm, idx) => `
+            <div class="rounded border border-slate-800 bg-slate-950/75 p-1.5 flex flex-col gap-1">
+              <div class="flex items-center justify-between gap-1 text-[10.5px]">
+                <span class="truncate font-semibold text-slate-200" title="${esc(cm.name)}">${esc(cm.name)}</span>
+                <span class="shrink-0 text-slate-500">${(cm.duration || 0).toFixed(2)}s</span>
+              </div>
+              <div class="grid grid-cols-2 gap-1">
+                <select data-imp-clip-slot="${idx}" class="${inp} text-[11px]">${slotOpts(cm.slot)}</select>
+                <select data-imp-clip-rm="${idx}" class="${inp} text-[11px]" title="How root bone translation is imported">${rmOpts(cm.rootMotionMode)}</select>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>`;
   },
 
   // ------------------------------------------------------------------------------------------------ the tab
@@ -90,30 +191,81 @@ export const studioImportMethods = {
     const row = (label, sub, attr) => `<div class="flex items-center gap-1.5 rounded bg-slate-950/60 border border-slate-800 px-2 py-1"><div class="min-w-0 flex-1"><div class="truncate text-slate-200">${esc(label)}</div><div class="truncate text-[10px] text-slate-500">${esc(sub)}</div></div><button type="button" ${attr} title="Delete imported model" class="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-rose-700 hover:bg-rose-600 text-[11px] font-bold text-white cursor-pointer">✕</button></div>`;
     const kindTabsHtml = isBldNow
       ? seg('building', 'Import building skin', true)
-      : `${seg('unit', 'Import base unit', st.kind === 'unit')}${seg('gear', 'Import armour', st.kind === 'gear')}`;
+      : `${seg('unit', 'Base unit', st.kind === 'unit')}${seg('gear', 'Armour', st.kind === 'gear')}${seg('animations', 'Anims (.fbx/.glb)', st.kind === 'animations')}`;
+
+    const canSubmit = Boolean(
+      st.file &&
+      !st.inspecting &&
+      !st.inspectError &&
+      (st.kind === 'animations'
+        ? (st.clipMaps || []).some((c) => Boolean(c.slot))
+        : (!st.inspect || st.inspect.hasMesh))
+    );
+
+    const inspectSummaryHtml = st.inspecting
+      ? `<div class="rounded border border-sky-500/30 bg-sky-950/30 px-2 py-1 text-[10.5px] text-sky-300">Inspecting 3D file…</div>`
+      : st.inspectError
+        ? `<div class="rounded border border-rose-500/40 bg-rose-950/30 px-2 py-1 text-[10.5px] text-rose-300">${esc(st.inspectError)}</div>`
+        : st.inspect
+          ? `<div class="rounded border border-slate-700 bg-slate-950/70 px-2 py-1 text-[10.5px] text-slate-300 flex flex-wrap gap-x-2">
+              <span>${st.inspect.originalTris.toLocaleString()} tris</span>
+              <span>·</span>
+              <span>${st.inspect.hasSkin ? `🦴 ${st.inspect.boneCount} bones (${st.inspect.canonicalBoneCount} std)` : 'No skin bones'}</span>
+              <span>·</span>
+              <span>${st.inspect.animations.length} anim${st.inspect.animations.length === 1 ? '' : 's'}</span>
+            </div>`
+          : '';
 
     host.innerHTML = `
       <div class="flex flex-col gap-2">
         ${cur?.importInfo ? `
           <div class="rounded-lg border border-sky-500/40 bg-sky-500/10 p-2 flex flex-col gap-1.5">
-            <div class="font-bold text-sky-300">This unit was imported</div>
+            <div class="font-bold text-sky-300">This unit was imported ${cur.type === 'skinned_3d' ? '🦴' : ''}</div>
             <div class="flex gap-1.5"><input id="imp-rename" class="${inp}" value="${esc(cur.displayName || curId)}" /><button type="button" id="imp-rename-btn" class="rounded bg-slate-700 hover:bg-slate-600 px-2 text-slate-100 font-bold">Rename</button></div>
-            <div class="text-[10px] text-slate-400">${(cur.importInfo.originalTriangles || 0).toLocaleString()} → ${(cur.importInfo.lodTriangles || []).map((n) => n.toLocaleString()).join(' / ')} triangles (LOD0 / 1 / 2) · rig: ${esc(cur.importInfo.rigMode)}</div>
+            <div class="text-[10px] text-slate-400">${(cur.importInfo.originalTriangles || 0).toLocaleString()} → ${(cur.importInfo.lodTriangles || []).map((n) => n.toLocaleString()).join(' / ')} triangles (LOD0 / 1 / 2) · rig: ${esc(cur.importInfo.rigMode)}${cur.skeleton?.bones?.length ? ` (${cur.skeleton.bones.length} bones)` : ''}</div>
           </div>` : ''}
 
         <div class="flex gap-1">${kindTabsHtml}</div>
 
         <div class="flex gap-1.5 items-center">
-          <button type="button" id="imp-pick" class="rounded bg-sky-600 hover:bg-sky-500 px-3 py-1.5 font-bold text-slate-950">Choose .glb…</button>
+          <button type="button" id="imp-pick" class="rounded bg-sky-600 hover:bg-sky-500 px-3 py-1.5 font-bold text-slate-950">Choose .glb / .fbx…</button>
           <span class="min-w-0 flex-1 truncate ${st.file ? 'text-emerald-300' : 'text-slate-500'}">${st.file ? esc(st.file.name) + ' (' + (st.file.size / 1048576).toFixed(1) + ' MB)' : 'no file chosen'}</span>
-          <input id="imp-file" type="file" accept=".glb,model/gltf-binary" class="hidden" />
+          <input id="imp-file" type="file" accept=".glb,.fbx,model/gltf-binary,application/octet-stream" class="hidden" />
         </div>
+        ${inspectSummaryHtml}
 
         ${st.kind === 'unit' ? `
           <label class="flex flex-col gap-0.5"><span class="text-slate-400">Name of the new base unit</span><input id="imp-name" class="${inp}" placeholder="${esc(st.file ? st.file.name.replace(/\.[^.]+$/, '') : 'e.g. Royal Guard')}" value="${esc(st.name)}" /></label>
-          <div class="text-[10px] text-slate-500">It becomes a NEW unit under <b class="text-slate-300">${esc(this.currentFaction)}</b> (${esc(this.entityCategory)}). It is cut into joints so you can pose, animate and rig it here.</div>
-          <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-skirts" class="accent-sky-400" ${st.skirts ? 'checked' : ''} /> <span class="text-slate-300">Joint overlap (stops joints opening when they bend)</span></label>
+          ${st.inspect?.hasSkin ? `
+            <div class="rounded-lg border border-slate-700 bg-slate-950/60 p-2 flex flex-col gap-1">
+              <span class="text-[10.5px] font-bold text-sky-300">Rig / Deformation Mode</span>
+              <div class="flex gap-1">
+                <button type="button" data-imp-rig="skinned" class="flex-1 rounded px-2 py-1 text-[11px] font-bold ${st.rigMode === 'skinned' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700'}">🦴 Skinned Bones</button>
+                <button type="button" data-imp-rig="procedural" class="flex-1 rounded px-2 py-1 text-[11px] font-bold ${st.rigMode === 'procedural' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700'}">🧩 Rigid Parts</button>
+              </div>
+              <div class="text-[10px] text-slate-500">${st.rigMode === 'skinned'
+                ? 'Smooth Blender/FBX-style triangle deformation driven directly by the bone skeleton.'
+                : 'Cuts mesh into rigid joint pieces compatible with standard procedural rigs.'}</div>
+            </div>
+          ` : ''}
+          <div class="text-[10px] text-slate-500">It becomes a NEW unit under <b class="text-slate-300">${esc(this.currentFaction)}</b> (${esc(this.entityCategory)}). ${st.inspect?.hasSkin && st.rigMode === 'skinned' ? 'Its bones drive the mesh directly.' : 'It is cut into joints so you can pose, animate and rig it here.'}</div>
+          ${st.rigMode !== 'skinned' || !st.inspect?.hasSkin ? `<label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-skirts" class="accent-sky-400" ${st.skirts ? 'checked' : ''} /> <span class="text-slate-300">Joint overlap (stops joints opening when they bend)</span></label>` : ''}
           <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-flip" class="accent-sky-400" ${st.flip ? 'checked' : ''} /> <span class="text-slate-300">Model faces backwards → turn it 180°</span></label>
+          ${this._clipMappingRowsHtml(st, inp)}
+        ` : ''}
+
+        ${st.kind === 'animations' ? `
+          <div class="rounded-lg border border-slate-700 bg-slate-950/60 p-2 flex flex-col gap-1.5 text-[11px]">
+            <div class="text-slate-300">Apply .fbx / .glb animations onto <b class="text-amber-300">${esc(cur?.displayName || curId)}</b> (${esc(this.currentFaction)}). Mixamo/Blender .fbx (With/Without Skin) & .glb files work.</div>
+            <label class="flex flex-col gap-0.5"><span class="text-slate-400">Save to clip scope</span>
+              <select id="imp-anim-scope" class="${inp}">
+                <option value="unit" ${st.animScope === 'unit' ? 'selected' : ''}>This unit only (${esc(curId)}_${esc(this.currentFaction)}_*)</option>
+                <option value="global" ${st.animScope === 'global' ? 'selected' : ''}>Global shared (*)</option>
+              </select>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-flip" class="accent-sky-400" ${st.flip ? 'checked' : ''} /> <span class="text-slate-300">Animation faces backwards → turn 180°</span></label>
+          </div>
+          ${this._clipMappingRowsHtml(st, inp)}
         ` : ''}
 
         ${st.kind === 'gear' ? `
@@ -137,21 +289,23 @@ export const studioImportMethods = {
           <div class="text-[10px] text-slate-500">The skin appears in the <b class="text-slate-300">Skins</b> tab of that building, next to the default look. Create new buildings in the Units & Buildings Lab.</div>
         ` : ''}
 
-        <div class="rounded-lg border border-slate-700 bg-slate-950/50 p-2 flex flex-col gap-1.5">
-          <div class="font-bold text-amber-300">Detail kit <span class="font-normal text-slate-500">(polygon budget)</span></div>
-          <div class="flex gap-1">${['low', 'medium', 'high'].map((d) => `<button type="button" data-imp-detail="${d}" class="flex-1 rounded px-1 py-1 text-[11px] font-bold ${!st.custom && st.detail === d ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700'}">${d[0].toUpperCase() + d.slice(1)} · ${(DETAIL[st.kind] || DETAIL.unit)[d].toLocaleString()}</button>`).join('')}</div>
-          <label class="flex items-center gap-1.5"><span class="text-slate-400 shrink-0">Custom triangles</span><input id="imp-custom" type="number" min="200" step="100" class="${inp}" placeholder="auto" value="${esc(st.custom)}" /></label>
-          <div class="text-[10px] text-slate-500">${st.kind === 'unit'
-            ? `Full detail <b class="text-slate-300">${budget.toLocaleString()}</b> triangles for close zoom; the game switches by itself to ${Math.round(budget * 0.3).toLocaleString()} (normal zoom) and ${Math.round(budget * 0.08).toLocaleString()} (far).`
-            : `Reduced automatically to about <b class="text-slate-300">${budget.toLocaleString()}</b> triangles.`}</div>
-        </div>
+        ${st.kind !== 'animations' ? `
+          <div class="rounded-lg border border-slate-700 bg-slate-950/50 p-2 flex flex-col gap-1.5">
+            <div class="font-bold text-amber-300">Detail kit <span class="font-normal text-slate-500">(polygon budget)</span></div>
+            <div class="flex gap-1">${['low', 'medium', 'high'].map((d) => `<button type="button" data-imp-detail="${d}" class="flex-1 rounded px-1 py-1 text-[11px] font-bold ${!st.custom && st.detail === d ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700'}">${d[0].toUpperCase() + d.slice(1)} · ${(DETAIL[st.kind] || DETAIL.unit)[d].toLocaleString()}</button>`).join('')}</div>
+            <label class="flex items-center gap-1.5"><span class="text-slate-400 shrink-0">Custom triangles</span><input id="imp-custom" type="number" min="200" step="100" class="${inp}" placeholder="auto" value="${esc(st.custom)}" /></label>
+            <div class="text-[10px] text-slate-500">${st.kind === 'unit'
+              ? `Full detail <b class="text-slate-300">${budget.toLocaleString()}</b> triangles for close zoom; the game switches by itself to ${Math.round(budget * 0.3).toLocaleString()} (normal zoom) and ${Math.round(budget * 0.08).toLocaleString()} (far).`
+              : `Reduced automatically to about <b class="text-slate-300">${budget.toLocaleString()}</b> triangles.`}</div>
+          </div>
+        ` : ''}
 
-        <button type="button" id="imp-go" class="rounded-lg ${st.file ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'} px-3 py-2 font-extrabold" ${st.file ? '' : 'disabled'}>Import</button>
+        <button type="button" id="imp-go" class="rounded-lg ${canSubmit ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'} px-3 py-2 font-extrabold" ${canSubmit ? '' : 'disabled'}>${st.kind === 'animations' ? 'Import Animations' : 'Import'}</button>
 
         ${myUnits.length || myGear.length ? `
           <div class="mt-1 flex flex-col gap-1.5">
             <div class="font-bold text-rose-300">Your imports</div>
-            ${myUnits.map(([id, u]) => row(u.displayName || id, `unit · ${id}`, `data-imp-del-unit="${esc(id)}"`)).join('')}
+            ${myUnits.map(([id, u]) => row(u.displayName || id, `${u.type === 'skinned_3d' ? 'skinned' : 'unit'} · ${id}`, `data-imp-del-unit="${esc(id)}"`)).join('')}
             ${myGear.map(([id, p]) => row(p.name || id, `gear · ${p.slot} · ${id}`, `data-imp-del-gear="${esc(id)}"`)).join('')}
           </div>` : ''}
       </div>`;
@@ -164,12 +318,31 @@ export const studioImportMethods = {
     const rerender = () => this._renderImportPanel();
     host.querySelectorAll('[data-imp-kind]').forEach((b) => b.addEventListener('click', () => { st.kind = b.dataset.impKind; rerender(); }));
     host.querySelectorAll('[data-imp-detail]').forEach((b) => b.addEventListener('click', () => { st.detail = b.dataset.impDetail; st.custom = ''; rerender(); }));
+    host.querySelectorAll('[data-imp-rig]').forEach((b) => b.addEventListener('click', () => { st.rigMode = b.dataset.impRig; rerender(); }));
+    host.querySelectorAll('[data-imp-clip-slot]').forEach((s) => s.addEventListener('change', (e) => {
+      const idx = Number(s.dataset.impClipSlot);
+      if (st.clipMaps[idx]) st.clipMaps[idx].slot = e.target.value;
+      const go = q('#imp-go');
+      if (go && st.kind === 'animations') {
+        const ok = Boolean(st.file && !st.inspecting && !st.inspectError && st.clipMaps.some((c) => Boolean(c.slot)));
+        go.disabled = !ok;
+        go.className = `rounded-lg ${ok ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950' : 'bg-slate-800 text-slate-500 cursor-not-allowed'} px-3 py-2 font-extrabold`;
+      }
+    }));
+    host.querySelectorAll('[data-imp-clip-rm]').forEach((s) => s.addEventListener('change', (e) => {
+      const idx = Number(s.dataset.impClipRm);
+      if (st.clipMaps[idx]) st.clipMaps[idx].rootMotionMode = e.target.value;
+    }));
     q('#imp-pick')?.addEventListener('click', () => q('#imp-file').click());
-    q('#imp-file')?.addEventListener('change', (e) => { st.file = e.target.files?.[0] || null; rerender(); });
+    q('#imp-file')?.addEventListener('change', (e) => {
+      st.file = e.target.files?.[0] || null;
+      this._inspectSelectedGlb(st.file);
+    });
     const bindInput = (sel, key, num = false) => q(sel)?.addEventListener('input', (e) => { st[key] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (num) st[key] = e.target.value; });
     bindInput('#imp-name', 'name'); bindInput('#imp-size', 'size', true); bindInput('#imp-scale', 'scale', true);
     q('#imp-custom')?.addEventListener('change', (e) => { st.custom = e.target.value; rerender(); });
     for (const [sel, key] of [['#imp-skirts', 'skirts'], ['#imp-flip', 'flip'], ['#imp-equip', 'equip']]) q(sel)?.addEventListener('change', (e) => { st[key] = e.target.checked; });
+    q('#imp-anim-scope')?.addEventListener('change', (e) => { st.animScope = e.target.value; });
     q('#imp-slot')?.addEventListener('change', (e) => { st.slot = e.target.value; st.size = ''; rerender(); });
     q('#imp-sides')?.addEventListener('change', (e) => { st.sides = e.target.value; });
     q('#imp-building')?.addEventListener('change', (e) => { st.buildingId = e.target.value; });
@@ -199,17 +372,25 @@ export const studioImportMethods = {
     const stem = file.name.replace(/\.[^.]+$/, '');
     const name = (st.name || '').trim() || stem;
     const budget = this._budgetFor(st);
-    const data = this.unitsData;
     this._toast('Importing… a large model can take several seconds', 12000);
     await new Promise((r) => setTimeout(r, 40));
     try {
-      const [{ readGlb }, conv] = await Promise.all([import('../import/glbReader.js'), import('../import/glbToUnit.js')]);
-      const scene = await readGlb(await file.arrayBuffer());
+      const [{ readModelBuffer }, conv, skinnedConv, animConv] = await Promise.all([
+        import('../import/fbxReader.js'),
+        import('../import/glbToUnit.js'),
+        import('../import/glbToSkinnedUnit.js'),
+        import('../import/glbAnimations.js')
+      ]);
+      const scene = this._impSceneCache?.file === file
+        ? this._impSceneCache.scene
+        : await readModelBuffer(await file.arrayBuffer(), { allowEmptyMeshes: st.kind === 'animations', fileName: file.name });
       const rotateYDeg = st.flip ? 180 : 0;
-      if (st.kind === 'unit') this._importUnit(conv, scene, name, budget, rotateYDeg, st);
+      if (st.kind === 'unit') this._importUnit(conv, skinnedConv, animConv, scene, name, budget, rotateYDeg, st);
+      else if (st.kind === 'animations') this._importAnimationsOnly(animConv, scene, rotateYDeg, st);
       else if (st.kind === 'gear') this._importGear(conv, scene, name, budget, rotateYDeg, st);
       else this._importBuildingSkin(conv, scene, name, budget, rotateYDeg, st);
-      st.file = null; st.name = '';
+      st.file = null; st.name = ''; st.inspect = null; st.clipMaps = []; st.inspectError = null;
+      this._impSceneCache = null;
       this.stateManager.scheduleSave();
       this._renderImportPanel();
     } catch (e) {
@@ -224,13 +405,76 @@ export const studioImportMethods = {
     return id;
   },
 
-  _importUnit(conv, scene, name, budget, rotateYDeg, st) {
+  _buildMappedClips(animConv, scene, mapped, unit, { unitId, faction, scope = 'unit', rotateYDeg = 0 } = {}) {
+    if (!mapped?.length || !animConv?.buildKeyframeClipsFromGlb) return { clips: {}, imported: [] };
+    const normMaps = mapped.map((c) => ({
+      clipIndex: c.index ?? c.clipIndex,
+      targetSlot: c.slot ?? c.targetSlot,
+      rootMotionMode: c.rootMotionMode || 'bob_only'
+    }));
+    const slotByKey = new Map();
+    const clips = animConv.buildKeyframeClipsFromGlb(scene, normMaps, unit, {
+      clipKeyFn: (slot) => {
+        const key = scope === 'global' ? slot : clipNameFor(unitId, faction, slot);
+        slotByKey.set(key, slot);
+        return key;
+      },
+      rotateYDeg
+    }) || {};
+    const imported = Object.entries(clips).map(([key, clip]) => ({
+      key,
+      slot: slotByKey.get(key) || key,
+      trackCount: Object.keys(clip?.tracks || {}).length
+    }));
+    return { clips, imported };
+  },
+
+  _importUnit(conv, skinnedConv, animConv, scene, name, budget, rotateYDeg, st) {
+    // Support legacy 6-arg test callers: _importUnit(conv, scene, name, budget, rotateYDeg, st)
+    if (typeof animConv === 'string') {
+      st = rotateYDeg;
+      rotateYDeg = budget;
+      budget = name;
+      name = animConv;
+      scene = skinnedConv;
+      skinnedConv = null;
+      animConv = null;
+    }
     const data = this.unitsData;
     const id = this._uniqueId(slug(name), data.units);
-    const { unit, report } = conv.buildUnitFromScene(scene, {
-      id, displayName: name, race: this.currentFaction, sourceName: st.file.name, rotateYDeg,
-      budgets: [budget, Math.round(budget * 0.3), Math.round(budget * 0.08)], skirtRings: st.skirts ? 2 : 0
-    });
+    const useSkinned = Boolean(skinnedConv?.buildSkinnedUnitFromScene) && st.rigMode === 'skinned' && (st.inspect?.hasSkin || (scene.skins && scene.skins.length > 0));
+    const budgets = [budget, Math.round(budget * 0.3), Math.round(budget * 0.08)];
+    const sourceName = st.file?.name || 'imported.glb';
+
+    const { unit, report } = useSkinned
+      ? skinnedConv.buildSkinnedUnitFromScene(scene, {
+          id, displayName: name, race: this.currentFaction, sourceName, rotateYDeg, budgets
+        })
+      : conv.buildUnitFromScene(scene, {
+          id, displayName: name, race: this.currentFaction, sourceName, rotateYDeg,
+          budgets, skirtRings: st.skirts ? 2 : 0
+        });
+
+    const mapped = (st.clipMaps || []).filter((c) => Boolean(c.slot));
+    let importedClips = [];
+    let firstSlot = null;
+    if (mapped.length > 0 && animConv?.buildKeyframeClipsFromGlb) {
+      const res = this._buildMappedClips(animConv, scene, mapped, unit, {
+        unitId: id,
+        faction: this.currentFaction,
+        scope: 'unit',
+        rotateYDeg
+      });
+      data.animations = data.animations || { keyframes: {}, procedural: {} };
+      data.animations.keyframes = data.animations.keyframes || {};
+      Object.assign(data.animations.keyframes, res.clips);
+      importedClips = res.imported;
+      firstSlot = importedClips[0]?.slot || null;
+      if (this.entityCategory === 'heroes' && this.heroStateManager?.data?.animations?.keyframes) {
+        Object.assign(this.heroStateManager.data.animations.keyframes, res.clips);
+      }
+    }
+
     this._beginEdit('import-unit');
     data.units[id] = unit;
     if (this.ubStateManager) {
@@ -240,8 +484,54 @@ export const studioImportMethods = {
     }
     this.currentUnitId = id;
     this._rebindData();
+    this._refreshBaseCharControl?.();
     const sel = this.rootContainer.querySelector('#st-unit-select'); if (sel) sel.value = id;
-    this._toast(`New unit "${name}": ${report.originalTris.toLocaleString()} → ${report.lodTris.map((n) => n.toLocaleString()).join(' / ')} triangles, rig: ${report.rigMode}.` + (report.warnings.length ? ` ⚠ ${report.warnings[report.warnings.length - 1]}` : ''), 10000);
+    if (firstSlot && this.timelineEditor) {
+      this.timelineEditor.showBase(firstSlot, 'unit');
+    }
+    const animMsg = importedClips.length ? ` · ${importedClips.length} anim(s)` : '';
+    this._toast(
+      `New ${useSkinned ? 'skinned ' : ''}unit "${name}": ${report.originalTris.toLocaleString()} → ${report.lodTris.map((n) => n.toLocaleString()).join(' / ')} triangles, rig: ${report.rigMode}${animMsg}.` +
+      (report.warnings?.length ? ` ⚠ ${report.warnings[report.warnings.length - 1]}` : ''),
+      10000
+    );
+  },
+
+  _importAnimationsOnly(animConv, scene, rotateYDeg, st) {
+    const data = this.unitsData;
+    const curId = this.currentUnitId;
+    const unit = data.units?.[curId];
+    if (!unit || unit.isBuildingEntity) throw new Error('Select a unit or hero first.');
+    const mapped = (st.clipMaps || []).filter((c) => Boolean(c.slot));
+    if (!mapped.length) throw new Error('Map at least one animation clip to a slot.');
+
+    const res = this._buildMappedClips(animConv, scene, mapped, unit, {
+      unitId: curId,
+      faction: this.currentFaction,
+      scope: st.animScope || 'unit',
+      rotateYDeg
+    });
+    if (!res.imported?.length) throw new Error('No animation tracks matched this unit’s bones.');
+
+    this._beginEdit('import-anims');
+    data.animations = data.animations || { keyframes: {}, procedural: {} };
+    data.animations.keyframes = data.animations.keyframes || {};
+    Object.assign(data.animations.keyframes, res.clips);
+    if (this.entityCategory === 'heroes' && this.heroStateManager?.data?.animations?.keyframes) {
+      Object.assign(this.heroStateManager.data.animations.keyframes, res.clips);
+    }
+    if (this.ubStateManager && this.entityCategory === 'units') {
+      this.ubStateManager.unitsVisualsData = data;
+      this.ubStateManager.saveAll();
+    }
+    this.sandboxArena?.setData(data);
+    this.timelineEditor?.refreshClipList();
+    const firstSlot = res.imported[0]?.slot;
+    if (firstSlot && this.timelineEditor) {
+      this.timelineEditor.showBase(firstSlot, st.animScope || 'unit');
+    }
+    this._syncClipSelection?.();
+    this._toast(`Imported ${res.imported.length} animation${res.imported.length === 1 ? '' : 's'} onto ${curId}: ${res.imported.map((x) => `${x.slot} (${x.trackCount} bones)`).join(', ')}`, 7500);
   },
 
   _importGear(conv, scene, name, budget, rotateYDeg, st) {

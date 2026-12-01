@@ -77,6 +77,11 @@ export const studioControlsAndLoopMethods = {
 
     this.timelineEditor = new TimelineEditor(mount, this.unitsData.animations, {
       isBuildingMode: () => this.entityCategory === 'buildings' || Boolean(this.unitsData.units?.[this.currentUnitId]?.isBuildingEntity),
+      isSkinnedUnit: () => this.unitsData.units?.[this.currentUnitId]?.type === 'skinned_3d',
+      hasKeyframeClip: (base) => {
+        const c = this._readKeyframeClip(this._lvBase(base));
+        return Boolean(c?.tracks && Object.keys(c.tracks).length > 0);
+      },
       getClipLabel: (base) => {
         if (this.entityCategory === 'buildings' || this.unitsData.units?.[this.currentUnitId]?.isBuildingEntity) {
           const map = {
@@ -389,6 +394,7 @@ export const studioControlsAndLoopMethods = {
       this._selectJoint(this.selectedSocketName);
     }
     this._applyBottomPanel();
+    this._refreshSkeletonHelper?.();
     qs('#st-gizmo-tools').classList.toggle('hidden', arena);
     setTimeout(() => this._resizeHandler(), 20);
   },
@@ -474,6 +480,28 @@ export const studioControlsAndLoopMethods = {
         this._refreshBaseCharControl();
         return;
       }
+      const uVis = this.ubStateManager.unitsVisualsData?.units?.[this.currentUnitId];
+      const newBaseVis = this.ubStateManager._baseVisual?.(wanted) || this.ubStateManager.unitsVisualsData?.units?.[wanted];
+      if (uVis && newBaseVis) {
+        if (newBaseVis.type === 'skinned_3d' && newBaseVis.skeleton && newBaseVis.skinnedMesh) {
+          uVis.type = 'skinned_3d';
+          uVis.skeleton = JSON.parse(JSON.stringify(newBaseVis.skeleton));
+          uVis.skinnedMesh = JSON.parse(JSON.stringify(newBaseVis.skinnedMesh));
+          if (newBaseVis.skinnedLods) uVis.skinnedLods = JSON.parse(JSON.stringify(newBaseVis.skinnedLods));
+          if (newBaseVis.locomotionAnim) uVis.locomotionAnim = newBaseVis.locomotionAnim;
+          for (const [slot, cfg] of Object.entries(uVis.equipment || {})) {
+            if (cfg?.baseDress || /worn_(tunic|trousers|shoes)/.test(cfg?.prefab || '')) {
+              delete uVis.equipment[slot];
+            }
+          }
+        } else if (uVis.type === 'skinned_3d') {
+          delete uVis.type;
+          delete uVis.skeleton;
+          delete uVis.skinnedMesh;
+          delete uVis.skinnedLods;
+        }
+        this.ubStateManager.saveAll();
+      }
       this.unitStateManager.data = this.ubStateManager.unitsVisualsData;
       this.modelFactory.visualsData = this.unitsData;
       this.unitStateManager.flush?.();
@@ -491,6 +519,10 @@ export const studioControlsAndLoopMethods = {
     qs('#st-banner-toggle').addEventListener('change', (e) => { this.isBannerCarrier = e.target.checked; this._spawnStudioUnit(); });
 
     qs('#st-gizmo-tools').addEventListener('click', (e) => {
+      if (e.target.closest('#st-toggle-bones')) {
+        this._toggleBonesOverlay?.();
+        return;
+      }
       const b = e.target.closest('.st-gt');
       if (b) this._setGizmoModeChecked(b.dataset.gizmo);
     });
@@ -1136,6 +1168,37 @@ export const studioControlsAndLoopMethods = {
           this._selectJoint(clickedWeaponSocket, { fit: true });
           return;
         }
+        if (hit.object.isSkinnedMesh && hit.face) {
+          const geom = hit.object.geometry;
+          const skIdx = geom?.attributes?.skinIndex;
+          const skWt = geom?.attributes?.skinWeight;
+          const skBones = hit.object.skeleton?.bones;
+          if (skIdx && skWt && skBones?.length) {
+            const totals = new Map();
+            const verts = [hit.face.a, hit.face.b, hit.face.c];
+            for (const vi of verts) {
+              for (let k = 0; k < 4; k++) {
+                const bIdx = skIdx.array[vi * 4 + k] | 0;
+                const w = skWt.array[vi * 4 + k] || 0;
+                if (w > 0 && skBones[bIdx]?.name) {
+                  totals.set(skBones[bIdx].name, (totals.get(skBones[bIdx].name) || 0) + w);
+                }
+              }
+            }
+            let bestName = null;
+            let bestW = 0;
+            for (const [bName, wSum] of totals.entries()) {
+              if (wSum > bestW && this.currentUnitGroup.userData.sockets?.[bName]) {
+                bestW = wSum;
+                bestName = bName;
+              }
+            }
+            if (bestName) {
+              this._selectJoint(bestName);
+              return;
+            }
+          }
+        }
         let o = hit.object;
         while (o && !joints.has(o)) o = o.parent;
         if (o) {
@@ -1250,6 +1313,9 @@ export const studioControlsAndLoopMethods = {
         case 'KeyW': this.gizmoController.setGizmoMode('translate'); break;
         case 'KeyR': this._setGizmoModeChecked('scale'); break;
         case 'KeyE': this.gizmoController.setGizmoMode('rotate'); break;
+        case 'KeyB':
+          if (!this._isBuildingNow?.()) this._toggleBonesOverlay?.();
+          break;
         default: break;
       }
     };
@@ -1402,6 +1468,7 @@ export const studioControlsAndLoopMethods = {
     this.sandboxArena?.dispose();
     this.gizmoController?.dispose();
     this._clearBuildingFootprintDisplay?.();
+    this._clearSkeletonHelper?.();
     if (this._multiPivot?.parent) this._multiPivot.parent.remove(this._multiPivot);
     if (this.currentUnitGroup) disposeVisual(this.currentUnitGroup);
     this.renderer?.dispose();

@@ -291,6 +291,7 @@ export class UnitRenderer {
     const group = tpl.group.clone(true);
     const sockets = {};
     const restPoses = {};
+    let skinnedMesh = null;
 
     group.traverse((node) => {
       if (node !== group && node.name) {
@@ -299,16 +300,35 @@ export class UnitRenderer {
         if (srcRest) {
           restPoses[node.name] = {
             pos: [srcRest.pos[0], srcRest.pos[1], srcRest.pos[2]],
-            rot: [srcRest.rot[0], srcRest.rot[1], srcRest.rot[2]]
+            rot: [srcRest.rot[0], srcRest.rot[1], srcRest.rot[2]],
+            ...(srcRest.scale ? { scale: [srcRest.scale[0], srcRest.scale[1], srcRest.scale[2]] } : {})
           };
         }
       }
+      if (!skinnedMesh && node.isSkinnedMesh) skinnedMesh = node;
     });
+
+    let skeleton = null;
+    let bones = null;
+    if (tpl.isSkinnedUnit && skinnedMesh && Array.isArray(tpl.boneOrder)) {
+      bones = tpl.boneOrder.map((bn) => sockets[bn]).filter(Boolean);
+      const inverses = Array.isArray(tpl.boneInverses) ? tpl.boneInverses.map((m) => m.clone()) : undefined;
+      skeleton = new THREE.Skeleton(bones, inverses);
+      skinnedMesh.bind(skeleton, new THREE.Matrix4());
+      skinnedMesh.frustumCulled = false;
+    }
 
     group.userData = {
       unitDef: tpl.unitDef,
       sockets,
-      restPoses
+      restPoses,
+      ...(tpl.isSkinnedUnit ? {
+        isSkinnedUnit: true,
+        skinnedMesh,
+        skeleton,
+        bones,
+        lodGeometries: tpl.lodGeometries || null
+      } : {})
     };
 
     const resolveParent = (parentName) =>
@@ -456,6 +476,7 @@ export class UnitRenderer {
 
     for (let i = 0; i < rawMeshes.length; i++) {
       const mesh = rawMeshes[i];
+      if (mesh.isSkinnedMesh) continue;
       const parent = mesh.parent;
       if (!parent) continue;
 
@@ -656,7 +677,7 @@ export class UnitRenderer {
         const child = node.children[i];
         pruneStaticChildren(child);
         const cname = child.name || '';
-        const isNeededBone = this._animatedBones.has(cname) || child.children.length > 0;
+        const isNeededBone = child.isBone || child.isSkinnedMesh || this._animatedBones.has(cname) || child.children.length > 0;
         if (!isNeededBone) {
           node.remove(child);
           delete socketsMap[cname];
@@ -671,13 +692,19 @@ export class UnitRenderer {
       for (const [k, v] of Object.entries(restPosesMap)) {
         clonedRest[k] = {
           pos: [v.pos[0], v.pos[1], v.pos[2]],
-          rot: [v.rot[0], v.rot[1], v.rot[2]]
+          rot: [v.rot[0], v.rot[1], v.rot[2]],
+          ...(v.scale ? { scale: [v.scale[0], v.scale[1], v.scale[2]] } : {})
         };
       }
+      const isSkinnedUnit = Boolean(group.userData?.isSkinnedUnit && group.userData?.skinnedMesh);
       this._skeletonTemplates.set(templateKey, {
         group: group.clone(true),
         unitDef: group.userData?.unitDef,
-        restPoses: clonedRest
+        restPoses: clonedRest,
+        isSkinnedUnit,
+        boneOrder: isSkinnedUnit ? (group.userData.bones || []).map((b) => b.name) : null,
+        boneInverses: isSkinnedUnit ? (group.userData.skeleton?.boneInverses || []).map((m) => m.clone()) : null,
+        lodGeometries: isSkinnedUnit ? (group.userData.lodGeometries || null) : null
       });
     }
 
@@ -748,6 +775,14 @@ export class UnitRenderer {
   clearVisualCaches(newAnimationsData = null) {
     if (newAnimationsData) {
       this.animationsData = newAnimationsData;
+    }
+    for (const actor of this.unitActors.values()) {
+      if (actor.isSkinnedUnit && actor.group?.parent === this.unitsGroup) this.unitsGroup.remove(actor.group);
+    }
+    for (const list of this.actorPool.values()) {
+      for (const actor of list) {
+        if (actor.isSkinnedUnit && actor.group?.parent === this.unitsGroup) this.unitsGroup.remove(actor.group);
+      }
     }
     this._bakedJointTemplates.clear();
     this._skeletonTemplates.clear();
@@ -895,10 +930,20 @@ export class UnitRenderer {
       }
     });
 
+    const isSkinnedUnit = Boolean(group.userData?.isSkinnedUnit && group.userData?.skinnedMesh);
+    if (isSkinnedUnit) {
+      group.visible = false;
+      if (group.parent !== this.unitsGroup) this.unitsGroup.add(group);
+    }
+
     return {
       group,
       animator,
       visualId,
+      isSkinnedUnit,
+      skinnedMesh: group.userData?.skinnedMesh || null,
+      lodGeometries: group.userData?.lodGeometries || null,
+      baseScale: group.userData?.unitDef?.scale ?? 1.0,
       clips: this._resolveActorClips(visualId, group.userData.unitDef),
       prevWindup: 0,
       prevShotWindup: 0,
@@ -933,6 +978,9 @@ export class UnitRenderer {
     actor.lastMoveClip = null;
     actor.hasCachedMatrices = false;
     actor.accumDt = 0;
+    if (actor.isSkinnedUnit && actor.group) {
+      actor.group.visible = false;
+    }
 
     const isAllyPool = Boolean(this.simBridge?.isAlliedWithPlayer?.(actor.team) && actor.team !== (this.simBridge?.getPlayerTeam?.() ?? 1));
     const poolKey = this._getPoolKey(actor.team, actor.visualId, isAllyPool);
@@ -1034,6 +1082,10 @@ export class UnitRenderer {
         actor = this._acquireUnitActor(state);
         actor.lastLoadoutIdx = currentLoadoutIdx;
         this.unitActors.set(state.id, actor);
+      }
+      if (actor.isSkinnedUnit && actor.group) {
+        if (actor.group.parent !== this.unitsGroup) this.unitsGroup.add(actor.group);
+        actor.group.visible = false;
       }
 
       if (state.isGarrisoned) continue;
@@ -1276,7 +1328,17 @@ export class UnitRenderer {
       if ((actor.spawnScale ?? 1.0) < 1.0) {
         actor.spawnScale = Math.min(1.0, (actor.spawnScale || 0.08) + dtSeconds * 2.6);
       }
-      const lodList = actor.lodEntries ? (actor.lod = this._pickLod(actor, state.x, state.y, state.z)) > 0 ? actor.lodEntries[actor.lod] || null : null : null;
+      const hasSkinnedLods = Boolean(actor.isSkinnedUnit && actor.lodGeometries && (actor.lodGeometries[1] || actor.lodGeometries[2]));
+      const lodList = actor.lodEntries
+        ? ((actor.lod = this._pickLod(actor, state.x, state.y, state.z)) > 0 ? actor.lodEntries[actor.lod] || null : null)
+        : (hasSkinnedLods ? (actor.lod = this._pickLod(actor, state.x, state.y, state.z), null) : null);
+      if (actor.isSkinnedUnit && actor.skinnedMesh && actor.lodGeometries) {
+        const targetGeom = actor.lodGeometries[actor.lod] || actor.lodGeometries[0];
+        if (targetGeom && actor.skinnedMesh.geometry !== targetGeom) {
+          actor.skinnedMesh.geometry = targetGeom;
+        }
+        actor.group.visible = true;
+      }
       let shouldStepSkeleton = true;
       if (actor.hasCachedMatrices && !animChanged && !bigYawChanged && (actor.spawnScale ?? 1.0) >= 1.0) {
         if (actor.animator.fullBodyLayer.active && actor.animator.fullBodyLayer.poseLocked && !yawChanged) {
@@ -1290,7 +1352,7 @@ export class UnitRenderer {
 
       if (shouldStepSkeleton) {
         actor.group.position.set(state.x, state.y, state.z);
-        const spScale = actor.spawnScale ?? 1.0;
+        const spScale = (actor.spawnScale ?? 1.0) * (actor.isSkinnedUnit ? (actor.baseScale ?? 1.0) : 1.0);
         actor.group.scale.setScalar(spScale);
         actor.group.rotation.order = 'YXZ';
         actor.group.rotation.y = targetYaw;
@@ -1364,6 +1426,10 @@ export class UnitRenderer {
           actor.cachedX = state.x;
           actor.cachedY = state.y;
           actor.cachedZ = state.z;
+          if (actor.isSkinnedUnit && actor.group) {
+            actor.group.position.set(state.x, state.y, state.z);
+            actor.group.updateMatrixWorld(true);
+          }
         }
 
         const bodyEntries = actor.bodyEntries;
