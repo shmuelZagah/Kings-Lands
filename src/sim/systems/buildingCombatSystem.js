@@ -17,6 +17,7 @@
 import { fireStatsAtLevel } from '../../data/buildingParts.js';
 import { getAbility, abilityValue, abilityRadius, garrisonCanShoot, garrisonRangeBonusMeters } from '../../data/buildingRules.js';
 import { FX_ONE, mulDiv, fxHypot, xorshift32, fxRandomRange } from '../../core/fx.js';
+import { tryIgnite } from './ignition.js';
 
 
 export class BuildingCombatSystem {
@@ -242,9 +243,13 @@ export class BuildingCombatSystem {
           continue;
         }
 
-        const finalDamage = archerEnt.isBuffed
+        // Team upgrades follow the archers into the building: ranged power, and fire arrows (every shot is a fire arrow).
+        const upg = gameState.upgradeEffectsAll?.()?.[b.team] || null;
+        const buffedDamage = archerEnt.isBuffed
           ? ((baseUnitDamage * ((archerEnt.buffAtkPermille | 0) || 1200)) / 1000) | 0
           : baseUnitDamage;
+        const finalDamage = upg?.ranged_power ? mulDiv(buffedDamage, (1000 + upg.ranged_power) | 0, 1000) : buffedDamage;
+        const fireIgnitePm = upg?.fire_arrows | 0;
         targetEnemy.hp = Math.max(0, (targetEnemy.hp - finalDamage) | 0);
         targetEnemy.ticksSinceLastHit = 0;
         if (targetEnemy.hp <= 0) {
@@ -252,6 +257,7 @@ export class BuildingCombatSystem {
           archerEnt.targetEntityId = -1;
         }
 
+        if (fireIgnitePm > 0 && targetEnemy.hp > 0) tryIgnite(gameState, targetEnemy, 60, fireIgnitePm / 10);
         archerEnt.actionCooldown = fxRandomRange(gameState, reloadMinTicks, reloadMaxTicks);
 
         const offsetSlot = ((archerEnt.id % 5) - 2) * 320;
@@ -277,7 +283,7 @@ export class BuildingCombatSystem {
           toYFx: (targetEnemy.y + FX_ONE) | 0,
           toZFx: targetEnemy.z,
           isBallista: false,
-          isFireArrow: gComp.ammoType === 'FIRE_ARROW',
+          isFireArrow: gComp.ammoType === 'FIRE_ARROW' || fireIgnitePm > 0,
           extraArrows: 0
         });
       }

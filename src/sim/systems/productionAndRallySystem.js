@@ -18,7 +18,7 @@ import {
   fxAtan2,
   fxHypot
 } from '../../core/fx.js';
-import { transformLocalSlotToWorldFx } from '../formations/formations.js';
+import { transformLocalSlotToWorldFx, computeMusterForwardMeters } from '../formations/formations.js';
 import { Company, CompanyOrderType, resolveDefaultFormation } from '../formations/company.js';
 
 const RALLY_ENEMY_SNAP_RADIUS_FX = 2253; // ~2.2 meters (direct click on enemy unit only)
@@ -637,10 +637,19 @@ export class ProductionAndRallySystem {
       building,
       building.footprintRadiusMeters + 1.8
     );
-    const musterForwardMeters =
-      unitType === 'cavalry'
-        ? building.footprintRadiusMeters + 13.5
-        : building.footprintRadiusMeters + 10.5;
+    // Muster distance: never less than the classic spot, and far enough that THIS company's rear rank clears the wall.
+    const initialFormation = resolveDefaultFormation(unitType);
+    const isCavalryUnit = unitType === 'cavalry';
+    const musterForwardMeters = Math.max(
+      isCavalryUnit ? building.footprintRadiusMeters + 13.5 : building.footprintRadiusMeters + 10.5,
+      computeMusterForwardMeters({
+        footprintRadiusMeters: building.footprintRadiusMeters,
+        formationType: initialFormation,
+        unitCount: totalUnits,
+        isCavalry: isCavalryUnit || Boolean(uStat?.isMounted),
+        unitRadiusMeters: Number(uStat?.radiusMeters) || 0.57
+      })
+    );
     const musterVec = this.cs._getBuildingDoorVectorFx(building, musterForwardMeters);
 
     let doorXFx = (building.xFx + doorVec.dxFx) | 0;
@@ -655,7 +664,10 @@ export class ProductionAndRallySystem {
       const off = this.cs._localOffsetToWorldFx(building, exitPt.pos?.[0], exitPt.pos?.[2]);
       doorXFx = (building.xFx + off.dxFx) | 0;
       doorZFx = (building.zFx + off.dzFx) | 0;
-      const ahead = this.cs._getBuildingDoorVectorFx(building, musterForwardMeters - (building.footprintRadiusMeters + 1.8));
+      // Forward distance of the exit point along the door direction, so the muster spot keeps the same distance from the building.
+      const doorDistFx = Math.max(1, Math.round((building.footprintRadiusMeters + 1.8) * FX_ONE));
+      const exitForwardM = Math.max(0, Math.trunc((off.dxFx * doorVec.dxFx + off.dzFx * doorVec.dzFx) / doorDistFx)) / FX_ONE;
+      const ahead = this.cs._getBuildingDoorVectorFx(building, Math.max(1, musterForwardMeters - exitForwardM));
       rawMusterX = (doorXFx + ahead.dxFx) | 0;
       rawMusterZ = (doorZFx + ahead.dzFx) | 0;
     }
@@ -676,7 +688,6 @@ export class ProductionAndRallySystem {
     const maxHp = (uStat?.hp | 0) || (unitType === 'ballista' ? 260 : unitType === 'cavalry' ? 190 : unitType === 'archer' ? 95 : 135);
 
     // Pre-Phase 6 Fix (Part 0.1): All newly recruited companies (including Cavalry) default to Square (`SQUARE`)!
-    const initialFormation = resolveDefaultFormation(unitType);
 
     const company = new Company({
       id: companyId,

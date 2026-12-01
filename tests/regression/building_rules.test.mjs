@@ -186,3 +186,33 @@ test('category picture: only small data images are kept; groups carry the pictur
   assert.equal(groups.find((g) => g.id === 'a').icon, ok);
   assert.deepEqual(groups.find((g) => g.id === '').buildingIds, ['y', 'z']);
 });
+
+test('sim: team upgrades reach garrisoned archers (fire arrows ignite, ranged power adds damage); without them nothing burns', async () => {
+  const { BuildingCombatSystem } = await import('../../src/sim/systems/buildingCombatSystem.js');
+  const run = (fx) => {
+    const archer = { id: 5, hp: 10, isGarrisoned: true, actionCooldown: 0, _garrisonTimerSynced: true, attackRangeFx: 20000, damage: 100 };
+    const target = { id: 9, hp: 1000, x: 40000, y: 0, z: 0 };
+    const gs = {
+      tick: 1, pendingEvents: [], rngState: 7,
+      upgradeEffectsAll: () => fx,
+      entities: new Map([[5, archer]]),
+      companies: new Map([[1, { unitTypeIdx: 7, memberIds: [5] }]])
+    };
+    const sys = new BuildingCombatSystem({
+      movementSystem: { getPhysicsProfile: () => ({}) },
+      _activeStoredParts: () => [],
+      _localOffsetToWorldFx: () => ({ dxFx: 0, dzFx: 0 })
+    });
+    sys._pickDistributedTargetForGarrisonUnit = () => target;
+    sys._stepGarrisonedArchers(gs, { team: 1, xFx: 0, yFx: 0, zFx: 0, garrisonCompanyIds: [1] }, { DIE: 3 }, { archer: 7 }, {});
+    return { target, ev: gs.pendingEvents[0] };
+  };
+  const plain = run({});
+  assert.equal(plain.target.burningTicks | 0, 0);
+  assert.equal(plain.ev.isFireArrow, false);
+  assert.equal(plain.target.hp, 900);
+  const up = run({ 1: { fire_arrows: 1000, ranged_power: 200 } });
+  assert.equal(up.target.burningTicks, 60, 'a 100% fire-arrow upgrade ignites the target');
+  assert.equal(up.ev.isFireArrow, true, 'the shot is drawn as a fire arrow');
+  assert.equal(up.target.hp, 880, '+20% ranged power');
+});

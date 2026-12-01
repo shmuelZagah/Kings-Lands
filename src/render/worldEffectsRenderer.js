@@ -746,7 +746,8 @@ export class WorldEffectsRenderer {
       if (t >= 1) {
         if (typeof p.onArrival === 'function') {
           p.onArrival();
-        } else if (p.isFireArrow || p.impactHex) {
+        } else if (p.impactHex) {
+          // Spell / siege blasts only: a plain fire arrow gets no impact circle (the target's flames are the feedback).
           const blastMat = new THREE.MeshBasicMaterial({
             color: p.impactHex || 0xff4500,
             transparent: true,

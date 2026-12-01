@@ -800,26 +800,51 @@ export class BuildingRadialMenu {
         const optId = `upgrade:${up.id}`;
         const level = teamLevels[up.id] | 0;
         const step = nextUpgradeStep(up, level);
-        if (!step) continue;   // fully researched: nothing left to buy
-        let count = 0; let active = false; let prog = 0; let queuedAnywhere = false;
+        const team = primaryBld.team;
+        if (!step) {
+          // Fully researched: stays in the menu, grey, marked as done.
+          items.push({
+            id: optId,
+            name: up.mode === 'toggle' ? up.name : `${up.name} (Max)`,
+            costText: 'Researched',
+            note: 'Researched',
+            desc: UPGRADE_EFFECTS[up.effect].label,
+            isUpgradeResearch: true,
+            upgradeEffect: up.effect,
+            upgradeIconUrl: upgradeIcon(up, up.levels.length),
+            isUpgrade: false,
+            canAfford: false,
+            count: 0,
+            isActiveProduction: false,
+            progressPermille: 0
+          });
+          continue;
+        }
+        let count = 0; let active = false; let prog = 0;
         for (const sb of selectedBlds) {
           count += sb.queueCounts?.[optId] || 0;
           if (sb.activeOptionId === optId) { active = true; prog = Math.max(prog, sb.progressPermille || 0); }
         }
-        queuedAnywhere = count > 0;
+        // Being researched in a building that is not selected: every other building offering it is blocked.
+        const selectedIds = new Set(selectedBlds.map((b) => b.id));
+        const elsewhere = count === 0 && (this.simBridge.getInterpolatedBuildings?.() || []).some(
+          (ob) => ob.team === team && !selectedIds.has(ob.id) && (ob.queueCounts?.[optId] || 0) > 0
+        );
+        const queuedAnywhere = count > 0;
         const state = upgradeStepState(up, level, primaryBld.level || 1, queuedAnywhere ? step.level : 0);
         const title = up.mode === 'toggle' ? up.name : `${up.name} ${step.level}`;
         items.push({
           id: optId,
           name: state === 'locked' ? `${title} (Lv.${step.requiresBuildingLevel})` : title,
-          costText: state === 'locked' ? `Requires Building Lv.${step.requiresBuildingLevel}` : this._formatCostText(step.cost),
-          costHtml: state === 'locked' ? null : this._costHtml(step.cost, eco, false, Math.round(step.trainTicks / 20)),
+          costText: elsewhere ? 'Being researched in another building' : state === 'locked' ? `Requires Building Lv.${step.requiresBuildingLevel}` : this._formatCostText(step.cost),
+          note: elsewhere ? 'Being researched in another building' : '',
+          costHtml: elsewhere || state === 'locked' ? null : this._costHtml(step.cost, eco, false, Math.round(step.trainTicks / 20)),
           desc: `${UPGRADE_EFFECTS[up.effect].label} +${step.valuePercent}%`,
           isUpgradeResearch: true,
           upgradeEffect: up.effect,
           upgradeIconUrl: upgradeIcon(up, step.level),
           isUpgrade: false,
-          canAfford: state === 'ready' && this._canAffordCost(step.cost, eco),
+          canAfford: state === 'ready' && !elsewhere && this._canAffordCost(step.cost, eco),
           count,
           isActiveProduction: active,
           progressPermille: prog

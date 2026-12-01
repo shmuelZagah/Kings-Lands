@@ -273,6 +273,27 @@ export function computeFormationLocalSlotsFx(
   };
 }
 
+/**
+ * How far in front of a building's centre a freshly recruited company must stand so that its REAR rank clears the wall.
+ * The company anchor is the front rank; ranks stack behind it (localForward < 0), so the distance depends on this company's own
+ * formation, size and spacing (cavalry spacing is wider) plus the unit's collision radius:
+ *   footprint + door gap + rear-rank depth + unit radius + clearance
+ */
+export function computeMusterForwardMeters({
+  footprintRadiusMeters,
+  formationType,
+  unitCount,
+  isCavalry = false,
+  unitRadiusMeters = 0.57,
+  doorGapMeters = 1.8,
+  clearanceMeters = 1.5
+}) {
+  const layout = computeFormationLocalSlotsFx(formationType, unitCount, isCavalry);
+  let rearFx = 0;
+  for (const sl of layout.slots) rearFx = Math.max(rearFx, -(sl.localForwardFx | 0));
+  return (Number(footprintRadiusMeters) || 0) + doorGapMeters + rearFx / FX_ONE + unitRadiusMeters + clearanceMeters;
+}
+
 export function transformLocalSlotToWorldFx(
   anchorXFx,
   anchorZFx,
