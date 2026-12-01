@@ -426,7 +426,7 @@ export const placedObjectsMethods = {
 
     const tabBtn = (id, label) => `<button type="button" data-po-tab="${id}" class="flex-1 border-b-2 py-1 text-[11px] font-extrabold cursor-pointer ${tab === id ? 'border-amber-400 text-amber-300' : 'border-transparent text-slate-500 hover:text-slate-300'}">${label}</button>`;
     el.innerHTML = `
-      <div class="flex items-center border-b border-slate-800">${tabBtn('info', '🛈 Info')}${tabBtn('tree', `🌳 Tree <span class="font-normal text-slate-500">${total}</span>`)}${this.activeMainTab === 'props' ? `<button type="button" data-po-showhb title="Show / hide hitboxes on the map" class="mx-1 rounded border px-1.5 py-0.5 text-[11px] font-bold cursor-pointer ${this.showHitboxes ? 'border-sky-400 bg-sky-500 text-slate-950' : 'border-slate-600 text-slate-400 hover:bg-slate-800'}">▣</button>` : ''}</div>
+      <div class="flex items-center border-b border-slate-800">${tabBtn('info', '🛈 Info')}${tabBtn('tree', `🌳 Tree <span class="font-normal text-slate-500">${total}</span>`)}${this.activeMainTab === 'props' ? `<button type="button" data-po-showhb title="Show / hide hitboxes on the map (H)" class="mx-1 rounded border px-1.5 py-0.5 text-[11px] font-bold cursor-pointer ${this.showHitboxes ? 'border-sky-400 bg-sky-500 text-slate-950' : 'border-slate-600 text-slate-400 hover:bg-slate-800'}">▣</button>` : ''}</div>
       ${tab === 'info' ? `<div class="min-h-0 flex-1 overflow-y-auto pr-1">${infoHtml}</div>` : treeHtml}`;
     this._bindRightPanel(el);
   },

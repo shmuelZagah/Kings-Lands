@@ -4,7 +4,9 @@
  * A footprint is one hitbox of one placed object, already in world fixed-point units:
  *   { circle, cxFx, czFx, hxFx, hzFx, cosFx, sinFx, minYFx, maxYFx, bound }
  *   cosFx / sinFx = the footprint's yaw (world -> local: lx = dx*cos - dz*sin, lz = dx*sin + dz*cos).
- * Ground units are blocked by a footprint only when it overlaps their body in height (footprintBlocksFx), so a lintel above a gate
+ * A tilted box (rotX / rotZ: leaning wall, ramp, curved floor) is a footprint with `tilt: true`: its outline on the ground is the convex hull of the
+ * projected corners (poly), and what height it has at one spot is solved from its rotation (verticalSpanAtFx).
+ * Ground units are blocked by a footprint only when it overlaps their body in height (footprintBlocksAtFx), so a lintel above a gate
  * never stops anyone. The nav grid is not touched: footprints only push units out and steer them around (like buildings do).
  */
 import { ANGLE_MASK, FX_ONE, fxCos, fxHypot, fxSin, mulDiv } from '../../core/fx.js';
@@ -17,7 +19,7 @@ const yawToIdx = (rad) => (Math.round((Number(rad) || 0) / TAU * 1024) & ANGLE_M
 
 /**
  * Footprint of one collider (data/colliders.js shape) for an object standing at (xFx, zFx).
- * placement: { xFx, zFx, yawIdx (0..1023, same turn direction as three.js rotation.y), scale (float), baseYFx }
+ * placement: { xFx, zFx, yawIdx (0..1023, same turn direction as three.js rotation.y), rotX, rotZ (radians, optional tilt of the placed object), scale (float), baseYFx }
  */
 export function footprintFromCollider(c, placement) {
   const sc = Math.max(1, Math.round((Number(placement.scale) || 1) * FX_ONE));
@@ -29,6 +31,8 @@ export function footprintFromCollider(c, placement) {
   const offX = (mulDiv(pxFx, pc, FX_ONE) + mulDiv(pzFx, ps, FX_ONE)) | 0;
   const offZ = (-mulDiv(pxFx, ps, FX_ONE) + mulDiv(pzFx, pc, FX_ONE)) | 0;
   const circle = c.shape === 'circle';
+  const placeTilt = Boolean(placement.rotX || placement.rotZ);
+  if (placeTilt || (!circle && (c.rotX || c.rotZ))) return tiltedFootprint(c, placement, sc, pxFx, pyFx, pzFx);
   const hxFx = mulDiv(Math.round((c.size[0] / 2) * FX_ONE) | 0, sc, FX_ONE) | 0;
   const hzFx = circle ? hxFx : mulDiv(Math.round((c.size[2] / 2) * FX_ONE) | 0, sc, FX_ONE) | 0;
   const halfHFx = mulDiv(Math.round((c.size[1] / 2) * FX_ONE) | 0, sc, FX_ONE) | 0;
@@ -48,6 +52,121 @@ export function footprintFromCollider(c, placement) {
   };
 }
 
+const idx = (rad) => yawToIdx(rad);
+const cosF = (i) => fxCos(i & ANGLE_MASK) / FX_ONE;
+const sinF = (i) => fxSin(i & ANGLE_MASK) / FX_ONE;
+const mul3 = (a, b) => {
+  const o = new Array(9);
+  for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) o[r * 3 + k] = a[r * 3] * b[k] + a[r * 3 + 1] * b[3 + k] + a[r * 3 + 2] * b[6 + k];
+  return o;
+};
+
+/** A box with rotX / rotZ: world matrix R = Ry * Rx * Rz (three.js 'YXZ'). Fields are plain numbers derived from integer sin/cos, so every machine agrees. */
+function tiltedFootprint(c, placement, sc, pxFx, pyFx, pzFx) {
+  const eulerYXZ = (yi, xi, zi) => {
+    const cy = cosF(yi), sy = sinF(yi), cx = cosF(xi), sx = sinF(xi), cz = cosF(zi), sz = sinF(zi);
+    return mul3(mul3([cy, 0, sy, 0, 1, 0, -sy, 0, cy], [1, 0, 0, 0, cx, -sx, 0, sx, cx]), [cz, -sz, 0, sz, cz, 0, 0, 0, 1]);
+  };
+  const circle = c.shape === 'circle';
+  const Rp = eulerYXZ(placement.yawIdx | 0, idx(placement.rotX), idx(placement.rotZ));            // how the placed object stands
+  const Rc = eulerYXZ(idx(c.rotY), circle ? 0 : idx(c.rotX), circle ? 0 : idx(c.rotZ));            // how the hitbox sits inside the object
+  const R = mul3(Rp, Rc);
+  // hitbox centre: object position + placement rotation applied to the (scaled) local offset
+  const offX = mulDiv(Math.round(Rp[0] * pxFx + Rp[1] * pyFx + Rp[2] * pzFx) | 0, sc, FX_ONE);
+  const offY = mulDiv(Math.round(Rp[3] * pxFx + Rp[4] * pyFx + Rp[5] * pzFx) | 0, sc, FX_ONE);
+  const offZ = mulDiv(Math.round(Rp[6] * pxFx + Rp[7] * pyFx + Rp[8] * pzFx) | 0, sc, FX_ONE);
+  const hx = mulDiv(Math.round((c.size[0] / 2) * FX_ONE) | 0, sc, FX_ONE);
+  const hy = mulDiv(Math.round((c.size[1] / 2) * FX_ONE) | 0, sc, FX_ONE);
+  const hz = mulDiv(Math.round((c.size[2] / 2) * FX_ONE) | 0, sc, FX_ONE);
+  const centreX = ((placement.xFx | 0) + offX) | 0;
+  const centreZ = ((placement.zFx | 0) + offZ) | 0;
+  const centreY = ((placement.baseYFx | 0) + offY) | 0;
+  const pts = [];
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let bound = 0;
+  for (const ax of [-1, 1]) for (const ay of [-1, 1]) for (const az of [-1, 1]) {
+    const lx = ax * hx, ly = ay * hy, lz = az * hz;
+    const wx = Math.round(R[0] * lx + R[1] * ly + R[2] * lz);
+    const wy = Math.round(R[3] * lx + R[4] * ly + R[5] * lz);
+    const wz = Math.round(R[6] * lx + R[7] * ly + R[8] * lz);
+    pts.push([centreX + wx, centreZ + wz]);
+    minY = Math.min(minY, centreY + wy);
+    maxY = Math.max(maxY, centreY + wy);
+    bound = Math.max(bound, Math.hypot(wx, wz));
+  }
+  return {
+    circle: false,   // a circle under a tilted placement becomes a (tilted) square box of its diameter
+    tilt: true,
+    cxFx: centreX,
+    czFx: centreZ,
+    cyFx: centreY,
+    hxFx: hx,
+    hyFx: hy,
+    hzFx: hz,
+    rinv: [R[0], R[3], R[6], R[1], R[4], R[7], R[2], R[5], R[8]],   // transpose = inverse
+    poly: convexHull(pts),
+    minYFx: minY | 0,
+    maxYFx: maxY | 0,
+    bound: Math.ceil(bound)
+  };
+}
+
+/** Convex hull (counter-clockwise, integer points) of [x, z] pairs. */
+function convexHull(points) {
+  const p = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [];
+  for (const q of p) { while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], q) <= 0) lower.pop(); lower.push(q); }
+  const upper = [];
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop(); upper.push(q); }
+  lower.pop(); upper.pop();
+  return lower.concat(upper);
+}
+
+/** Nearest point of a convex polygon to (x, z): { pxFx, pzFx, inside }. */
+function nearestOnPolyFx(poly, x, z) {
+  let inside = true;
+  let best = Infinity;
+  let bx = x;
+  let bz = z;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const ex = b[0] - a[0];
+    const ez = b[1] - a[1];
+    if (ex * (z - a[1]) - ez * (x - a[0]) < 0) inside = false;     // right of a counter-clockwise edge = outside
+    const len2 = ex * ex + ez * ez || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / len2));
+    const qx = a[0] + t * ex;
+    const qz = a[1] + t * ez;
+    const d = (x - qx) * (x - qx) + (z - qz) * (z - qz);
+    if (d < best) { best = d; bx = qx; bz = qz; }
+  }
+  return inside ? { pxFx: x | 0, pzFx: z | 0, inside: true, ex: bx, ez: bz } : { pxFx: Math.round(bx), pzFx: Math.round(bz), inside: false };
+}
+
+/** Height range [lo, hi] (fx) the tilted box has above the ground spot (x, z), or null when the vertical line misses it. */
+export function verticalSpanAtFx(fp, x, z) {
+  const dx = x - fp.cxFx;
+  const dz = z - fp.czFx;
+  const r = fp.rinv;
+  const half = [fp.hxFx, fp.hyFx, fp.hzFx];
+  let lo = -Infinity;
+  let hi = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const a = r[i * 3] * dx + r[i * 3 + 2] * dz;       // local coordinate at the box centre height
+    const b = r[i * 3 + 1];                            // how it changes per unit of height
+    if (Math.abs(b) < 1e-6) { if (Math.abs(a) > half[i]) return null; continue; }
+    const t1 = (-half[i] - a) / b;
+    const t2 = (half[i] - a) / b;
+    lo = Math.max(lo, Math.min(t1, t2));
+    hi = Math.min(hi, Math.max(t1, t2));
+  }
+  if (!(lo <= hi)) return null;
+  return [Math.round(fp.cyFx + lo), Math.round(fp.cyFx + hi)];
+}
+
 /** Footprints of a whole collider list (disabled ones skipped). */
 export function footprintsFromColliders(colliders, placement) {
   const out = [];
@@ -60,8 +179,18 @@ export function footprintBlocksFx(fp, groundYFx, bodyHeightFx = GROUND_BODY_HEIG
   return fp.maxYFx > groundYFx && fp.minYFx < ((groundYFx + bodyHeightFx) | 0);
 }
 
+/** Does the footprint stand in the way of a ground body at (x, z) whose feet are at groundYFx? Tilted boxes are asked at the spot of the outline nearest to the body. */
+export function footprintBlocksAtFx(fp, xFx, zFx, groundYFx, bodyHeightFx = GROUND_BODY_HEIGHT_FX) {
+  if (!footprintBlocksFx(fp, groundYFx, bodyHeightFx)) return false;
+  if (!fp.tilt) return true;
+  const q = nearestOnPolyFx(fp.poly, xFx, zFx);
+  const span = verticalSpanAtFx(fp, q.pxFx, q.pzFx);
+  return Boolean(span) && span[1] > groundYFx && span[0] < ((groundYFx + bodyHeightFx) | 0);
+}
+
 /** Nearest point of the footprint to (xFx, zFx): { pxFx, pzFx, inside }. */
 export function nearestOnFootprintFx(fp, xFx, zFx) {
+  if (fp.tilt) { const q = nearestOnPolyFx(fp.poly, xFx, zFx); return { pxFx: q.pxFx, pzFx: q.pzFx, inside: q.inside }; }
   const dx = (xFx - fp.cxFx) | 0;
   const dz = (zFx - fp.czFx) | 0;
   if (fp.circle) {
@@ -82,6 +211,21 @@ export function nearestOnFootprintFx(fp, xFx, zFx) {
  * Returns null when the point is already clear, otherwise { xFx, zFx }.
  */
 export function pushOutOfFootprintFx(fp, xFx, zFx, marginFx) {
+  if (fp.tilt) {
+    const q = nearestOnPolyFx(fp.poly, xFx, zFx);
+    // outside the outline: push only when closer than the margin; inside: leave through the nearest edge
+    let bx;
+    let bz;
+    if (q.inside) { const e = nearestEdgePoint(fp.poly, xFx, zFx); bx = e[0]; bz = e[1]; } else { bx = q.pxFx; bz = q.pzFx; }
+    const dx = (q.inside ? bx - xFx : xFx - bx) | 0;
+    const dz = (q.inside ? bz - zFx : zFx - bz) | 0;
+    let d = fxHypot(dx, dz);
+    if (!q.inside && d >= marginFx) return null;
+    let ux = dx;
+    let uz = dz;
+    if (d === 0) { ux = (bx - fp.cxFx) | 0; uz = (bz - fp.czFx) | 0; d = Math.max(1, fxHypot(ux, uz)); }
+    return { xFx: (Math.round(bx) + mulDiv(ux, marginFx, d)) | 0, zFx: (Math.round(bz) + mulDiv(uz, marginFx, d)) | 0 };
+  }
   const dx = (xFx - fp.cxFx) | 0;
   const dz = (zFx - fp.czFx) | 0;
   if (fp.circle) {
@@ -122,6 +266,40 @@ export function pushOutOfFootprintFx(fp, xFx, zFx, marginFx) {
     xFx: (fp.cxFx + mulDiv(nlx, fp.cosFx, FX_ONE) + mulDiv(nlz, fp.sinFx, FX_ONE)) | 0,
     zFx: (fp.czFx - mulDiv(nlx, fp.sinFx, FX_ONE) + mulDiv(nlz, fp.cosFx, FX_ONE)) | 0
   };
+}
+
+function nearestEdgePoint(poly, x, z) {
+  let best = Infinity;
+  let out = [x, z];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const ex = b[0] - a[0];
+    const ez = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez || 1)));
+    const qx = a[0] + t * ex;
+    const qz = a[1] + t * ez;
+    const d = (x - qx) ** 2 + (z - qz) ** 2;
+    if (d < best) { best = d; out = [qx, qz]; }
+  }
+  return out;
+}
+
+/** Is the 3D point inside the footprint (grown by marginFx sideways and up / down)? For cameras and other flyers, so height counts fully. */
+export function footprintContainsPointFx(fp, xFx, yFx, zFx, marginFx = 0) {
+  if (yFx < fp.minYFx - marginFx || yFx > fp.maxYFx + marginFx) return false;
+  if (fp.tilt) {
+    if (!nearestOnPolyFx(fp.poly, xFx, zFx).inside) return false;
+    const span = verticalSpanAtFx(fp, xFx, zFx);
+    return Boolean(span) && yFx >= span[0] - marginFx && yFx <= span[1] + marginFx;
+  }
+  return pushOutOfFootprintFx(fp, xFx, zFx, marginFx) !== null;
+}
+
+/** Footprints of a building's hitboxes (building facing convention: local +Z = facing, three yaw index = 256 - facingDir). */
+export function buildingFootprintsOf(colliders, xFx, zFx, yFx, facingDir) {
+  if (!colliders || colliders.length === 0) return [];
+  return footprintsFromColliders(colliders, { xFx: xFx | 0, zFx: zFx | 0, yawIdx: (256 - (facingDir | 0)) & ANGLE_MASK, scale: 1, baseYFx: yFx | 0 });
 }
 
 /** Static footprints of the map (props with hitboxes), bucketed in 32 m cells for cheap queries. */
@@ -167,7 +345,7 @@ export function buildMapObstacleField(mapState, sampleGroundFx) {
     const xFx = Math.round((Number(p.x) || 0) * FX_ONE) | 0;
     const zFx = Math.round((Number(p.z) || 0) * FX_ONE) | 0;
     const baseYFx = ((sampleGroundFx ? sampleGroundFx(xFx, zFx) : 0) + Math.round((Number(p.yOffset) || 0) * FX_ONE)) | 0;
-    for (const fp of footprintsFromColliders(list, { xFx, zFx, yawIdx: yawToIdx(p.rotY), scale: Number(p.scale) || 1, baseYFx })) field.add(fp);
+    for (const fp of footprintsFromColliders(list, { xFx, zFx, yawIdx: yawToIdx(p.rotY), rotX: Number(p.rotX) || 0, rotZ: Number(p.rotZ) || 0, scale: Number(p.scale) || 1, baseYFx })) field.add(fp);
   }
   return field;
 }

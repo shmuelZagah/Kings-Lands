@@ -138,7 +138,8 @@ export function openHitboxLab({ title = 'Hitbox', createModel, colliders = [], o
   function applyDataToMesh(c, mesh) {
     mesh.position.set(...c.pos);
     mesh.scale.set(c.size[0], c.size[1], c.shape === 'circle' ? c.size[0] : c.size[2]);
-    mesh.rotation.set(0, c.rotY, 0);
+    mesh.rotation.order = 'YXZ';
+    mesh.rotation.set(c.rotX || 0, c.rotY, c.rotZ || 0);
   }
   function attachGizmo() {
     const mesh = meshById.get(selectedId);
@@ -146,7 +147,7 @@ export function openHitboxLab({ title = 'Hitbox', createModel, colliders = [], o
     const mode = tc.getMode();
     const circle = list.find((c) => c.id === selectedId)?.shape === 'circle';
     tc.showX = tc.showY = tc.showZ = true;
-    if (mode === 'rotate') { tc.showX = false; tc.showZ = false; }      // hitboxes only turn on the ground
+    if (mode === 'rotate' && circle) { tc.showX = false; tc.showZ = false; }      // a circle stays upright, boxes can lean
     if (mode === 'scale' && circle) { tc.showY = true; }
     tc.attach(mesh);
   }
@@ -163,6 +164,7 @@ export function openHitboxLab({ title = 'Hitbox', createModel, colliders = [], o
     if (!m) return;
     c.pos = [r2(m.position.x), r2(m.position.y), r2(m.position.z)];
     c.rotY = r2(m.rotation.y);
+    if (c.shape !== 'circle') { c.rotX = r2(m.rotation.x); c.rotZ = r2(m.rotation.z); }
     let sx = m.scale.x;
     let sz = m.scale.z;
     if (c.shape === 'circle') {
@@ -223,13 +225,13 @@ export function openHitboxLab({ title = 'Hitbox', createModel, colliders = [], o
     if (!c) { el.innerHTML = '<div class="p-2 text-[11px] text-slate-500">Select a hitbox</div>'; return; }
     const rg = barRange();
     const block = (label, g, vals, range, dis = () => false) => `<div class="mt-2"><div class="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">${label}</div>${[0, 1, 2].map((a) =>
-      transformBarRow(g === 'rot' ? 'rot' : g === 'size' ? 'scl' : 'pos', a, { id: `hb-${g}${a}`, range, value: g === 'rot' ? (a === 1 ? r2((vals[1] * 180) / Math.PI) : 0) : r2(vals[a]), attrs: `data-hb-f="${g}" data-axis="${a}"`, disabled: dis(a) })).join('')}</div>`;
+      transformBarRow(g === 'rot' ? 'rot' : g === 'size' ? 'scl' : 'pos', a, { id: `hb-${g}${a}`, range, value: g === 'rot' ? r2((vals[a] * 180) / Math.PI) : r2(vals[a]), attrs: `data-hb-f="${g}" data-axis="${a}"`, disabled: dis(a) })).join('')}</div>`;
     el.innerHTML = `
       <div class="space-y-1">
         <div class="flex items-center gap-1.5"><span class="text-xs font-bold text-amber-200">${c.shape === 'circle' ? '◯' : '▭'}</span><span class="min-w-0 flex-1 truncate text-xs font-bold">${escHtml(c.name)}</span></div>
         ${block('Position (centre)', 'pos', c.pos, rg.pos)}
         ${block(c.shape === 'circle' ? 'Size (diameter · height)' : 'Size (width · height · depth)', 'size', c.size, rg.size, (a) => c.shape === 'circle' && a === 2)}
-        ${block('Rotation ° (on the ground)', 'rot', [0, c.rotY, 0], rg.rot, (a) => a !== 1)}
+        ${block('Rotation ° (X · Y · Z)', 'rot', [c.rotX || 0, c.rotY, c.rotZ || 0], rg.rot, (a) => c.shape === 'circle' && a !== 1)}
         <div class="mt-2 rounded border border-slate-700 bg-slate-950/70 p-1.5 text-[10px] text-slate-400">Blocks soldiers from ${r2(Math.max(0, c.pos[1] - c.size[1] / 2))} m to ${r2(c.pos[1] + c.size[1] / 2)} m above the ground. A 2 m soldier walks under a box that starts higher.</div>
       </div>`;
     el.querySelectorAll('[data-hb-f]').forEach((inp) => {
@@ -240,7 +242,7 @@ export function openHitboxLab({ title = 'Hitbox', createModel, colliders = [], o
         if (!Number.isFinite(v)) return;
         if (f === 'pos') c.pos[a] = v;
         else if (f === 'size') { c.size[a] = Math.max(0.05, v); if (c.shape === 'circle' && a === 0) c.size[2] = c.size[0]; }
-        else c.rotY = (v * Math.PI) / 180;
+        else c['rot' + 'XYZ'[a]] = (v * Math.PI) / 180;
         applyDataToMesh(c, meshById.get(c.id));
         syncBars(c);
       };
@@ -255,7 +257,7 @@ export function openHitboxLab({ title = 'Hitbox', createModel, colliders = [], o
     const el = q('[data-hb-info]');
     const put = (f, a, v) => el.querySelectorAll(`[data-hb-f="${f}"][data-axis="${a}"]`).forEach((i) => { if (document.activeElement !== i) i.value = v; });
     for (let a = 0; a < 3; a++) { put('pos', a, r2(c.pos[a])); put('size', a, r2(c.size[a])); }
-    put('rot', 1, r2((c.rotY * 180) / Math.PI));
+    put('rot', 0, r2(((c.rotX || 0) * 180) / Math.PI)); put('rot', 1, r2((c.rotY * 180) / Math.PI)); put('rot', 2, r2(((c.rotZ || 0) * 180) / Math.PI));
   }
   function renderPanels() { renderList(); renderInfo(); }
 

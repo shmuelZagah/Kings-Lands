@@ -986,11 +986,15 @@ export class MapEditorApp {
       return;
     }
 
-    if (!this.isPlacementLocationValid(worldX, worldZ)) return;
+    this._createPropAt(this.activePropType, worldX, worldZ);
+  }
 
+  /** Puts one new object of a type on the map and selects it (click placement and drag-and-drop from the palette share this). */
+  _createPropAt(propType, worldX, worldZ) {
+    if (!this.isPlacementLocationValid(worldX, worldZ)) return;
     const newProp = {
       id: `prop_${Date.now()}_${this._nextUidCounter++}`,
-      propType: this.activePropType,
+      propType,
       x: Math.round(worldX * 10) / 10,
       z: Math.round(worldZ * 10) / 10,
       scale: 1.0,
@@ -998,7 +1002,7 @@ export class MapEditorApp {
       colorHex: this.propColorHex || '#cbd5e1'
     };
     // every placed model keeps its own quality: the source's default now, changed per object afterwards
-    const glb = (this.mapState.customPropAssets || []).find((a) => a.id === this.activePropType && a.kind === 'glb_textured');
+    const glb = (this.mapState.customPropAssets || []).find((a) => a.id === propType && a.kind === 'glb_textured');
     if (glb) newProp.detail = glb.detail || 'original';
     this.mapState.decorativeProps.push(newProp);
     this._appendSinglePropMesh(newProp);
@@ -2042,7 +2046,7 @@ export class MapEditorApp {
           : (p.isCustom || p.isLibraryOnly ? '<div class="text-2xl">📦</div>' : renderDecorativePropThumbnailSvg(p));
         return `
           <div class="group relative" title="${p.name}">
-            <button type="button" data-prop-id="${p.id}" ${p.isLibraryOnly ? 'data-prop-lib="1"' : ''}
+            <button type="button" draggable="true" data-prop-id="${p.id}" ${p.isLibraryOnly ? 'data-prop-lib="1"' : ''}
               class="prop-palette-btn w-full flex flex-col items-center rounded-lg border p-1 transition cursor-pointer ${isSel ? 'border-amber-400 bg-amber-500/25' : 'border-slate-800 bg-slate-900/90 hover:bg-slate-800'}">
               <div class="flex h-14 w-full items-center justify-center overflow-hidden">${preview}</div>
               <span class="w-full truncate text-center text-[9px] font-semibold ${isSel ? 'text-amber-200' : 'text-slate-400'}">${p.name}</span>
@@ -2453,6 +2457,12 @@ export class MapEditorApp {
       this._renderSidebarInspector();   // shows the "new category" name field
     });
     sb.querySelectorAll('.prop-palette-btn').forEach((btn) => {
+      btn.addEventListener('dragstart', (e) => {
+        this._dragPropId = btn.getAttribute('data-prop-id');
+        this._dragPropLib = btn.hasAttribute('data-prop-lib');
+        e.dataTransfer.setData('text/plain', this._dragPropId || '');
+        e.dataTransfer.effectAllowed = 'copy';
+      });
       btn.addEventListener('click', () => {
         const propId = btn.getAttribute('data-prop-id');
         if (!propId) return;
@@ -3262,6 +3272,20 @@ export class MapEditorApp {
     };
 
     this.viewportEl.addEventListener('mousedown', this._onPointerDown);
+    this._onDragOver = (e) => { if (this._dragPropId) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } };
+    this._onDrop = (e) => {
+      const id = this._dragPropId;
+      this._dragPropId = null;
+      if (!id) return;
+      e.preventDefault();
+      const pt = this._raycastTerrain(e.clientX, e.clientY);
+      if (!pt) return;
+      if (this._dragPropLib) this._ensureLibraryAssetInMap(loadGlbLibrary().find((x) => x.id === id));
+      this.pushUndoSnapshot();
+      this._createPropAt(id, pt.x, pt.z);
+    };
+    this.viewportEl.addEventListener('dragover', this._onDragOver);
+    this.viewportEl.addEventListener('drop', this._onDrop);
     window.addEventListener('mousemove', this._onPointerMove);
     window.addEventListener('mouseup', this._onPointerUp);
     this.viewportEl.addEventListener('wheel', this._onWheel, { passive: false });
@@ -3325,6 +3349,8 @@ export class MapEditorApp {
     if (this.viewportEl) {
       this.viewportEl.removeEventListener('contextmenu', this._onContextMenu);
       this.viewportEl.removeEventListener('mousedown', this._onPointerDown);
+      this.viewportEl.removeEventListener('dragover', this._onDragOver);
+      this.viewportEl.removeEventListener('drop', this._onDrop);
       this.viewportEl.removeEventListener('wheel', this._onWheel);
     }
     window.removeEventListener('mousemove', this._onPointerMove);

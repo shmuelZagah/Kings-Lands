@@ -2,9 +2,10 @@
  * Hitboxes ("colliders") of an object. Pure data + maths, no DOM / Three.js, so the editor, the lab and the simulation share it.
  *
  * An object (map prop, building) owns a list of colliders in ITS OWN space (metres, y up, origin = where it stands on the ground):
- *   { id, name, shape: 'box' | 'circle', pos: [x, y, z], size: [w, h, d], rotY, enabled }
+ *   { id, name, shape: 'box' | 'circle', pos: [x, y, z], size: [w, h, d], rotY, rotX, rotZ, enabled }
  *   - pos is the centre of the shape; size is the full extent (a circle uses size[0] as its diameter and size[2] mirrors it)
- *   - rotY (radians) turns the shape on the ground. Tilting makes no sense for ground movement, so only yaw is stored.
+ *   - rotY (radians) turns the shape on the ground; rotX / rotZ tilt a BOX (a leaning wall, a ramp, a curved floor). Euler order YXZ like
+ *     three.js, so lab, editor overlay and simulation agree. Circles stay upright.
  *   - a lying box on top of a gate is simply a box whose bottom is above head height: height decides what it blocks.
  *
  * A placed object turns its colliders into world footprints with colliderWorldFootprint(): position, yaw and scale of the placement.
@@ -37,7 +38,9 @@ export function newCollider(shape = 'box', over = {}, existing = []) {
     enabled: over.enabled !== false,
     pos: vec3(over.pos, [0, size[1] / 2, 0]),
     size,
-    rotY: num(over.rotY, 0)
+    rotY: num(over.rotY, 0),
+    rotX: kind === 'circle' ? 0 : num(over.rotX, 0),
+    rotZ: kind === 'circle' ? 0 : num(over.rotZ, 0)
   };
 }
 
@@ -59,7 +62,7 @@ export function hasColliders(list) {
 /**
  * Footprint of a collider for an object placed in the world.
  * placement: { x, z, rotY = 0, scale = 1, baseY = 0 }   (baseY = height of the object's origin above sea level)
- * Returns { shape, cx, cz, hx, hz, yaw, minY, maxY } — hx / hz are half extents along the footprint's own axes (circle: both = radius).
+ * Returns { shape, cx, cz, hx, hz, yaw, rotX, rotZ, minY, maxY } — minY / maxY = vertical span (bounding span when tilted); hx / hz are half extents along the footprint's own axes (circle: both = radius).
  */
 export function colliderWorldFootprint(c, placement = {}) {
   const s = Math.max(0.01, num(placement.scale, 1));
@@ -69,7 +72,12 @@ export function colliderWorldFootprint(c, placement = {}) {
   const [px, py, pz] = c.pos;
   const cx = num(placement.x, 0) + (px * cos + pz * sin) * s;
   const cz = num(placement.z, 0) + (-px * sin + pz * cos) * s;
-  const halfH = (c.size[1] / 2) * s;
+  const rx = c.rotX || 0;
+  const rz = c.rotZ || 0;
+  // vertical half extent of a (possibly tilted) box: |row y of Rx*Rz| . half sizes
+  const halfH = c.shape === 'circle' || (!rx && !rz)
+    ? (c.size[1] / 2) * s
+    : (Math.abs(Math.cos(rx) * Math.sin(rz)) * c.size[0] / 2 + Math.abs(Math.cos(rx) * Math.cos(rz)) * c.size[1] / 2 + Math.abs(Math.sin(rx)) * c.size[2] / 2) * s;
   const baseY = num(placement.baseY, 0);
   return {
     shape: c.shape,
@@ -78,6 +86,8 @@ export function colliderWorldFootprint(c, placement = {}) {
     hx: (c.size[0] / 2) * s,
     hz: (c.shape === 'circle' ? c.size[0] / 2 : c.size[2] / 2) * s,
     yaw: rot + c.rotY,
+    rotX: rx,
+    rotZ: rz,
     minY: baseY + py * s - halfH,
     maxY: baseY + py * s + halfH
   };
@@ -113,5 +123,5 @@ export function blockingFootprints(colliders, placement, groundY, height = GROUN
 
 /** Mirror a collider across the object's X = 0 plane (a gate's second pillar). */
 export function mirrorColliderX(c, existing = []) {
-  return newCollider(c.shape, { ...c, id: `${c.id}_mirror`, name: `${c.name} (mirror)`, pos: [-c.pos[0], c.pos[1], c.pos[2]], rotY: -c.rotY }, existing);
+  return newCollider(c.shape, { ...c, id: `${c.id}_mirror`, name: `${c.name} (mirror)`, pos: [-c.pos[0], c.pos[1], c.pos[2]], rotY: -c.rotY, rotX: c.rotX, rotZ: -c.rotZ }, existing);
 }

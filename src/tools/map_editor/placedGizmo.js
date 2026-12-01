@@ -421,6 +421,7 @@ export const placedGizmoMethods = {
   _placedKeyDown(e) {
     const mod = e.ctrlKey || e.metaKey;
     if (!mod && e.code === 'KeyV') { e.preventDefault(); this._setSelectTool(!this.selectTool); return true; }
+    if (!mod && e.code === 'KeyH' && this.activeMainTab === 'props') { e.preventDefault(); this._setShowHitboxes(!this.showHitboxes); return true; }
     if (!KINDS[this.activeMainTab]) return false;
     if (mod) {
       const act = { KeyC: 'copy', KeyV: 'paste', KeyD: 'dup', KeyA: 'all', KeyG: e.shiftKey ? 'ungroup' : 'group' }[e.code];

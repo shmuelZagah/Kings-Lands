@@ -4,6 +4,7 @@ import { sampleTerrainHeightFx, sampleTerrainMeshHeightMeters } from '../sim/gam
 import { FowState, FOW_GRID_SIZE } from '../sim/systems/moraleStaminaSystem.js';
 import { TerrainRenderer } from './terrainRenderer.js';
 import { CameraController } from './cameraController.js';
+import { CameraHitboxGuard } from './cameraHitboxGuard.js';
 import { modelProvider } from './modelProvider.js';
 import { UnitRenderer } from './unitRenderer.js';
 import { WorldEffectsRenderer } from './worldEffectsRenderer.js';
@@ -74,6 +75,8 @@ export class SceneManager {
       eventBus,
       synthAudio
     );
+
+    this.cameraHitboxGuard = new CameraHitboxGuard(this.cameraController.worldSize);
 
     this.minesGroup = new THREE.Group();
     this.minesGroup.name = 'MinesGroup';
@@ -668,6 +671,7 @@ export class SceneManager {
 
     const fowGrid = this.simBridge.getFowGrid?.();
     this.cameraController.update(dtSeconds);
+    this.cameraHitboxGuard.apply(this.cameraController, this.simBridge.getInterpolatedBuildings?.());
     this.terrainRenderer.update(dtSeconds, fowGrid, this.simBridge.getEconomyState?.()?.temporaryReveals || null);
     if (entities.length <= 300 || (this._totalFrames & 1) === 0) {
       this.formationPreview.update(dtSeconds, now);

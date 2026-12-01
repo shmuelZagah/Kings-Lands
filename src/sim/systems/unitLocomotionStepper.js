@@ -36,8 +36,8 @@ export const unitLocomotionStepperMethods = {
       const bIds = gameState.constructionSystem?.sortedBuildingIds;
       SlotConstraints.clampOutsideBuildings =
         (bMap && bIds && bIds.length > 0) || this.navGrid?.obstacles?.count > 0
-          ? (x, z, margin, ignoreId = -1) =>
-              this.collisionSystem.clampPointOutsideBuildingsFx(x, z, margin, bMap, bIds, ignoreId)
+          ? (x, z, margin) =>
+              this.collisionSystem.clampPointOutsideBuildingsFx(x, z, margin, bMap, bIds)
           : null;
     }
     this.combatSystem.beginTick(gameState, { AnimState, UnitTypeIndex });
@@ -469,7 +469,7 @@ export const unitLocomotionStepperMethods = {
           distSteer,
           gameState.constructionSystem?.buildings,
           gameState.constructionSystem?.sortedBuildingIds,
-          (ent.doorExitTicks | 0) > 0 ? (ent.doorExitBuildingId | 0) : ((comp?.doorPassBuildingId | 0) > 0 ? comp.doorPassBuildingId : -1)
+          (ent.doorExitTicks | 0) > 0 ? (ent.doorExitBuildingId | 0) : -1
         );
         seekVxFx = avoided.vxFx;
         seekVzFx = avoided.vzFx;

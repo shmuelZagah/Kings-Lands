@@ -45,7 +45,6 @@ import {
   getFirstBuildingId,
   getOrderedBuildingsList,
   renderBuildingsLeftListHtml,
-  setBuildingListFilter,
   renderBuildingRightInspectorHtml
 } from './buildingsTabRenderer.js';
 
@@ -1439,13 +1438,6 @@ export class UnitsBuildingsLabApp {
       save: () => this.stateManager.scheduleSave(),
       rerender: () => this._renderWorkspace(),
       toast: (m) => this._toast(m, 3500)
-    });
-
-    leftEl?.querySelectorAll('[data-bld-list-filter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        setBuildingListFilter(btn.getAttribute('data-bld-list-filter'));
-        this._renderWorkspace({ preserveCamera: true });
-      });
     });
 
     leftEl?.querySelectorAll('[data-select-building]').forEach((btn) => {

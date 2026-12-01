@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { openHitboxLab } from '../hitbox/hitboxLab.js';
-import { colliderWorldFootprint, hasColliders, normalizeColliders } from '../../data/colliders.js';
+import { hasColliders, normalizeColliders } from '../../data/colliders.js';
 import { createDecorativePropMesh } from './mapStateManager.js';
 
 const COLORS = [0x38bdf8, 0xf472b6, 0xfacc15, 0x4ade80, 0xa78bfa, 0xfb923c];
@@ -59,17 +59,24 @@ export const propHitboxMethods = {
       if (!hasColliders(list)) continue;
       const mesh = this._propMeshById?.get(p.id);
       const baseY = mesh ? mesh.position.y : this._sampleEditorGroundY(p.x, p.z);
+      // same transform as the object itself (position, tilt + yaw, scale), so a hitbox follows exactly how the object stands
+      const holder = new THREE.Group();
+      holder.position.set(p.x, baseY, p.z);
+      holder.rotation.order = 'YXZ';
+      holder.rotation.set(Number(p.rotX) || 0, Number(p.rotY) || 0, Number(p.rotZ) || 0);
+      holder.scale.setScalar(Number(p.scale) || 1);
+      g.add(holder);
       list.forEach((c, i) => {
         if (c.enabled === false) return;
-        const fp = colliderWorldFootprint(c, { x: p.x, z: p.z, rotY: p.rotY || 0, scale: Number(p.scale) || 1, baseY });
         const geom = c.shape === 'circle' ? new THREE.CylinderGeometry(0.5, 0.5, 1, 28) : new THREE.BoxGeometry(1, 1, 1);
         const color = COLORS[i % COLORS.length];
         const m = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.22, depthWrite: false }));
         m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geom), new THREE.LineBasicMaterial({ color })));
-        m.scale.set(fp.hx * 2, fp.maxY - fp.minY, fp.hz * 2);
-        m.position.set(fp.cx, (fp.minY + fp.maxY) / 2, fp.cz);
-        m.rotation.y = fp.yaw;
-        g.add(m);
+        m.scale.set(c.size[0], c.size[1], c.shape === 'circle' ? c.size[0] : c.size[2]);
+        m.position.set(...c.pos);
+        m.rotation.order = 'YXZ';
+        m.rotation.set(c.rotX || 0, c.rotY, c.rotZ || 0);
+        holder.add(m);
       });
     }
   }

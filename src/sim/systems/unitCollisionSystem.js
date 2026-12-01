@@ -11,12 +11,11 @@ import {
   fxHypot
 } from '../../core/fx.js';
 import {
-  footprintsFromColliders,
-  footprintBlocksFx,
+  buildingFootprintsOf,
+  footprintBlocksAtFx,
   nearestOnFootprintFx,
   pushOutOfFootprintFx
 } from '../nav/obstacleField.js';
-import { ANGLE_MASK } from '../../core/fx.js';
 
 const COMPASS_DIRS_FX = Object.freeze([
   { dxFx: 1024, dzFx: 0 },
@@ -39,13 +38,7 @@ function buildingFootprints(b) {
   if (!b || !b.colliders || b.colliders.length === 0) return NO_FOOTPRINTS;
   let fps = BUILDING_FOOTPRINTS.get(b);
   if (!fps) {
-    fps = footprintsFromColliders(b.colliders, {
-      xFx: b.xFx | 0,
-      zFx: b.zFx | 0,
-      yawIdx: (256 - (b.facingDir | 0)) & ANGLE_MASK,
-      scale: 1,
-      baseYFx: b.yFx | 0
-    });
+    fps = buildingFootprintsOf(b.colliders, b.xFx, b.zFx, b.yFx, b.facingDir);
     BUILDING_FOOTPRINTS.set(b, fps);
   }
   return fps;
@@ -104,7 +97,9 @@ export class UnitCollisionSystem {
     let closestAvoidRadFx = 0;
     let closestSignedPerp = 0;
 
-    const consider = (cxFx, czFx, avoidRadFx) => {
+    // nearest wall point on each side of the path: when both sides are close, the way through is the middle of the gap
+    const sideEdge = [null, null];
+    const consider = (cxFx, czFx, avoidRadFx, edgeXFx = cxFx, edgeZFx = czFx) => {
       const maxLookAheadFx = Math.min(distToGoalFx, (avoidRadFx + 5 * FX_ONE) | 0);
       const relX = (cxFx - xFx) | 0;
       const relZ = (czFx - zFx) | 0;
@@ -112,6 +107,11 @@ export class UnitCollisionSystem {
       const forwardProjFx = (mulDiv(relX, seekVxFx, FX_ONE) + mulDiv(relZ, seekVzFx, FX_ONE)) | 0;
       if (forwardProjFx < -512 || forwardProjFx > maxLookAheadFx) return;
       const signedPerpFx = (mulDiv(relX, -seekVzFx, FX_ONE) + mulDiv(relZ, seekVxFx, FX_ONE)) | 0;
+      if (fxAbs(signedPerpFx) < avoidRadFx) {
+        const side = signedPerpFx >= 0 ? 1 : 0;
+        const cur = sideEdge[side];
+        if (!cur || forwardProjFx < cur.fwd) sideEdge[side] = { fwd: forwardProjFx, x: edgeXFx, z: edgeZFx };
+      }
       if (fxAbs(signedPerpFx) < avoidRadFx && forwardProjFx < closestForwardProj) {
         closestForwardProj = forwardProjFx;
         found = true;
@@ -126,7 +126,7 @@ export class UnitCollisionSystem {
     let groundYFx = null;
     const considerFootprint = (fp) => {
       if (groundYFx === null) groundYFx = this.navGrid.sampleHeightAtWorldFx(xFx, zFx);
-      if (!footprintBlocksFx(fp, groundYFx)) return;
+      if (!footprintBlocksAtFx(fp, xFx, zFx, groundYFx)) return;
       if (fxAbs((fp.cxFx - xFx) | 0) > (distToGoalFx + fp.bound + 6 * FX_ONE) && fxAbs((fp.czFx - zFx) | 0) > (distToGoalFx + fp.bound + 6 * FX_ONE)) return;
       const np = nearestOnFootprintFx(fp, xFx, zFx);
       if (np.inside) return;
@@ -142,13 +142,38 @@ export class UnitCollisionSystem {
         continue;
       }
       const footprintFx = Math.round((b.footprintRadiusMeters || 4) * FX_ONE) | 0;
-      consider(b.xFx, b.zFx, (footprintFx + radFx + 820) | 0);
+      const bdx = (xFx - b.xFx) | 0;
+      const bdz = (zFx - b.zFx) | 0;
+      const bd = Math.max(1, fxHypot(bdx, bdz));
+      consider(b.xFx, b.zFx, (footprintFx + radFx + 820) | 0,
+        (b.xFx + mulDiv(bdx, footprintFx, bd)) | 0, (b.zFx + mulDiv(bdz, footprintFx, bd)) | 0);
     }
     const mapFps = this.navGrid.obstacles ? this.navGrid.obstacles.near(xFx, zFx) : NO_FOOTPRINTS;
     for (let k = 0; k < mapFps.length; k++) considerFootprint(mapFps[k]);
 
     if (!found) {
       return { vxFx: seekVxFx, vzFx: seekVzFx };
+    }
+
+    // walls on both sides and not enough room to keep the full distance from both: aim for the middle of the gap ahead of time
+    // (instead of bouncing off one wall); otherwise the single-obstacle sidestep below keeps its distance from the near side.
+    const left = sideEdge[0];
+    const right = sideEdge[1];
+    if (left && right && Math.abs((left.fwd - right.fwd) | 0) < 6 * FX_ONE) {
+      const gapW = fxHypot((left.x - right.x) | 0, (left.z - right.z) | 0);
+      if (gapW < ((closestAvoidRadFx * 2) | 0)) {
+        const midX = ((left.x + right.x) / 2) | 0;
+        const midZ = ((left.z + right.z) / 2) | 0;
+        const mx = (midX - xFx) | 0;
+        const mz = (midZ - zFx) | 0;
+        const fwd = (mulDiv(mx, seekVxFx, FX_ONE) + mulDiv(mz, seekVzFx, FX_ONE)) | 0;
+        const latX = (mx - mulDiv(fwd, seekVxFx, FX_ONE)) | 0;
+        const latZ = (mz - mulDiv(fwd, seekVzFx, FX_ONE)) | 0;
+        const sx = (seekVxFx + (latX >> 1)) | 0;
+        const sz = (seekVzFx + (latZ >> 1)) | 0;
+        const m = Math.max(1, fxHypot(sx, sz));
+        return { vxFx: mulDiv(sx, FX_ONE, m), vzFx: mulDiv(sz, FX_ONE, m) };
+      }
     }
 
     const fromBldX = (xFx - closestCx) | 0;
@@ -187,8 +212,7 @@ export class UnitCollisionSystem {
     };
   }
 
-  /** `ignoreBuildingId`: the building the caller is entering / leaving through its door - it does not push the point out. */
-  clampPointOutsideBuildingsFx(xFx, zFx, clearanceMarginFx, buildingsMap, sortedBuildingIds, ignoreBuildingId = -1) {
+  clampPointOutsideBuildingsFx(xFx, zFx, clearanceMarginFx, buildingsMap, sortedBuildingIds) {
     let outX = xFx | 0;
     let outZ = zFx | 0;
     const hitMargin = Math.min(clearanceMarginFx || 800, HITBOX_MARGIN_CAP_FX) | 0;
@@ -197,7 +221,7 @@ export class UnitCollisionSystem {
       for (let k = 0; k < fps.length; k++) {
         const fp = fps[k];
         if (groundYFx === null) groundYFx = this.navGrid.sampleHeightAtWorldFx(outX, outZ);
-        if (!footprintBlocksFx(fp, groundYFx)) continue;
+        if (!footprintBlocksAtFx(fp, outX, outZ, groundYFx)) continue;
         const r = pushOutOfFootprintFx(fp, outX, outZ, hitMargin);
         if (r) { outX = r.xFx; outZ = r.zFx; }
       }
@@ -207,7 +231,7 @@ export class UnitCollisionSystem {
 
     for (let i = 0; i < sortedBuildingIds.length; i++) {
       const b = buildingsMap.get(sortedBuildingIds[i]);
-      if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0 || b.id === ignoreBuildingId) continue;
+      if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0) continue;
       const bfps = buildingFootprints(b);
       if (bfps.length > 0) { pushOutOfFootprints(bfps); continue; }
 
@@ -389,7 +413,7 @@ export class UnitCollisionSystem {
           for (let i = 0; i < nearIds.length; i++) {
             const ent = entitiesMap.get(nearIds[i]);
             if (!ent || ent.hp <= 0 || ent.isGarrisoned) continue;
-            if (!footprintBlocksFx(fp, ent.y | 0)) continue;
+            if (!footprintBlocksAtFx(fp, ent.x, ent.z, ent.y | 0)) continue;
             const prof = this.getPhysicsProfile(ent.unitTypeIdx);
             const r = pushOutOfFootprintFx(fp, ent.x, ent.z, ((prof.radiusFx || 600) + 180) | 0);
             if (!r) continue;

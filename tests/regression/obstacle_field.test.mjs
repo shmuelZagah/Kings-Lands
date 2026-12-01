@@ -42,3 +42,66 @@ test('map field only holds props whose type has hitboxes', () => {
   assert.equal(f.near(m(10), m(10)).length > 0, true);
   assert.equal(f.near(m(500), m(500)).length, 0);
 });
+
+import { footprintBlocksAtFx, verticalSpanAtFx } from '../../src/sim/nav/obstacleField.js';
+import { UnitCollisionSystem } from '../../src/sim/systems/unitCollisionSystem.js';
+
+test('tilted box (ramp): blocks only where its surface is at body height', () => {
+  // 10 m long, 0.2 m thick plank leaning 45 degrees about z: one end on the ground, the other high up
+  const ramp = newCollider('box', { pos: [0, 3, 0], size: [10, 0.2, 2], rotZ: Math.PI / 4 });
+  const [fp] = footprintsFromColliders([ramp], place);
+  assert.equal(fp.tilt, true);
+  const span = (dx) => verticalSpanAtFx(fp, m(100 + dx), m(100));
+  assert.ok(span(0), 'middle of the plank exists');
+  assert.equal(span(8), null, 'beyond the plank nothing');
+  // at its low end (x ~ -3): height ~0 -> blocks a body on the ground; at its high end (x ~ +3): ~6 m -> a body walks under it
+  const low = footprintBlocksAtFx(fp, m(97), m(100), 0);
+  const high = footprintBlocksAtFx(fp, m(103), m(100), 0);
+  assert.equal(low !== high, true);
+  const hi = pushOutOfFootprintFx(fp, m(100), m(100), 600);
+  assert.ok(hi === null || typeof hi.xFx === 'number');
+});
+
+test('steering: a gap between two walls is taken through its middle', () => {
+  const grid = {
+    obstacles: (() => { const f = buildMapObstacleField({ decorativeProps: [{ propType: 'w', x: 100, z: 97 }, { propType: 'w', x: 100, z: 103.4 }], propColliders: { w: [box([0, 1, 0], [6, 2, 2])] } }, () => 0); return f; })(),
+    sampleHeightAtWorldFx: () => 0
+  };
+  const sys = new UnitCollisionSystem(null, grid, () => ({ radiusFx: 600 }));
+  // walking +x slightly off centre (z = 99.6): steering must pull towards z = 100.2
+  const out = sys.computeBuildingAvoidanceSteerFx(m(92), m(99.6), m(2), FX_ONE, 0, m(30), new Map(), []);
+  assert.ok(out.vzFx > 0, 'pulled towards the middle of the gap');
+});
+
+test('placed object lying on its side: hitbox follows the placement tilt', () => {
+  const pillar = box([0, 2, 0], [1, 4, 1]);   // standing 4 m pillar
+  const upright = footprintsFromColliders([pillar], place)[0];
+  const fallen = footprintsFromColliders([pillar], { ...place, rotZ: Math.PI / 2 })[0];   // tipped over onto the x axis
+  assert.equal(fallen.tilt, true);
+  assert.equal(pushOutOfFootprintFx(upright, m(103), m(100), 100), null, 'upright: nothing 3 m to the side');
+  assert.equal(footprintBlocksAtFx(fallen, m(98), m(100), 0), true);
+  assert.ok(pushOutOfFootprintFx(fallen, m(98), m(100), 100), 'fallen: it now lies along x (96..100)');
+  assert.equal(pushOutOfFootprintFx(fallen, m(103), m(100), 100), null);
+  const span = verticalSpanAtFx(fallen, m(98), m(100));
+  assert.ok(span && span[1] - span[0] < 1.2 * FX_ONE, 'and is only about 1 m thick there');
+});
+
+import { CameraHitboxGuard } from '../../src/render/cameraHitboxGuard.js';
+test('camera guard: stops at a hitbox and restores the last clear state', () => {
+  const g = new CameraHitboxGuard(4096);
+  g._field = buildMapObstacleField({ decorativeProps: [{ propType: 'tower', x: 100, z: 100 }], propColliders: { tower: [box([0, 10, 0], [6, 20, 6])] } }, () => 0);
+  g._mapField = () => g._field;
+  assert.equal(g.isInsideHitbox(100, 5, 100, []), true);
+  assert.equal(g.isInsideHitbox(100, 30, 100, []), false, 'above the tower is free');
+  assert.equal(g.isInsideHitbox(120, 5, 100, []), false);
+  assert.equal(g.isInsideHitbox(106, 5, 100, [], 6), true, 'safety distance: 3 m wall + 6 m clear');
+  assert.equal(g.isInsideHitbox(112, 5, 100, [], 6), false);
+  const V = (x, y, z) => ({ x, y, z, copy(o) { this.x = o.x; this.y = o.y; this.z = o.z; }, clone() { return V(this.x, this.y, this.z); } });
+  const ctl = { camera: { near: 4.5, position: V(120, 5, 100) }, target: V(0, 0, 0), desiredTarget: V(0, 0, 0), distance: 40, desiredDistance: 50, yawRad: 0, desiredYawRad: 0, pitchRad: 1, desiredPitchRad: 1, _applyCameraTransform() {} };
+  g.apply(ctl, []);                           // clear: remembered
+  ctl.camera.position = V(100, 5, 100); ctl.target = V(50, 0, 0); ctl.desiredDistance = 10;
+  g.apply(ctl, []);                           // inside: put back
+  assert.equal(ctl.target.x, 0);
+  assert.equal(ctl.distance, 40);
+  assert.equal(ctl.desiredDistance, 40, 'wanted = current, so the zoom does not keep pulling the camera into the box');
+});
