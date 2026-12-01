@@ -224,6 +224,82 @@ function rotateVecByQuat(v, q) {
   ];
 }
 
+/**
+ * Rotation retargeting onto a SKINNED unit, done in world space.
+ *
+ * Copying the animation's local delta (inverse(rest) * sample) only works when the animation skeleton and the character use the same
+ * local bone axes. Files that went through Blender / another tool (re-oriented bones, an Armature node turned -90 deg) have different
+ * axes, and then every limb swings around the wrong axis (arms go sideways instead of forward). Here the motion is measured as a WORLD
+ * rotation away from the animation's rest pose, applied to the character's rest pose in world space, and only then turned back into
+ * the character's local delta. Same axes -> same result as the local formula; different axes -> still correct.
+ */
+function createSkinnedRotationRetargeter(animScene, srcAnim, unitDef, byBone, rotYRad) {
+  const animNodes = animScene.nodes || [];
+  const rotChByNode = new Map();
+  for (const ch of srcAnim.channels) if (ch.path === 'rotation' && !rotChByNode.has(ch.targetNode)) rotChByNode.set(ch.targetNode, ch);
+  const IDQ = [0, 0, 0, 1];
+
+  const localAnim = (i, t) => {
+    const ch = t == null ? null : rotChByNode.get(i);
+    return ch ? sampleChannelAt(ch, t) : quatNormalize(animNodes[i]?.rotation || IDQ);
+  };
+  const worldCache = new Map();           // `${t}|${node}` -> quat
+  const animWorld = (i, t) => {
+    if (i < 0 || !animNodes[i]) return IDQ;
+    const key = `${t}|${i}`;
+    let q = worldCache.get(key);
+    if (!q) {
+      const par = animNodes[i].parent;
+      q = quatNormalize(par >= 0 ? quatMultiply(animWorld(par, t), localAnim(i, t)) : localAnim(i, t));
+      worldCache.set(key, q);
+    }
+    return q;
+  };
+
+  const bones = new Map((unitDef.skeleton.bones || []).map((b) => [b.name, b]));
+  const restWorldCache = new Map();
+  const charRestWorld = (name) => {
+    let q = restWorldCache.get(name);
+    if (!q) {
+      const b = bones.get(name);
+      const local = quatNormalize(b?.q || IDQ);
+      q = b?.parent && bones.has(b.parent) ? quatNormalize(quatMultiply(charRestWorld(b.parent), local)) : local;
+      restWorldCache.set(name, q);
+    }
+    return q;
+  };
+  const yq = rotYRad ? [0, Math.sin(rotYRad / 2), 0, Math.cos(rotYRad / 2)] : null;
+  const yqInv = yq ? quatInvert(yq) : null;
+  const charCache = new Map();
+  const charWorld = (name, t) => {
+    const key = `${t}|${name}`;
+    let q = charCache.get(key);
+    if (q) return q;
+    const b = bones.get(name);
+    const bucket = byBone.get(name);
+    if (bucket) {
+      const idx = bucket.node.index;
+      let d = quatMultiply(animWorld(idx, t), quatInvert(animWorld(idx, null)));        // world rotation away from the animation's rest
+      if (yq) d = quatMultiply(quatMultiply(yq, d), yqInv);                              // "animation faces backwards"
+      q = quatNormalize(quatMultiply(d, charRestWorld(name)));
+    } else if (b?.parent && bones.has(b.parent)) {
+      q = quatNormalize(quatMultiply(charWorld(b.parent, t), quatNormalize(b.q || IDQ)));  // not animated: follows its parent rigidly
+    } else {
+      q = charRestWorld(name);
+    }
+    charCache.set(key, q);
+    return q;
+  };
+  /** The character's local rotation delta (to be applied as rest * delta) of `name` at time t. */
+  return (name, t) => {
+    const b = bones.get(name);
+    if (!b) return IDQ;
+    const world = charWorld(name, t);
+    const local = b.parent && bones.has(b.parent) ? quatMultiply(quatInvert(charWorld(b.parent, t)), world) : world;
+    return quatCanonical(quatNormalize(quatMultiply(quatInvert(quatNormalize(b.q || IDQ)), local)));
+  };
+}
+
 const r4 = (v) => Math.round(v * 1e4) / 1e4 + 0;
 const r5 = (v) => Math.round(v * 1e5) / 1e5 + 0;
 
@@ -242,7 +318,8 @@ export function buildKeyframeClipsFromGlb(animScene, mappings, unitDef, opts = {
   const matcher = buildTargetBoneMatcher(animScene, unitDef);
   const maxKeys = Math.max(8, opts.maxKeysPerTrack ?? 36);
   const clipKeyFn = opts.clipKeyFn || ((slot) => slot);
-  const rotYRad = unitDef?.type !== 'skinned_3d' && opts.rotateYDeg ? (opts.rotateYDeg * Math.PI) / 180 : 0;
+  const isSkinnedTarget = unitDef?.type === 'skinned_3d' && Array.isArray(unitDef?.skeleton?.bones);
+  const rotYRad = opts.rotateYDeg ? (opts.rotateYDeg * Math.PI) / 180 : 0;
   const cosY = rotYRad ? Math.cos(rotYRad) : 1;
   const sinY = rotYRad ? Math.sin(rotYRad) : 0;
 
@@ -270,6 +347,7 @@ export function buildKeyframeClipsFromGlb(animScene, mappings, unitDef, opts = {
       if (ch.path === 'translation' && !bucket.posCh) bucket.posCh = ch;
     }
 
+    const retargetRot = isSkinnedTarget ? createSkinnedRotationRetargeter(animScene, srcAnim, unitDef, byBone, rotYRad) : null;
     const rootMotionMode = mapEntry.rootMotionMode || (LOCOMOTION_SLOTS.has(slot) ? 'bob_only' : 'full');
     const tracks = {};
 
@@ -319,7 +397,7 @@ export function buildKeyframeClipsFromGlb(animScene, mappings, unitDef, opts = {
 
         if (rotCh) {
           const qSample = sampleChannelAt(rotCh, tSec);
-          qRel = quatCanonical(quatMultiply(restQInv, qSample));
+          qRel = retargetRot ? retargetRot(boneName, tSec) : quatCanonical(quatMultiply(restQInv, qSample));
           rot = quatToEulerXYZ(qRel);
           if (Math.abs(qRel[0]) + Math.abs(qRel[1]) + Math.abs(qRel[2]) > 1e-4) anyRot = true;
         }

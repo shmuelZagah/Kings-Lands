@@ -1,3 +1,4 @@
+import { isIconData } from './iconData.js';
 /**
  * Kings Lands — global upgrades (src/data/upgradeRules.js). Pure helpers shared by the lab, the HUD and the simulation.
  *
@@ -15,7 +16,7 @@ export const UPGRADE_EFFECTS = Object.freeze({
   melee_attack: { label: 'Melee attack', valueLabel: 'Damage (%)', hint: 'Extra damage of units fighting up close.' },
   all_defense: { label: 'Defense', valueLabel: 'Armor (%)', hint: 'Extra armor of every unit.' },
   ranged_power: { label: 'Ranged power', valueLabel: 'Damage (%)', hint: 'Extra damage of arrows and other missiles.' },
-  fire_arrows: { label: 'Fire arrows', valueLabel: 'Fire chance (%)', hint: 'Chance that a shot is a fire arrow: the target burns and runs around in panic.' }
+  fire_arrows: { label: 'Fire arrows', valueLabel: 'Ignite chance (%)', hint: 'Every arrow becomes a fire arrow. The value is the chance a hit sets the target on fire (lowered by the unit\'s fire immunity).' }
 });
 
 export const UPGRADE_MAX_LEVELS = 8;
@@ -54,10 +55,11 @@ export function normalizeUpgrades(list) {
       valuePercent: Math.max(0, num(l?.valuePercent, 0)),
       cost: normalizeCost(l?.cost),
       trainTicks: Math.max(20, num(l?.trainTicks, 200) | 0),
-      requiresBuildingLevel: Math.max(1, Math.min(10, num(l?.requiresBuildingLevel, 1) | 0))
+      requiresBuildingLevel: Math.max(1, Math.min(10, num(l?.requiresBuildingLevel, 1) | 0)),
+      ...(isIconData(l?.icon) ? { icon: l.icon } : {})
     }));
     if (!levels.length) levels = [newUpgradeLevel()];
-    out.push({ id, name: String(u.name || id), effect: u.effect, mode, levels });
+    out.push({ id, name: String(u.name || id), effect: u.effect, mode, levels, ...(isIconData(u.icon) ? { icon: u.icon } : {}) });
   }
   return out;
 }
@@ -77,6 +79,12 @@ export function nextUpgradeStep(up, level) {
   const lv = Math.max(0, level | 0);
   const step = up?.levels?.[lv];
   return step ? { level: lv + 1, ...step } : null;
+}
+
+/** Picture for a step: the level's own icon, else the upgrade's, else null (the UI then falls back to the effect SVG). */
+export function upgradeIcon(up, level) {
+  const lv = Math.max(1, level | 0);
+  return up?.levels?.[lv - 1]?.icon || up?.icon || null;
 }
 
 /** Upgrades this building researches (ids that still exist). */

@@ -530,6 +530,7 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
           ${numInput('armor', 'Armor', uStat.armor ?? 10, 1, 0, 95)}
           ${numInput('meleeBlockRating', 'Melee Block', uStat.meleeBlockRating ?? 35, 5, 0, 100)}
           ${numInput('missileBlockRating', 'Arrow Block', uStat.missileBlockRating ?? 35, 5, 0, 100)}
+          ${numInput('fireImmunityPercent', 'Fire Immunity (%)', uStat.fireImmunityPercent ?? 0, 5, 0, 100)}
           ${numInput('windupTicks', 'Windup (t)', uStat.windupTicks ?? 6, 1, 1, 60)}
           ${numInput('reloadMinTicks', 'Reload Min', uStat.reloadMinTicks ?? 14, 1, 2, 200)}
           ${numInput('reloadMaxTicks', 'Reload Max', uStat.reloadMaxTicks ?? 22, 1, 2, 240)}

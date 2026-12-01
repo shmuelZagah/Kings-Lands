@@ -15,6 +15,7 @@ import {
   toFx
 } from '../../core/fx.js';
 import { Company, CompanyOrderType, resolveDefaultFormation } from '../formations/company.js';
+import { tryIgnite } from './ignition.js';
 import { getSpellCastTimingProfile } from '../../render/heroSpellAnimations.js';
 const LEGACY_SPELL_ID_ALIASES = Object.freeze({
   iron_skin: 'iron_blood',
@@ -1184,6 +1185,7 @@ export const heroSpellCasterMethods = {
       const blastRadFx = Math.round(blastRadMeters * FX_ONE);
       const dmg = st.damage || 120;
       const burnTicks = st.burnTicks || 90;
+      const spellIgnitePercent = Number.isFinite(Number(st.igniteChancePercent)) ? Number(st.igniteChancePercent) : 100;
       const kbMeters = st.knockbackMeters || 5.8;
 
       suppressDefaultCastEvent = true;
@@ -1202,7 +1204,7 @@ export const heroSpellCasterMethods = {
             const victim = gs.entities.get(hitIds[i]);
             if (!victim || victim.hp <= 0 || victim.id === ent.id || victim.team === comp.team || victim.isGarrisoned) continue;
             victim.hp = Math.max(0, (victim.hp - dmg) | 0);
-            victim.burningTicks = Math.max(victim.burningTicks | 0, burnTicks);
+            tryIgnite(gs, victim, burnTicks, spellIgnitePercent);
             victim.ticksSinceLastHit = 0;
             this._applyRadialKnockback(gs, impactXFx, impactZFx, victim, kbMeters, 38, maxKbWeight);
             }
@@ -1270,6 +1272,7 @@ export const heroSpellCasterMethods = {
       const blastRadFx = Math.round((st.radiusMeters || spell.radiusMeters || 11.0) * FX_ONE);
       const dmg = st.damage || 220;
       const burnTicks = st.burnTicks || 140;
+      const spellIgnitePercent = Number.isFinite(Number(st.igniteChancePercent)) ? Number(st.igniteChancePercent) : 100;
       const kbMeters = st.knockbackMeters || 6.5;
 
       suppressDefaultCastEvent = true;
@@ -1288,7 +1291,7 @@ export const heroSpellCasterMethods = {
             const victim = gs.entities.get(hitIds[i]);
             if (!victim || victim.hp <= 0 || victim.id === ent.id || victim.team === comp.team || victim.isGarrisoned) continue;
             victim.hp = Math.max(0, (victim.hp - dmg) | 0);
-            victim.burningTicks = Math.max(victim.burningTicks | 0, burnTicks);
+            tryIgnite(gs, victim, burnTicks, spellIgnitePercent);
             victim.ticksSinceLastHit = 0;
             this._applyRadialKnockback(gs, impactXFx, impactZFx, victim, kbMeters, 40, maxKbWeight);
             }
@@ -1435,7 +1438,7 @@ export const heroSpellCasterMethods = {
             if (!unit || unit.hp <= 0 || unit.isGarrisoned) continue;
             if (unit.team !== comp.team && unit.id !== ent.id) {
               unit.hp = Math.max(0, (unit.hp - dmg) | 0);
-              unit.burningTicks = Math.max(unit.burningTicks | 0, 80);
+              tryIgnite(gs, unit, 80);
               unit.ticksSinceLastHit = 0;
               this._applyRadialKnockback(gs, impactXFx, impactZFx, unit, 4.5, 32, maxKbWeight);
               } else if (unit.team === comp.team) {

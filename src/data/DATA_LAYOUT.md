@@ -86,6 +86,10 @@ Global per team; definitions are edited in the lab (building inspector -> Upgrad
 | `id`, `name` | identity |
 | `effect` | `melee_attack` / `all_defense` / `ranged_power` / `fire_arrows` (behaviour is code; numbers are data) |
 | `mode` | `levels` (bought level by level) or `toggle` (bought once) |
-| `levels[]` | `valuePercent` (total bonus at that level; for fire arrows: chance per shot), `cost`, `trainTicks`, `requiresBuildingLevel` |
+| `icon` | optional small `data:image` for the upgrade (used by levels without their own) |
+| `levels[]` | `valuePercent` (total bonus at that level; for fire arrows: the base ignite chance of a hit), `cost`, `trainTicks`, `requiresBuildingLevel`, optional `icon` |
 
-Researched levels live in `gameState.teamUpgrades` (saved with the game). `categories[].icon` is an optional small `data:image` shown as the category circle in the worker menu.
+Researched levels live in `gameState.teamUpgrades` (saved with the game). `buildingCategories[].icon` and `buildings.<id>.icon` are optional small `data:image` pictures (the category circle / the building's circle in the worker menu; they fill the whole circle). The category picture is set in the lab's left list (pick the category tab), the building picture in the building's Category block (upload or capture the 3D view). Validation: `src/data/iconData.js`.
+
+### Fire
+The Fire-arrows upgrade turns EVERY ranged shot of the team into a fire arrow; its `valuePercent` is the base ignite chance when a hit lands. Other sources use 100% unless the spell data says `igniteChancePercent`. A unit's `fireImmunityPercent` (unit stats, 0-100, default 0) lowers it: `chance = base x (100 - immunity) / 100` (20% arrow vs 80% immunity = 4%). Code: `src/sim/systems/ignition.js`.

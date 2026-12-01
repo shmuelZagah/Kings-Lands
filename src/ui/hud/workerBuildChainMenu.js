@@ -10,12 +10,15 @@
 import { BUILDING_SVG_ICONS } from './hudIcons.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { groupBuildingsByCategory } from '../../data/buildingRules.js';
+import { isIconData } from '../../data/iconData.js';
 
-const CIRCLE = 'relative z-10 w-9 h-9 rounded-full border-2 flex items-center justify-center transition select-none';
+const CIRCLE = 'relative z-10 w-9 h-9 rounded-full border-2 flex items-center justify-center overflow-hidden transition select-none';
+const FILL_IMG = (src) => `<img src="${src}" alt="" draggable="false" class="pointer-events-none absolute inset-0 h-full w-full object-cover" />`;
 const FAN_MS = 180;
 
 export class WorkerBuildChainMenu {
-  constructor({ buildingDefs, canAffordBuildingFn, unmetRequirementsFn, onSelectBuildingType }) {
+  constructor({ buildingDefs, canAffordBuildingFn, unmetRequirementsFn, getEconomyFn, onSelectBuildingType }) {
+    this.getEconomy = getEconomyFn || (() => null);
     this.buildingDefs = buildingDefs;
     this.canAffordBuilding = canAffordBuildingFn;
     this.unmetRequirements = unmetRequirementsFn || (() => []);
@@ -85,7 +88,7 @@ export class WorkerBuildChainMenu {
     circle.dataset.buildingCategory = g.id;
     circle.className = `${CIRCLE} border-amber-400/85 bg-slate-900/95 hover:border-teal-300 hover:scale-110 shadow-lg cursor-pointer`;
     circle.innerHTML = g.icon
-      ? `<img src="${g.icon}" alt="" class="pointer-events-none w-6 h-6 rounded-full object-cover" />`
+      ? FILL_IMG(g.icon)
       : this._icon(g.buildingIds[0]);
     circle.addEventListener('mousedown', (e) => e.stopPropagation());
     circle.addEventListener('mouseenter', () => { if (g.name) this._showText(circle, g.name); });
@@ -123,7 +126,7 @@ export class WorkerBuildChainMenu {
     btn.type = 'button';
     btn.dataset.buildingType = key;
     btn.className = `${CIRCLE} border-amber-400/85 bg-slate-900/95 hover:border-teal-300 hover:scale-110 shadow-lg cursor-pointer`;
-    btn.innerHTML = this._icon(key);
+    btn.innerHTML = isIconData(def.icon) ? FILL_IMG(def.icon) : this._icon(key);
     btn.addEventListener('mouseenter', () => this._showBuildingTooltip(btn, def));
     btn.addEventListener('mouseleave', () => this.tooltipEl.classList.add('hidden'));
     btn.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -180,12 +183,11 @@ export class WorkerBuildChainMenu {
 
   _showBuildingTooltip(anchor, def) {
     const c = def.cost || {};
-    const costParts = [];
-    if (c.coins > 0) costParts.push(`${c.coins} Coins`);
-    if (c.wood > 0) costParts.push(`${c.wood} Wood`);
-    if (c.stone > 0) costParts.push(`${c.stone} Stone`);
-    if (c.iron > 0) costParts.push(`${c.iron} Iron`);
-    const affordable = this.canAffordBuilding(def);
+    const eco = this.getEconomy() || {};
+    // Every cost part on its own: teal when owned, red only for the resource that is actually short.
+    const costParts = [['coins', 'Coins'], ['wood', 'Wood'], ['stone', 'Stone'], ['iron', 'Iron']]
+      .filter(([k]) => (c[k] | 0) > 0)
+      .map(([k, label]) => `<span class="${(eco[k] ?? 0) >= c[k] ? 'text-teal-300' : 'text-rose-400'}">${c[k]} ${label}</span>`);
     const buildSec = Math.round((def.buildTimeTicks || 900) / 20);
     const missing = this.unmetRequirements(def)
       .map((r) => `${this.buildingDefs[r.building]?.name || r.building} Lv ${r.level}`)
@@ -194,7 +196,7 @@ export class WorkerBuildChainMenu {
     this._placeTooltip(anchor);
     this.tooltipEl.innerHTML = `
       <div class="text-xs font-extrabold uppercase tracking-wider text-amber-300">${def.name}</div>
-      <div class="text-[10.5px] font-semibold ${affordable ? 'text-teal-300' : 'text-rose-400'} mono mt-0.5">Cost: ${costParts.join(', ') || 'Free'} • ⏱ ${buildSec}s</div>
+      <div class="text-[10.5px] font-semibold mono mt-0.5">${[...costParts, `<span class="text-teal-300">⏱ ${buildSec}s</span>`].join('<span class="text-slate-500"> • </span>')}</div>
       ${missing ? `<div class="text-[10.5px] font-bold text-rose-400 mt-0.5">Needs: ${missing}</div>` : ''}
       <div class="text-[10.5px] text-slate-200 mt-1 leading-snug">${def.description || ''}</div>
     `;

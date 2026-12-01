@@ -15,6 +15,7 @@ import {
   toFx
 } from '../../core/fx.js';
 import { Company, CompanyOrderType, resolveDefaultFormation } from '../formations/company.js';
+import { tryIgnite } from './ignition.js';
 import { getSpellCastTimingProfile } from '../../render/heroSpellAnimations.js';
 
 function safeFaceTarget(ent, targetXFx, targetZFx) {
@@ -311,7 +312,7 @@ export const heroRuntimeStepperMethods = {
             v.hp = Math.max(0, (v.hp - rush.damage) | 0);
             v.ticksSinceLastHit = 0;
             if ((rush.burnTicks | 0) > 0) {
-              v.burningTicks = Math.max(v.burningTicks | 0, rush.burnTicks | 0);
+              tryIgnite(gameState, v, rush.burnTicks | 0);
             }
             this._applyRadialKnockback(gameState, ent.x - stepX, ent.z - stepZ, v, rush.knockbackMeters, 34, rush.maxKnockbackWeight);
             if (v.hp <= 0) this.grantHeroXp(gameState, comp, ent, 42);

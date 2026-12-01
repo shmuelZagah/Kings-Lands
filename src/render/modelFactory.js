@@ -4,6 +4,7 @@ import { buildSculptedArrowGeometry } from './worldEffectsRenderer.js';
  * (src/render/modelFactory.js)
  */
 
+import { attachSkinnedBases } from '../data/skinnedBase.js';
 import * as THREE from 'three';
 import { assetMemoryManager } from '../data/assetMemoryManager.js';
 
@@ -1100,6 +1101,7 @@ export class ModelFactory {
   }
 
   createVisual(visualId, options = {}) {
+    attachSkinnedBases(this.visualsData);
     const unitDef = this.visualsData.units?.[visualId] || this.visualsData.units?.swordsman;
     const teamId = options.teamId ?? 1;
     const basePalette = this.getTeamPalette(teamId);

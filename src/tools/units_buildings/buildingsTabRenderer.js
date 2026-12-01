@@ -3,6 +3,8 @@ import { ANIMATION_LAB_NAME } from '../../data/labNames.js';
 import { renderFirePointsHtml, firePointsOf } from './firePointsPanel.js';
 import { getBuildingLevelCount } from '../../data/buildingParts.js';
 import { renderBuildingRulesHtml } from './buildingRulesPanel.js';
+import { renderUpgradesHtml } from './upgradesPanel.js';
+import { iconControlHtml } from './iconPicker.js';
 /**
  * Kings Lands — Buildings Tab Renderer for Units & Buildings Lab
  * (src/tools/units_buildings/buildingsTabRenderer.js)
@@ -66,8 +68,10 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId) {
   const all = getOrderedBuildingsList(stateManager.buildingsData);
   const list = buildingListFilter ? all.filter((b) => b.category === buildingListFilter) : all;
   const filterTab = (id, name) => `<button type="button" data-bld-list-filter="${id}" class="cursor-pointer text-[11px] font-bold transition ${buildingListFilter === id ? 'text-amber-300 underline underline-offset-4' : 'text-slate-400 hover:text-slate-200'}">${name}</button>`;
+  const activeCat = categories.find((c) => c.id === buildingListFilter);
   const filterRow = categories.length
-    ? `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1.5">${filterTab('', 'All')}${categories.map((c) => filterTab(c.id, c.name)).join('')}</div>`
+    ? `<div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 pb-1.5">${filterTab('', 'All')}${categories.map((c) => filterTab(c.id, c.name)).join('')}</div>
+       ${activeCat ? `<div class="px-1 pb-2">${iconControlHtml(`cat:${activeCat.id}`, activeCat.icon || '', { label: 'Category icon', title: 'Shared by every building of this category (the round button in the build menu)' })}</div>` : ''}`
     : '';
   const selectedBld = stateManager.buildingsData?.buildings?.[selectedBuildingId];
   const canDeleteSelected = Boolean(selectedBld?.isCustom);
@@ -325,6 +329,8 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
           <button type="button" id="ub-btn-add-unit-to-bld" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-xs font-black text-slate-950 cursor-pointer">+ Add Unit</button>
         </div>
       </div>
+
+      ${renderUpgradesHtml(bDef, stateManager.buildingsData, uiState.rules || { reqIdx: 0 })}
 
       ${renderBuildingRulesHtml(bDef, buildingId, stateManager.buildingsData, uiState.rules || { reqIdx: 0 })}
 

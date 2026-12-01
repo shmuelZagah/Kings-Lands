@@ -658,7 +658,20 @@ export class MovementSystem {
     };
     if (id <= 0 && (comp.exitBuildingId | 0) > 0) {
       const b = bMap?.get(comp.exitBuildingId);
-      if (b && !b.isDestroyed && near(b, 9)) id = b.id;
+      // The company anchor is the muster spot (~10 m in front of the door), so the anchor alone would drop the pass
+      // on the very first tick; keep it while the building is still spawning this company or any member is near it.
+      let stillLeaving = false;
+      if (b && !b.isDestroyed) {
+        stillLeaving = near(b, 9) || (b.activeDoorSpawns || []).some((s) => s.companyId === comp.id);
+        if (!stillLeaving) {
+          const reach = Math.round(((b.footprintRadiusMeters || 4) + 3) * FX_ONE) | 0;
+          for (let i = 0; i < (comp.memberIds?.length | 0) && !stillLeaving; i++) {
+            const m = gameState.entities.get(comp.memberIds[i]);
+            if (m && fxHypot((m.x - b.xFx) | 0, (m.z - b.zFx) | 0) <= reach) stillLeaving = true;
+          }
+        }
+      }
+      if (stillLeaving) id = b.id;
       else comp.exitBuildingId = 0;
     }
     if (id <= 0 && comp.unitType === 'worker' && bMap && Array.isArray(cs.sortedBuildingIds)) {

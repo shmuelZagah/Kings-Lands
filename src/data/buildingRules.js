@@ -1,3 +1,4 @@
+import { isIconData } from './iconData.js';
 /**
  * Kings Lands — building rules that are plain data on a building definition (src/data/buildingRules.js)
  *
@@ -152,7 +153,7 @@ export function normalizeCategories(list) {
     seen.add(id);
     const cat = { id, name: String(c.name || id) };
     // Optional picture shown as the category's title in the worker menu: a small data: image (set in the lab).
-    if (typeof c.icon === 'string' && /^data:image\/(png|jpeg|webp|svg\+xml);/.test(c.icon) && c.icon.length <= 200000) cat.icon = c.icon;
+    if (isIconData(c.icon)) cat.icon = c.icon;
     out.push(cat);
   }
   return out;

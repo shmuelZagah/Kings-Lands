@@ -35,6 +35,7 @@ import { buildSimSnapshot } from '../sim/simConfig.js';
 import { BASE_ONLY_RACE_IDS } from './dataLayout.js';
 import { legacyPartsFromDef } from './buildingParts.js';
 import { assetMemoryManager } from './assetMemoryManager.js';
+import { attachSkinnedBases } from './skinnedBase.js';
 
 registerDefaultUnitsVisuals(defaultUnitsVisuals);
 
@@ -395,6 +396,7 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
   if (!unitsVisuals.animations) unitsVisuals.animations = { keyframes: {}, procedural: {} };
   if (!unitsVisuals.animations.keyframes) unitsVisuals.animations.keyframes = {};
   if (!unitsVisuals.animations.procedural) unitsVisuals.animations.procedural = {};
+  attachSkinnedBases(unitsVisuals);
 
   if (!unitStats.units) unitStats.units = {};
   if (!buildings.buildings) buildings.buildings = {};

@@ -19,6 +19,7 @@
  */
 
 import { bindBuildingRulesPanel } from './buildingRulesPanel.js';
+import { bindIconControls } from './iconPicker.js';
 import { openHitboxLab } from '../hitbox/hitboxLab.js';
 import { ANIMATION_LAB_NAME, UNITS_BUILDINGS_LAB_NAME, HEROES_LAB_NAME } from '../../data/labNames.js';
 import { dataRegistry, DEFAULT_BASE_CHAR_ID } from '../../data/dataRegistry.js';
@@ -1416,6 +1417,31 @@ export class UnitsBuildingsLabApp {
     });
   }
 
+  /** Square crop of the current 3D building view (grid hidden) as a small PNG for the build-menu icon. */
+  _captureBuildingIconDataUrl() {
+    if (!this.renderer || !this.scene || !this.camera) return null;
+    const grid = this.pedestalGroup?.children?.find((c) => c.isGridHelper);
+    const prev = grid ? grid.visible : true;
+    if (grid) grid.visible = false;
+    try {
+      this.renderer.render(this.scene, this.camera);
+      const src = this.renderer.domElement;
+      const side = Math.min(src.width, src.height) || 0;
+      if (!side) return null;
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 96;
+      cv.getContext('2d').drawImage(src, Math.floor((src.width - side) / 2), Math.floor((src.height - side) / 2), side, side, 0, 0, 96, 96);
+      const url = cv.toDataURL('image/png');
+      if (url.startsWith('data:image/')) this._toast('Captured building icon');
+      return url.startsWith('data:image/') ? url : null;
+    } catch (_) {
+      return null;
+    } finally {
+      if (grid) grid.visible = prev;
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
   _bindBuildingsEvents() {
     const leftEl = this.rootContainer.querySelector('#ub-left-sidebar');
     const rightEl = this.rootContainer.querySelector('#ub-right-inspector');
@@ -1429,7 +1455,20 @@ export class UnitsBuildingsLabApp {
       save: () => this.stateManager.scheduleSave(),
       saveSoon: () => this.stateManager.scheduleSave(),
       render: () => this._renderWorkspace(),
-      previewChanged: () => this._spawnPreview3D()
+      previewChanged: () => this._spawnPreview3D(),
+      captureBuildingIcon: () => this._captureBuildingIconDataUrl()
+    });
+
+    bindIconControls(leftEl, {
+      accept: (key) => String(key).startsWith('cat:'),
+      set: (key, url) => {
+        const cat = this.stateManager.buildingsData.buildingCategories?.find((c) => c.id === key.slice(4));
+        if (cat) { cat.icon = url; this.stateManager.scheduleSave(); this._renderWorkspace({ preserveCamera: true }); }
+      },
+      clear: (key) => {
+        const cat = this.stateManager.buildingsData.buildingCategories?.find((c) => c.id === key.slice(4));
+        if (cat) { delete cat.icon; this.stateManager.scheduleSave(); this._renderWorkspace({ preserveCamera: true }); }
+      }
     });
 
     bindFirePointsEvents(rightEl, {

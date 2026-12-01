@@ -8,10 +8,11 @@
  * The definition is shared by every building that researches the upgrade.
  */
 
+import { iconControlHtml, bindIconControls } from './iconPicker.js';
 import { UPGRADE_EFFECTS, UPGRADE_MAX_LEVELS, normalizeUpgrades, newUpgradeLevel, getUpgrade } from '../../data/upgradeRules.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const BOX = 'rounded-xl border border-slate-700 bg-slate-950/75 p-2.5 flex flex-col gap-2';
+const BOX = 'rounded-xl border border-emerald-500/40 bg-slate-950/75 p-2.5 flex flex-col gap-2';
 const INPUT = 'rounded bg-slate-900 border border-slate-700 focus:border-amber-400 px-2 py-1 text-xs font-bold text-slate-100 outline-none';
 const COSTS = [['coins', 'Coins'], ['wood', 'Wood'], ['stone', 'Stone'], ['iron', 'Iron']];
 
@@ -34,7 +35,8 @@ function levelHtml(up, idx, ui) {
       ${field(a('requiresBuildingLevel'), 'Building level', lv.requiresBuildingLevel, { min: 1, max: 10 })}
       ${COSTS.map(([k, label]) => field(a(`cost.${k}`), label, lv.cost[k] || 0, { step: 10 })).join('')}
       ${field(a('trainSec'), 'Time (s)', Math.round(lv.trainTicks / 2) / 10, { step: 1, min: 1, max: 600 })}
-    </div>`;
+    </div>
+    <div class="mt-2">${iconControlHtml(`upg:${up.id}:${idx}`, lv.icon || '', { label: 'Icon', title: 'Picture of this step (falls back to the upgrade picture)' })}</div>`;
   if (up.mode === 'toggle') return body;
   return `
     <details data-upg-level-fold="${esc(key)}" ${open ? 'open' : ''} class="group rounded-lg border border-slate-800 bg-slate-900/70 p-2">
@@ -54,8 +56,8 @@ export function renderUpgradesHtml(bDef, buildingsData, ui = {}) {
 
   return `
     <div class="${BOX}">
+      <span class="text-xs font-black text-emerald-300">Upgrades (Global Research)</span>
       <div class="flex items-center gap-1.5">
-        <span class="text-xs font-black text-amber-300 w-20">Upgrades</span>
         <select data-upg-pick class="flex-1 ${INPUT}" ${free.length ? '' : 'disabled'}>
           ${free.map((u) => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('')}
         </select>
@@ -82,6 +84,7 @@ export function renderUpgradesHtml(bDef, buildingsData, ui = {}) {
               </label>
               ${u.mode === 'levels' ? field(`data-upg-count="${esc(u.id)}"`, 'Levels', u.levels.length, { min: 1, max: UPGRADE_MAX_LEVELS }) : ''}
             </div>
+            ${u.mode === 'levels' ? iconControlHtml(`upg:${u.id}`, u.icon || '', { label: 'Icon', title: 'Picture of this upgrade (used by every level without its own)' }) : ''}
             ${u.levels.map((_, i) => levelHtml(u, i, ui)).join('')}
           </div>
         </details>`
@@ -135,6 +138,16 @@ export function bindUpgradesPanel(root, ctx) {
     u.levels.length = n;
     ctx.save(); ctx.render();
   }));
+  const iconTarget = (key) => {
+    const [, id, idx] = String(key).split(':');
+    const u = byId(id);
+    return key.startsWith('upg:') && u ? (idx === undefined ? u : u.levels[Number(idx)]) : null;
+  };
+  bindIconControls(root, {
+    accept: (key) => String(key).startsWith('upg:'),
+    set: (key, url) => { const t = iconTarget(key); if (t) { t.icon = url; ctx.save(); ctx.render(); } },
+    clear: (key) => { const t = iconTarget(key); if (t) { delete t.icon; ctx.save(); ctx.render(); } }
+  });
   root.querySelectorAll('[data-upg-field]').forEach((inp) => inp.addEventListener('input', () => {
     const [id, idx, key] = inp.getAttribute('data-upg-field').split(':');
     const u = byId(id); const lv = u?.levels[Number(idx)];

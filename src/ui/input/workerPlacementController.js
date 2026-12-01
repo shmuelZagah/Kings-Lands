@@ -79,6 +79,7 @@ export class WorkerPlacementController {
     this.buildChainMenu = new WorkerBuildChainMenu({
       buildingDefs: this.buildingDefs,
       canAffordBuildingFn: (def) => this._canAffordBuilding(def),
+      getEconomyFn: () => this.simBridge.getEconomyState?.() || null,
       unmetRequirementsFn: (def) => this._unmetRequirements(def),
       onSelectBuildingType: (key) => this.startPlacementMode(key)
     });

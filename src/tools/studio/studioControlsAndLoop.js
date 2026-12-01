@@ -22,6 +22,7 @@
  *   - walk / run / gallop are procedural (parameters only). idle may be procedural and/or keyframed.
  */
 
+import { setSkinnedBase, clearSkinnedBase } from '../../data/skinnedBase.js';
 import { deleteGlbCategory } from './buildingGlbLibrary.js';
 import { modelProvider } from '../../render/modelProvider.js';
 import * as THREE from 'three';
@@ -484,10 +485,8 @@ export const studioControlsAndLoopMethods = {
       const newBaseVis = this.ubStateManager._baseVisual?.(wanted) || this.ubStateManager.unitsVisualsData?.units?.[wanted];
       if (uVis && newBaseVis) {
         if (newBaseVis.type === 'skinned_3d' && newBaseVis.skeleton && newBaseVis.skinnedMesh) {
-          uVis.type = 'skinned_3d';
-          uVis.skeleton = JSON.parse(JSON.stringify(newBaseVis.skeleton));
-          uVis.skinnedMesh = JSON.parse(JSON.stringify(newBaseVis.skinnedMesh));
-          if (newBaseVis.skinnedLods) uVis.skinnedLods = JSON.parse(JSON.stringify(newBaseVis.skinnedLods));
+          // reference the base's skeleton/mesh instead of copying them into every unit
+          setSkinnedBase(this.ubStateManager.unitsVisualsData, this.currentUnitId, wanted);
           if (newBaseVis.locomotionAnim) uVis.locomotionAnim = newBaseVis.locomotionAnim;
           for (const [slot, cfg] of Object.entries(uVis.equipment || {})) {
             if (cfg?.baseDress || /worn_(tunic|trousers|shoes)/.test(cfg?.prefab || '')) {
@@ -495,10 +494,7 @@ export const studioControlsAndLoopMethods = {
             }
           }
         } else if (uVis.type === 'skinned_3d') {
-          delete uVis.type;
-          delete uVis.skeleton;
-          delete uVis.skinnedMesh;
-          delete uVis.skinnedLods;
+          clearSkinnedBase(this.ubStateManager.unitsVisualsData, this.currentUnitId);
         }
         this.ubStateManager.saveAll();
       }

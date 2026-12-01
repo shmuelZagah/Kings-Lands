@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getBuildingAbilities } from '../../data/buildingRules.js';
-import { buildingUpgrades, nextUpgradeStep, upgradeStepState, UPGRADE_EFFECTS } from '../../data/upgradeRules.js';
+import { buildingUpgrades, nextUpgradeStep, upgradeIcon, upgradeStepState, UPGRADE_EFFECTS } from '../../data/upgradeRules.js';
 import { CommandTypes } from '../../core/commandBus.js';
 import { OPTION_SVG_ICONS, buildOrbDecorationsSvg } from './hudIcons.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
@@ -240,6 +240,9 @@ export class BuildingRadialMenu {
       if (typeof optionId === 'string' && optionId.startsWith('hero:')) {
         return b.type === 'citadel';
       }
+      if (typeof optionId === 'string' && optionId.startsWith('upgrade:')) {
+        return (this.buildingDefs[b.type]?.upgrades || []).includes(optionId.slice(8));
+      }
       const opts = this.buildingDefs[b.type]?.options || [];
       return opts.some((o) => o.id === optionId);
     });
@@ -309,6 +312,9 @@ export class BuildingRadialMenu {
     if (item.isDemolish) return OPTION_SVG_ICONS.demolish;
     if (item.isUngarrison) return OPTION_SVG_ICONS.ungarrison;
     if (item.isUpgradeResearch) {
+      if (item.upgradeIconUrl) {
+        return `<div class="pointer-events-none h-[36px] w-[36px] overflow-hidden rounded-full"><img src="${item.upgradeIconUrl}" alt="" class="pointer-events-none h-full w-full object-cover" /></div>`;
+      }
       const k = { melee_attack: 'crimson_axe', all_defense: 'iron_skin', ranged_power: 'piercing_shot', fire_arrows: 'arrow_volley' }[item.upgradeEffect];
       return OPTION_SVG_ICONS[k] || OPTION_SVG_ICONS.research;
     }
@@ -376,7 +382,7 @@ export class BuildingRadialMenu {
   }
 
   /** Cost line for the tooltip: every part in its own colour, ONLY what is missing (a resource, or population room) is red. */
-  _costHtml(cost, eco, popBlocked = false, seconds = 0) {
+  _costHtml(cost, eco, popBlocked = false, seconds = 0, popNeed = 0) {
     const have = eco || {};
     const part = (amount, have_, label) =>
       amount > 0 ? `<span class="${(have_ ?? 0) >= amount ? 'text-teal-300' : 'text-rose-400'}">${amount} ${label}</span>` : '';
@@ -386,9 +392,19 @@ export class BuildingRadialMenu {
       part(cost?.stone | 0, have.stone, 'Stone'),
       part(cost?.iron | 0, have.iron, 'Iron')
     ].filter(Boolean);
-    if (popBlocked) parts.push('<span class="text-rose-400">Housing</span>');
+    if (popNeed > 0) {
+      const lacks = popBlocked || (Number.isFinite(eco?.popCap) && (eco.popUsed | 0) + popNeed > eco.popCap);
+      parts.push(`<span class="${lacks ? 'text-rose-400' : 'text-teal-300'}">${popNeed} Pop</span>`);
+    } else if (popBlocked) parts.push('<span class="text-rose-400">Housing</span>');
     if (seconds > 0) parts.push(`<span class="text-teal-300">⏱️ ${seconds}s</span>`);
     return parts.length ? parts.join('<span class="text-slate-500"> • </span>') : '<span class="text-teal-300">Free</span>';
+  }
+
+  /** Population one recruit takes (mirrors the sim: unit popCost, else a per-type default; a hero takes 1). */
+  _popNeed(unitKey, uStat) {
+    if (uStat?.popCost) return uStat.popCost | 0;
+    if (unitKey === 'ballista') return 3;
+    return unitKey === 'worker' ? 3 : unitKey === 'cavalry' ? 16 : 20;
   }
 
   _formatRefundText(cost) {
@@ -661,7 +677,7 @@ export class BuildingRadialMenu {
                     )
                   : Math.max(1, Number(p.trainTimeSec ?? 10))
               }s`,
-          costHtml: isAliveOnField ? null : this._costHtml(costObj, eco, anyPopHold),
+          costHtml: isAliveOnField ? null : this._costHtml(costObj, eco, anyPopHold, 0, 1),
           desc: 'Recruits Hero at the Main Base.',
           isHeroOption: true,
           isUpgrade: false,
@@ -760,7 +776,7 @@ export class BuildingRadialMenu {
             null,
           recruitIconKey: uStat?.recruitIconKey || null,
           unitRoleIcon,
-          costHtml: isLockedByLevel ? null : this._costHtml(effectiveCost, eco, anyPopHold),
+          costHtml: isLockedByLevel ? null : this._costHtml(effectiveCost, eco, anyPopHold, 0, opt.kind === 'unit' ? this._popNeed(unitKey, uStat) : 0),
           desc:
             opt.kind === 'slot_upgrade'
               ? 'Constructs defensive tower on this bastion slot.'
@@ -801,6 +817,7 @@ export class BuildingRadialMenu {
           desc: `${UPGRADE_EFFECTS[up.effect].label} +${step.valuePercent}%`,
           isUpgradeResearch: true,
           upgradeEffect: up.effect,
+          upgradeIconUrl: upgradeIcon(up, step.level),
           isUpgrade: false,
           canAfford: state === 'ready' && this._canAffordCost(step.cost, eco),
           count,

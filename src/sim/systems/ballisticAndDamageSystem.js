@@ -36,6 +36,7 @@ import {
   fxRandomRange
 } from '../../core/fx.js';
 import { FormationTypes } from '../formations/formations.js';
+import { tryIgnite } from './ignition.js';
 
 export const MAX_MELEE_ATTACKERS = 3;
 export const FRONT_ARC_MAX_DIFF = 128; // ±45 degrees
@@ -102,15 +103,11 @@ export const ballisticAndDamageMethods = {
     targetZFx,
     extraOpts = {}
   ) {
-    // Fire-arrows upgrade: every shot of the team has that percent chance (deterministic rng) to be a fire arrow.
-    const fireChancePm = (!(extraOpts.isBallista || shooterProf?.isSiege || shooter?.unitTypeIdx === 6) && this.upgradeFx?.[shooter.team]?.fire_arrows) | 0;
-    const upgradeFire = fireChancePm > 0 && fxRandomRange(gameState, 0, 999) < fireChancePm;
-    const isFireArrow = Boolean(
-      extraOpts.isFireArrow ||
-        upgradeFire ||
-        shooterComp?.ammoType === 'FIRE_ARROW' ||
-        shooter.ammoType === 'FIRE_ARROW'
-    );
+    // Fire-arrows upgrade: every ranged shot of the team is a fire arrow; the upgrade value is the base ignite chance (see ignition.js).
+    const upgradeIgnitePm = (!(extraOpts.isBallista || shooterProf?.isSiege || shooter?.unitTypeIdx === 6) && this.upgradeFx?.[shooter.team]?.fire_arrows) | 0;
+    const upgradeFire = upgradeIgnitePm > 0;
+    const nativeFire = Boolean(extraOpts.isFireArrow || shooterComp?.ammoType === 'FIRE_ARROW' || shooter.ammoType === 'FIRE_ARROW');
+    const isFireArrow = nativeFire || upgradeFire;
 
     // Archer Company Firing Circle (עיגול הירי של פלוגת הקשתים):
     // 1. Center the circle on the target company (or target building/unit).
@@ -238,6 +235,8 @@ export const ballisticAndDamageMethods = {
       vsBuildingMultiplierPermille: isBallistaProjectile ? (shooterProf?.vsBuildingPermille || 3500) : isFireArrow ? 850 : (shooterProf.vsBuildingPermille || 300),
       isBallista: isBallistaProjectile,
       isFireArrow,
+      // Base ignite chance (%): the upgrade value for upgrade arrows, 100 for native fire arrows (towers / fire ammo).
+      ignitePercent: !nativeFire && upgradeFire ? upgradeIgnitePm / 10 : 100,
       isHighArc,
       canHitFlying: true
     });
@@ -342,7 +341,7 @@ export const ballisticAndDamageMethods = {
         hitEnt.hp = Math.max(0, (hitEnt.hp - finalDmg) | 0);
         hitEnt.ticksSinceLastHit = 0;
         if (proj.isFireArrow) {
-          hitEnt.burningTicks = 60;
+          tryIgnite(gameState, hitEnt, 60, proj.ignitePercent ?? 100);
         }
         if (proj.isBallista && !hitEnt.isHero && hitEnt.unitTypeIdx !== 5 && hitEnt.unitTypeIdx !== 6 && hitEnt.hp > 0) {
           hitEnt.knockdownTicks = Math.max(hitEnt.knockdownTicks | 0, 28);
