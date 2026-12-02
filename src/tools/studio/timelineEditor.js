@@ -84,6 +84,7 @@ export class TimelineEditor {
     this.callbacks = callbacks;
 
     this.animMode = 'keyframes';          // 'keyframes' (actions) | 'procedural' (movement)
+    this.skinGroup = 'action';            // skinned units: which list the clip dropdown shows ('action' | 'move'); both edit keyframes
     this.activeBaseName = 'attack_slash';
     this.activeVariantIdx = 1;
     this.scope = 'unit';                  // 'unit' = this unit+faction, 'global' = every unit
@@ -120,11 +121,20 @@ export class TimelineEditor {
     return Boolean(this.callbacks.isBuildingMode?.());
   }
 
+  get isSkinnedSession() {
+    return !this.isBuildingSession && Boolean(this.callbacks.isSkinnedUnit?.());
+  }
+
   get clipList() {
     if (this.isBuildingSession) {
       this.animMode = 'keyframes';
       const list = this.callbacks.getActionList?.();
       return Array.isArray(list) && list.length ? list : ['build_construct', 'idle', 'recruit_spawn', 'damage_stage_1', 'damage_stage_2', 'collapse_destroy', 'victory_cheer'];
+    }
+    if (this.isSkinnedSession) {
+      this.animMode = 'keyframes';    // a skinned rig has no procedural clips: movement is keyframed too, only the list differs
+      const lst = this.skinGroup === 'move' ? this.callbacks.getMoveList?.() : this.callbacks.getActionList?.();
+      return Array.isArray(lst) && lst.length ? lst : (this.skinGroup === 'move' ? MOVE_CLIPS : ACTION_CLIPS);
     }
     if (this.animMode !== 'keyframes') {
       const mList = this.callbacks.getMoveList?.();
@@ -137,7 +147,7 @@ export class TimelineEditor {
   /** The unit's equipment changed: the list of actions may have changed too. */
   refreshClipList() {
     if (this.isBuildingSession) this.animMode = 'keyframes';
-    const sig = this.clipList.map((n) => n + (this.callbacks.getActionNote?.(n) || '')).join('|') + this.animMode + (this.isBuildingSession ? '|bld' : '|unit');
+    const sig = this.clipList.map((n) => n + (this.callbacks.getActionNote?.(n) || '')).join('|') + this.animMode + this.skinGroup + (this.isBuildingSession ? '|bld' : '|unit');
     if (sig === this._listSig) return;
     this._listSig = sig;
     if (!this.clipList.includes(this.activeBaseName)) {

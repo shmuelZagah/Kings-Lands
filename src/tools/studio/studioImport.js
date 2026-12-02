@@ -11,7 +11,7 @@
 
 import { buildBuildingsStudioViewData } from '../units_buildings/buildingStudioAdapter.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
-import { ensureUnitStatsForVisualUnit, removeUnitAcrossLabs } from '../labSync.js';
+import { removeUnitAcrossLabs } from '../labSync.js';
 import { IMPORTABLE_CLIP_SLOTS, guessAnimationSlot } from '../import/glbAnimations.js';
 import { clipNameFor } from './clipResolver.js';
 
@@ -248,7 +248,7 @@ export const studioImportMethods = {
                 : 'Cuts mesh into rigid joint pieces compatible with standard procedural rigs.'}</div>
             </div>
           ` : ''}
-          <div class="text-[10px] text-slate-500">It becomes a NEW unit under <b class="text-slate-300">${esc(this.currentFaction)}</b> (${esc(this.entityCategory)}). ${st.inspect?.hasSkin && st.rigMode === 'skinned' ? 'Its bones drive the mesh directly.' : 'It is cut into joints so you can pose, animate and rig it here.'}</div>
+          <div class="text-[10px] text-slate-500">It becomes a new <b class="text-slate-300">base</b> for <b class="text-slate-300">${esc(this.currentFaction)}</b> — pick it as a unit's "Base Character"; it is not added to the Units Lab by itself. ${st.inspect?.hasSkin && st.rigMode === 'skinned' ? 'Its bones drive the mesh directly.' : 'It is cut into joints so you can pose, animate and rig it here.'}</div>
           ${st.rigMode !== 'skinned' || !st.inspect?.hasSkin ? `<label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-skirts" class="accent-sky-400" ${st.skirts ? 'checked' : ''} /> <span class="text-slate-300">Joint overlap (stops joints opening when they bend)</span></label>` : ''}
           <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-flip" class="accent-sky-400" ${st.flip ? 'checked' : ''} /> <span class="text-slate-300">Model faces backwards → turn it 180°</span></label>
           ${this._clipMappingRowsHtml(st, inp)}
@@ -476,10 +476,12 @@ export const studioImportMethods = {
     }
 
     this._beginEdit('import-unit');
+    // An imported character is a BASE (a look + rig to build units from), not a game unit: it gets no stats and does not
+    // appear in the Units Lab until a unit is created from it (pick it as "Base Character").
+    unit.isBaseTemplate = true;
     data.units[id] = unit;
     if (this.ubStateManager) {
       this.ubStateManager.unitsVisualsData = data;
-      ensureUnitStatsForVisualUnit(this.ubStateManager.unitStatsData, data, id, unit);
       this.ubStateManager.saveAll();
     }
     this.currentUnitId = id;
@@ -491,7 +493,7 @@ export const studioImportMethods = {
     }
     const animMsg = importedClips.length ? ` · ${importedClips.length} anim(s)` : '';
     this._toast(
-      `New ${useSkinned ? 'skinned ' : ''}unit "${name}": ${report.originalTris.toLocaleString()} → ${report.lodTris.map((n) => n.toLocaleString()).join(' / ')} triangles, rig: ${report.rigMode}${animMsg}.` +
+      `New ${useSkinned ? 'skinned ' : ''}base "${name}": ${report.originalTris.toLocaleString()} → ${report.lodTris.map((n) => n.toLocaleString()).join(' / ')} triangles, rig: ${report.rigMode}${animMsg}.` +
       (report.warnings?.length ? ` ⚠ ${report.warnings[report.warnings.length - 1]}` : ''),
       10000
     );

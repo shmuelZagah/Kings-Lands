@@ -24,7 +24,7 @@ function tinyScene() {
   };
 }
 
-test('a rigged scene becomes a skinned unit that is a NEW unit (no base-template flag) and gets its own stats', () => {
+test('a rigged scene becomes a skinned unit (the studio flags it as a base template: no stats, not in the Units Lab)', () => {
   const scene = tinyScene();
   const info = inspectGlbScene(scene);
   assert.equal(info.hasSkin, true);
@@ -35,7 +35,7 @@ test('a rigged scene becomes a skinned unit that is a NEW unit (no base-template
   assert.equal(unit.type, 'skinned_3d');
   assert.ok(unit.skeleton.bones.length >= 3);
   assert.ok(unit.skinnedMesh.vertices.length > 0);
-  assert.notEqual(unit.isBaseTemplate, true, 'an imported base unit is a new unit, not a template attached to every unit');
+  assert.equal(ensureUnitStatsForVisualUnit({ units: {} }, { units: { tiny: { ...unit, isBaseTemplate: true } } }, 'tiny', { ...unit, isBaseTemplate: true }), false, 'a base template never becomes a game unit');
   const stats = { units: {} };
   assert.equal(ensureUnitStatsForVisualUnit(stats, { units: { tiny: unit } }, 'tiny', unit), true);
   assert.equal(stats.units.tiny.name, 'Tiny');

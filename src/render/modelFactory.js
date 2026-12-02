@@ -1094,6 +1094,25 @@ export class ModelFactory {
     const skeleton = new THREE.Skeleton(bones);
     skeleton.calculateInverses();
     skinnedMesh.bind(skeleton, new THREE.Matrix4());
+
+    // The company banner must stand upright on the character's back. A skinned bone's own axes are arbitrary (the importer bakes
+    // the model's facing into the root bone), so the banner gets a socket on the torso bone that cancels the bone's rest orientation.
+    const torsoBone = boneByName.get('torso');
+    if (torsoBone && !socketsMap.banner_back) {
+      const rootQ = rootGroup.getWorldQuaternion(new THREE.Quaternion());
+      const boneQ = torsoBone.getWorldQuaternion(new THREE.Quaternion());
+      const upright = rootQ.clone().invert().multiply(boneQ).invert();           // bone frame -> character frame
+      const headBone = boneByName.get('head');
+      const headY = headBone ? headBone.getWorldPosition(new THREE.Vector3()).y - rootGroup.getWorldPosition(new THREE.Vector3()).y : 1.6;
+      const k = Math.max(0.4, headY / 1.6);
+      const grp = new THREE.Group();
+      grp.name = 'banner_back';
+      grp.quaternion.copy(upright);
+      grp.position.set(0, 0.14 * k, 0).applyQuaternion(upright);
+      torsoBone.add(grp);
+      socketsMap.banner_back = grp;
+      restPosesMap.banner_back = { pos: [grp.position.x, grp.position.y, grp.position.z], rot: [grp.rotation.x, grp.rotation.y, grp.rotation.z], scale: [1, 1, 1] };
+    }
     rootGroup.scale.copy(prevScale);
     rootGroup.updateMatrixWorld(true);
 
@@ -1474,7 +1493,8 @@ export class ModelFactory {
     }
 
     let bannerGroup = null;
-    if (options.isBannerCarrier && visualId !== 'worker' && socketsMap.torso) {
+    const bannerMount = socketsMap.banner_back || socketsMap.torso;
+    if (options.isBannerCarrier && visualId !== 'worker' && bannerMount) {
       bannerGroup = this.createCompanyBanner(
         unitDef?.bannerStyle || 'royal_standard',
         teamPalette,
@@ -1482,7 +1502,7 @@ export class ModelFactory {
         cacheScopeKey,
         visualId
       );
-      socketsMap.torso.add(bannerGroup);
+      bannerMount.add(bannerGroup);
     }
 
     let carryProps = null;

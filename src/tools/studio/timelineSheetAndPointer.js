@@ -95,7 +95,12 @@ export const timelineSheetAndPointerMethods = {
         <div class="flex flex-wrap items-center gap-2">
           ${this.isBuildingSession
             ? `<span class="rounded bg-emerald-500/20 border border-emerald-400/50 px-2.5 py-1 text-emerald-300 font-extrabold">🏰 Building Animation Session</span><select id="tl-mode-select" class="hidden"><option value="keyframes" selected>Action (Keyframes)</option></select>`
-            : `<select id="tl-mode-select" class="rounded bg-slate-800 border border-slate-600 px-2 py-1 text-slate-100 font-bold">
+            : this.isSkinnedSession
+              ? `<select id="tl-mode-select" class="rounded bg-slate-800 border border-slate-600 px-2 py-1 text-slate-100 font-bold">
+                <option value="action" ${this.skinGroup === 'action' ? 'selected' : ''}>Action (Keyframes)</option>
+                <option value="move" ${this.skinGroup === 'move' ? 'selected' : ''}>Movement (Keyframes)</option>
+              </select>`
+              : `<select id="tl-mode-select" class="rounded bg-slate-800 border border-slate-600 px-2 py-1 text-slate-100 font-bold">
                 <option value="keyframes" ${this.animMode === 'keyframes' ? 'selected' : ''}>Action (Keyframes)</option>
                 <option value="procedural" ${this.animMode === 'procedural' ? 'selected' : ''}>Movement (Procedural)</option>
               </select>`
@@ -204,7 +209,8 @@ export const timelineSheetAndPointerMethods = {
     const el = this.el;
 
     el.modeSelect.addEventListener('change', (e) => {
-      this.animMode = e.target.value;
+      if (this.isSkinnedSession) this.skinGroup = e.target.value === 'move' ? 'move' : 'action';
+      else this.animMode = e.target.value;
       this.activeBaseName = this.clipList[0];
       this.activeVariantIdx = 1;
       this._afterClipChange();
@@ -297,6 +303,10 @@ export const timelineSheetAndPointerMethods = {
 
   /** Jump to a clip (used by the health check). `scope` = 'unit' | 'global' | null (keep). */
   showBase(base, scope = null) {
+    if (this.isSkinnedSession) {
+      const acts = this.callbacks.getActionList?.() || [];
+      this.skinGroup = acts.includes(base) || !MOVE_CLIPS.includes(base) ? 'action' : 'move';
+    }
     const preferKeys = Boolean(this.callbacks.hasKeyframeClip?.(base) || this.callbacks.isSkinnedUnit?.());
     this.animMode = (!this.isBuildingSession && MOVE_CLIPS.includes(base) && !preferKeys) ? 'procedural' : 'keyframes';
     this.activeBaseName = this.clipList.includes(base) ? base : this.clipList[0];

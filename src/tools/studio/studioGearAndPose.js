@@ -1384,9 +1384,9 @@ export const studioGearAndPoseMethods = {
       if (list.includes(mBase)) continue;
       const kfClip = this._readKeyframeClip(mBase);
       const hasKfTracks = Boolean(kfClip?.tracks && Object.keys(kfClip.tracks).length > 0);
-      if (u?.type === 'skinned_3d' || hasKfTracks) {
+      if (u?.type !== 'skinned_3d' && hasKfTracks) {      // (skinned rigs list movement under "Movement" in the timeline)
         list.push(mBase);
-        why[mBase] = [u?.type === 'skinned_3d' ? 'skinned locomotion clip' : 'keyframed locomotion clip'];
+        why[mBase] = ['keyframed locomotion clip'];
       }
     }
 
