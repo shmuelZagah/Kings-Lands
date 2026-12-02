@@ -1766,7 +1766,10 @@ export const dataRegistry = {
     return checkout(us);
   },
   getUnitsVisuals() {
-    return checkout(ensureLoaded().unitsVisuals);
+    // A working copy is a deep clone, which drops the shared (non-enumerable) skeleton/mesh references: attach them again.
+    const copy = checkout(ensureLoaded().unitsVisuals);
+    attachSkinnedBases(copy);
+    return copy;
   },
   saveUnits({ stats = null, visuals = null } = {}) {
     const working = {};

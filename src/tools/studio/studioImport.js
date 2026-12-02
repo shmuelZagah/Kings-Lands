@@ -13,6 +13,7 @@ import { buildBuildingsStudioViewData } from '../units_buildings/buildingStudioA
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { removeUnitAcrossLabs } from '../labSync.js';
 import { IMPORTABLE_CLIP_SLOTS, guessAnimationSlot } from '../import/glbAnimations.js';
+import { attachSkinnedBases } from '../../data/skinnedBase.js';
 import { clipNameFor } from './clipResolver.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -129,9 +130,16 @@ export const studioImportMethods = {
       }
       return '';
     }
+    // Onto an existing unit only offer the clips THIS unit can actually play (its weapon / gear decides the actions).
+    let relevant = null;
+    if (st.kind === 'animations') {
+      try { relevant = new Set([...(this._actionList?.().list || []), ...(this._moveList?.() || [])]); } catch { relevant = null; }
+      if (relevant && !relevant.size) relevant = null;
+    }
     const slotOpts = (cur) => [
       `<option value="">— Ignore —</option>`,
-      ...IMPORTABLE_CLIP_SLOTS.filter((s) => (typeof s === 'string' ? Boolean(s) : Boolean(s?.id))).map((s) => {
+      ...IMPORTABLE_CLIP_SLOTS.filter((s) => (typeof s === 'string' ? Boolean(s) : Boolean(s?.id)))
+        .filter((s) => !relevant || relevant.has(typeof s === 'string' ? s : s.id) || (typeof s === 'string' ? s : s.id) === cur).map((s) => {
         const id = typeof s === 'string' ? s : s.id;
         const lbl = typeof s === 'string' ? s : (s.label || s.id);
         return `<option value="${esc(id)}" ${id === cur ? 'selected' : ''}>${esc(lbl)}</option>`;
@@ -407,6 +415,10 @@ export const studioImportMethods = {
 
   _buildMappedClips(animConv, scene, mapped, unit, { unitId, faction, scope = 'unit', rotateYDeg = 0 } = {}) {
     if (!mapped?.length || !animConv?.buildKeyframeClipsFromGlb) return { clips: {}, imported: [] };
+    // A unit that borrows a skinned base must have the base's skeleton attached, or the retarget silently falls back to the
+    // old local-axes formula (that gave the "weird walk" after a data refresh / when coming from another lab).
+    attachSkinnedBases(this.unitsData);
+    if (unit?.skinnedBase && !unit.skeleton && this.unitsData?.units?.[unitId]?.skeleton) unit = this.unitsData.units[unitId];
     const normMaps = mapped.map((c) => ({
       clipIndex: c.index ?? c.clipIndex,
       targetSlot: c.slot ?? c.targetSlot,

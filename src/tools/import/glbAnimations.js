@@ -380,6 +380,42 @@ function createSkinnedRotationRetargeter(animScene, srcAnim, unitDef, byBone, ro
   };
 }
 
+/** Constant vertical shift (metres) that puts the lowest foot of a locomotion cycle on the same ground level as the rest pose. */
+export function computeFootGroundOffset(unitDef, byBone, deltaAt, samplePos, rootMotionMode, dur, samples = 24) {
+  const bones = unitDef?.skeleton?.bones || [];
+  const feet = bones.filter((b) => /foot|toe/i.test(b.rawName || b.name));
+  if (!feet.length) return 0;
+  const idx = new Map(bones.map((b, i) => [b.name, i]));
+  const order = bones.map((_, i) => i);
+  const rootBone = bones.find((b) => !b.parent || !idx.has(b.parent));
+  const IDQ = [0, 0, 0, 1];
+  const minFootY = (t) => {
+    const wq = new Array(bones.length), wp = new Array(bones.length);
+    for (const i of order) {                        // bones are stored parents-first
+      const b = bones[i];
+      const d = t == null ? IDQ : deltaAt(b.name, t);
+      const local = quatMultiply(quatNormalize(b.q || IDQ), d);
+      let pos = b.pos || [0, 0, 0];
+      if (b === rootBone && t != null) {
+        const bucket = byBone.get(b.name);
+        if (bucket?.posCh && rootMotionMode !== 'none') { const dp = samplePos(bucket, true, t); pos = [pos[0] + dp[0], pos[1] + dp[1], pos[2] + dp[2]]; }
+      }
+      if (b.parent && idx.has(b.parent)) {
+        const pi = idx.get(b.parent);
+        wq[i] = quatNormalize(quatMultiply(wq[pi], local));
+        const r = rotateVecByQuat(pos, wq[pi]);
+        wp[i] = [wp[pi][0] + r[0], wp[pi][1] + r[1], wp[pi][2] + r[2]];
+      } else { wq[i] = quatNormalize(local); wp[i] = [pos[0], pos[1], pos[2]]; }
+    }
+    return Math.min(...feet.map((f) => wp[idx.get(f.name)][1]));
+  };
+  const rest = minFootY(null);
+  let lowest = Infinity;
+  for (let i = 0; i < samples; i++) lowest = Math.min(lowest, minFootY((i / samples) * dur));
+  const off = rest - lowest;
+  return Number.isFinite(off) && Math.abs(off) > 0.003 && Math.abs(off) < 0.6 ? off : 0;
+}
+
 const r4 = (v) => Math.round(v * 1e4) / 1e4 + 0;
 const r5 = (v) => Math.round(v * 1e5) / 1e5 + 0;
 
@@ -430,6 +466,25 @@ export function buildKeyframeClipsFromGlb(animScene, mappings, unitDef, opts = {
     const retargetRot = isSkinnedTarget ? createSkinnedRotationRetargeter(animScene, srcAnim, unitDef, byBone, rotYRad) : null;
     const rootMotionMode = mapEntry.rootMotionMode || (LOCOMOTION_SLOTS.has(slot) ? 'bob_only' : 'full');
     const tracks = {};
+
+    const samplePos = (bucket, isRootBone, tSec) => {
+      const { match, node, posCh } = bucket;
+      const restPos = node.translation || [0, 0, 0];
+      const scaleToMeters = match.scaleToMeters || 1;
+      const pSample = sampleChannelAt(posCh, tSec);
+      const rawDelta = [(pSample[0] - restPos[0]) * scaleToMeters, (pSample[1] - restPos[1]) * scaleToMeters, (pSample[2] - restPos[2]) * scaleToMeters];
+      let rotDelta = rotateVecByQuat(rawDelta, match.posDeltaQuat || [0, 0, 0, 1]);
+      if (rotYRad) {
+        rotDelta = [rotDelta[0] * cosY + rotDelta[2] * sinY, rotDelta[1], -rotDelta[0] * sinY + rotDelta[2] * cosY];
+      }
+      return isRootBone && rootMotionMode === 'bob_only' ? [0, rotDelta[1], 0] : rotDelta;
+    };
+    // Feet on the ground: the character's legs / proportions differ from the animation's, so lift or lower the whole body by one
+    // constant so that the lowest foot of the cycle touches the ground exactly like the character's own rest pose does.
+    let groundOffset = 0;
+    if (retargetRot && opts.groundFeet !== false && LOCOMOTION_SLOTS.has(slot)) {
+      groundOffset = computeFootGroundOffset(unitDef, byBone, retargetRot, samplePos, rootMotionMode, dur);
+    }
 
     for (const [boneName, bucket] of byBone.entries()) {
       const { match, node, rotCh, posCh } = bucket;
@@ -482,26 +537,12 @@ export function buildKeyframeClipsFromGlb(animScene, mappings, unitDef, opts = {
           if (Math.abs(qRel[0]) + Math.abs(qRel[1]) + Math.abs(qRel[2]) > 1e-4) anyRot = true;
         }
         if (posCh && !(isRootBone && rootMotionMode === 'none')) {
-          const pSample = sampleChannelAt(posCh, tSec);
-          const rawDelta = [
-            (pSample[0] - restPos[0]) * scaleToMeters,
-            (pSample[1] - restPos[1]) * scaleToMeters,
-            (pSample[2] - restPos[2]) * scaleToMeters
-          ];
-          let rotDelta = rotateVecByQuat(rawDelta, deltaQ);
-          if (rotYRad) {
-            rotDelta = [
-              rotDelta[0] * cosY + rotDelta[2] * sinY,
-              rotDelta[1],
-              -rotDelta[0] * sinY + rotDelta[2] * cosY
-            ];
-          }
-          if (isRootBone && rootMotionMode === 'bob_only') {
-            pos = [0, rotDelta[1], 0];
-          } else {
-            pos = rotDelta;
-          }
+          pos = samplePos(bucket, isRootBone, tSec);
+          if (isRootBone && groundOffset) pos = [pos[0], pos[1] + groundOffset, pos[2]];
           if (Math.hypot(pos[0], pos[1], pos[2]) > 1e-4) anyPos = true;
+        } else if (isRootBone && groundOffset) {
+          pos = [0, groundOffset, 0];
+          anyPos = true;
         }
 
         track.push({
@@ -511,7 +552,7 @@ export function buildKeyframeClipsFromGlb(animScene, mappings, unitDef, opts = {
           q: [r5(qRel[0]), r5(qRel[1]), r5(qRel[2]), r5(qRel[3])],
           easing: 'linear',
           rotKey: Boolean(rotCh),
-          posKey: Boolean(posCh && !(isRootBone && rootMotionMode === 'none'))
+          posKey: Boolean((posCh && !(isRootBone && rootMotionMode === 'none')) || (isRootBone && groundOffset))
         });
       }
 
