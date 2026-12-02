@@ -30,6 +30,7 @@ import {
 import {
   sanitizeFormationForUnit,
   computeFormationLocalSlotsFx,
+  unitRadiusFxOf,
   transformLocalSlotToWorldFx
 } from './formations.js';
 import { CompanyRole, resolveCompanyRole, resolveDefaultFormation } from './company.js';
@@ -298,7 +299,8 @@ export function computeArmyDragLayoutFx(
       cavDesc.unitCount || 16,
       true,
       0,
-      1000
+      1000,
+      unitRadiusFxOf(cavDesc.unitType || 'cavalry')
     );
     estCavWingWidthFx = (estCavWingWidthFx + cavLayout.nominalWidthFx + FLANK_LATERAL_GAP_FX) | 0;
   }
@@ -543,7 +545,8 @@ function _layoutCavalryWingBlockFx(
         desc.unitCount || 16,
         true,
         customWidthFx,
-        1000
+        1000,
+        unitRadiusFxOf(desc.unitType)
       );
       const halfW = (localLayout.nominalWidthFx >> 1) | 0;
       const companyRightCenterFx =
@@ -619,7 +622,8 @@ function _layoutTightCenteredRowFx(
       desc.unitCount || 16,
       isCav,
       effectiveCustomWidthFx,
-      1000
+      1000,
+      unitRadiusFxOf(desc.unitType)
     );
 
     layouts.push({ desc, formation, effectiveCustomWidthFx, localLayout });
@@ -681,7 +685,8 @@ function _buildSingleCompanyPlacement(
       desc.unitCount || 16,
       isCav,
       customWidthFx,
-      1000
+      1000,
+      unitRadiusFxOf(desc.unitType)
     );
 
   let targetXFx = rawCenterXFx | 0;

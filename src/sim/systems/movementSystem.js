@@ -266,6 +266,9 @@ export class MovementSystem {
       attackRangeFx: Math.round((Number(isRangedNow ? (custom.attackRangeMeters || 28) : custom.meleeAttackRangeMeters) || 2.0) * FX_ONE) | 0,
       meleeAttackRangeFx: Math.round((Number(custom.meleeAttackRangeMeters) || 2.0) * FX_ONE) | 0,
       scatterRadiusFx: Math.round((Number(custom.scatterRadiusMeters) || 0) * FX_ONE) | 0,
+      // Area damage of this unit's shots (units lab: Ranged Weapon). Left undefined = the engine default (siege stones only).
+      ...(Number.isFinite(Number(custom.splashRadiusMeters)) ? { splashRadiusFx: Math.round(Number(custom.splashRadiusMeters) * FX_ONE) | 0 } : {}),
+      ...(Number.isFinite(Number(custom.splashDamagePercent)) ? { splashPermille: Math.round(Number(custom.splashDamagePercent) * 10) | 0 } : {}),
       accuracy: (custom.accuracy | 0) || base.accuracy,
       damage: ( (isRangedNow ? (custom.rangedDamage || custom.meleeDamage) : custom.meleeDamage) | 0 ) || base.damage,
       meleeDamage: (custom.meleeDamage | 0) || base.meleeDamage,

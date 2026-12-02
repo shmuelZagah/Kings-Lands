@@ -234,6 +234,8 @@ export const ballisticAndDamageMethods = {
       damage: rawDamage,
       vsBuildingMultiplierPermille: isBallistaProjectile ? (shooterProf?.vsBuildingPermille || 3500) : isFireArrow ? 850 : (shooterProf.vsBuildingPermille || 300),
       isBallista: isBallistaProjectile,
+      splashRadiusFx: shooterProf?.splashRadiusFx,
+      splashPermille: shooterProf?.splashPermille,
       isFireArrow,
       // Base ignite chance (%): the upgrade value for upgrade arrows, 100 for native fire arrows (towers / fire ammo).
       ignitePercent: !nativeFire && upgradeFire ? upgradeIgnitePm / 10 : 100,
@@ -272,10 +274,13 @@ export const ballisticAndDamageMethods = {
 
       this.activeBallisticProjectiles.splice(i, 1);
 
+      // Area damage radius: the unit's own setting, else the classic siege-stone default (2.15 m, 45%).
+      const splashRadiusFx = Number.isFinite(proj.splashRadiusFx) ? proj.splashRadiusFx : proj.isBallista ? 2200 : 0;
+      const splashPermille = Number.isFinite(proj.splashPermille) ? proj.splashPermille : 450;
       const nearbyIds = this.spatialHash.queryRadiusIds(
         proj.impactXFx,
         proj.impactZFx,
-        maxQueryRadiusFx,
+        Math.max(maxQueryRadiusFx, (splashRadiusFx + 1200) | 0),
         entitiesMap,
         this._queryScratch
       );
@@ -347,15 +352,15 @@ export const ballisticAndDamageMethods = {
           hitEnt.knockdownTicks = Math.max(hitEnt.knockdownTicks | 0, 28);
           hitEnt.animState = AnimState.KNOCKED_DOWN ?? AnimState.HURT;
         }
-        if (proj.isBallista) {
-          const splashDmg = Math.max(12, mulDiv(proj.damage, 450, 1000));
+        if (splashRadiusFx > 0) {
+          const splashDmg = Math.max(12, mulDiv(proj.damage, splashPermille, 1000));
           for (let sIdx = 0; sIdx < nearbyIds.length; sIdx++) {
             const sEnt = entitiesMap.get(nearbyIds[sIdx]);
             if (!sEnt || sEnt.id === hitEnt.id || sEnt.hp <= 0 || sEnt.isGarrisoned) continue;
             const sAllied = gameState.areTeamsAllied ? gameState.areTeamsAllied(sEnt.team, proj.shooterTeam) : sEnt.team === proj.shooterTeam;
             if (sAllied) continue;
             const sd = fxHypot((sEnt.x - proj.impactXFx) | 0, (sEnt.z - proj.impactZFx) | 0);
-            if (sd <= 2458) {
+            if (sd <= splashRadiusFx) {
               sEnt.hp = Math.max(0, (sEnt.hp - splashDmg) | 0);
               sEnt.ticksSinceLastHit = 0;
               if (sEnt.hp <= 0) {

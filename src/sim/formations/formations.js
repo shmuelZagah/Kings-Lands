@@ -102,6 +102,17 @@ export const FormationSpacingConfigFx = Object.freeze({
   }
 });
 
+/** A unit's collision radius (fixed-point) from its stats (default 0.57 m, same default as the physics profile). */
+export function unitRadiusFxOf(unitType) {
+  const r = Number(simUnitStats()?.units?.[unitType]?.radiusMeters) || 0.57;
+  return Math.round(r * FX_ONE) | 0;
+}
+
+/** Smallest centre-to-centre distance two units of this radius may be given: their two bodies plus an 8% gap. */
+export function formationMinSpacingFx(unitRadiusFx) {
+  return unitRadiusFx > 0 ? Math.ceil((unitRadiusFx * 2 * 1080) / 1000) | 0 : 0;
+}
+
 function buildCenterOutwardColumnOffsetsFx(colsInRank, spacingXFx) {
   const count = colsInRank | 0;
   const offsets = new Int32Array(count);
@@ -132,12 +143,15 @@ export function computeFormationLocalSlotsFx(
   unitCount,
   isCavalry = false,
   customWidthFx = 0,
-  squeezePermille = 1000
+  squeezePermille = 1000,
+  unitRadiusFx = 0
 ) {
   const count = Math.max(1, unitCount | 0);
   const cfg = FormationSpacingConfigFx[formationType] || FormationSpacingConfigFx.square;
-  const spacingXFx = isCavalry ? cfg.cavalrySpacingXFx : cfg.infantrySpacingXFx;
-  const spacingZFx = isCavalry ? cfg.cavalrySpacingZFx : cfg.infantrySpacingZFx;
+  // The table gives the look of each formation; a big unit never gets less room than its own body needs.
+  const minSpacingFx = formationMinSpacingFx(unitRadiusFx);
+  const spacingXFx = Math.max(isCavalry ? cfg.cavalrySpacingXFx : cfg.infantrySpacingXFx, minSpacingFx);
+  const spacingZFx = Math.max(isCavalry ? cfg.cavalrySpacingZFx : cfg.infantrySpacingZFx, minSpacingFx);
   const squeeze = fxClamp(squeezePermille | 0, 220, 1000);
 
   const slots = [];
@@ -288,7 +302,7 @@ export function computeMusterForwardMeters({
   doorGapMeters = 1.8,
   clearanceMeters = 1.5
 }) {
-  const layout = computeFormationLocalSlotsFx(formationType, unitCount, isCavalry);
+  const layout = computeFormationLocalSlotsFx(formationType, unitCount, isCavalry, 0, 1000, Math.round(unitRadiusMeters * FX_ONE));
   let rearFx = 0;
   for (const sl of layout.slots) rearFx = Math.max(rearFx, -(sl.localForwardFx | 0));
   return (Number(footprintRadiusMeters) || 0) + doorGapMeters + rearFx / FX_ONE + unitRadiusMeters + clearanceMeters;

@@ -93,3 +93,10 @@ Researched levels live in `gameState.teamUpgrades` (saved with the game). `build
 
 ### Fire
 The Fire-arrows upgrade turns EVERY ranged shot of the team into a fire arrow; its `valuePercent` is the base ignite chance when a hit lands. Other sources use 100% unless the spell data says `igniteChancePercent`. A unit's `fireImmunityPercent` (unit stats, 0-100, default 0) lowers it: `chance = base x (100 - immunity) / 100` (20% arrow vs 80% immunity = 4%). Code: `src/sim/systems/ignition.js`.
+
+
+## Unit stats added with the lab sections
+- `radiusMeters` is shown as **Size** in the Units lab. Editing it also scales `units.<id>.scale` in the visuals by the same ratio, so the model, its selection circle, collision and formation spacing stay in sync.
+- `splashRadiusMeters` / `splashDamagePercent` (optional): area damage around an impact. Unset = engine default (siege stones 2.15 m / 45%, everything else single target); `0` radius = single target.
+- Durations (`windupTicks` = attack length, `reloadMinTicks` / `reloadMaxTicks` = wait before the next attack) are stored as sim ticks; the lab edits them in seconds (20 ticks = 1 s).
+- Lab sections follow the active weapon set: Melee Weapon, Ranged Weapon (bow / thrown / siege) and Shield & Defence (shield or long weapon). `blacksmithBonuses` is no longer edited in the lab (upgrades now come from the buildings).

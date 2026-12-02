@@ -16,7 +16,9 @@ import {
   sanitizeFormationForUnit,
   computeFormationLocalSlotsFx,
   transformLocalSlotToWorldFx,
-  measureChokepointCorridorFx
+  measureChokepointCorridorFx,
+  unitRadiusFxOf,
+  formationMinSpacingFx
 } from './formations.js';
 
 export const PATROL_LOOP_SNAP_RADIUS_FX = 12 * FX_ONE;
@@ -695,7 +697,8 @@ export class Company {
       gridCapacity,
       this.isCavalry,
       this.customWidthFx,
-      1000
+      1000,
+      unitRadiusFxOf(this.unitType)
     );
 
     const usedSlots = new Set();
@@ -772,7 +775,8 @@ export class Company {
         layoutCount,
         useWideSpacing,
         this.customWidthFx,
-        1000
+        1000,
+        unitRadiusFxOf(this.unitType)
       );
     }
     const baseLayout = this._cachedBaseLayout;
@@ -802,7 +806,8 @@ export class Company {
             layoutCount,
             useWideSpacing,
             this.customWidthFx,
-            this.squeezePermille
+            this.squeezePermille,
+            unitRadiusFxOf(this.unitType)
           );
 
     this.frontRowCount = activeLayout.frontRowCount;
@@ -822,7 +827,7 @@ export class Company {
 
       const worldMinFx = 12 * FX_ONE;
       const worldMaxFx = (navGrid.worldSizeFx - 12 * FX_ONE) | 0;
-      const minSlotSepFx = useWideSpacing ? 1950 : 1280;
+      const minSlotSepFx = Math.max(useWideSpacing ? 1950 : 1280, formationMinSpacingFx(unitRadiusFxOf(this.unitType)));
 
       // Parallel lane offset inside narrow passages so multiple companies share bridge/gate width smoothly
       const laneBucket = (this.id % 3) - 1;

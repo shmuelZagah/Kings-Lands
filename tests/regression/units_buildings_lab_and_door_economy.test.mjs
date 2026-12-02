@@ -152,7 +152,7 @@ export async function runUnitsBuildingsLabAndDoorTests() {
     assert.ok(rightUnitsHtml.includes('Weapon Sets (Hands Only)'), 'Fix 4: Weapon Sets contain hand weapons only');
     assert.ok(!rightUnitsHtml.includes('Visual Appearance (Cosmetic)'), 'Cosmetic appearance moved exclusively to Studio');
     assert.ok(rightUnitsHtml.includes('data-unit-field="visionRangeMeters"'), 'Fix 3: Vision Range field present on unit');
-    assert.ok(rightUnitsHtml.includes('Blacksmith Upgrade Bonuses (%)'), 'Enhancement 1: Blacksmith bonuses per unit');
+    assert.ok(!rightUnitsHtml.includes('Blacksmith Upgrade Bonuses'), 'Blacksmith bonuses are no longer edited per unit (upgrades come from the buildings)');
     assert.ok(rightBldHtml.includes('Has Levels') && rightBldHtml.includes('Has fire points'), 'Building toggles Has Levels & Has fire points present');
     assert.ok(!rightBldHtml.includes('Muzzle X') && !rightBldHtml.includes('Watchtower Preview'), 'legacy tower controls are gone');
     assert.ok(rightBldHtml.includes('data-fp-root'), 'fire points panel is shown for a building that has fire points');

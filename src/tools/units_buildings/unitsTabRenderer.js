@@ -55,6 +55,41 @@ export const ALL_HAND_EQUIPMENT_OPTIONS = Object.freeze([
 export const WEAPON_R_OPTIONS = ALL_HAND_EQUIPMENT_OPTIONS;
 export const WEAPON_L_OPTIONS = ALL_HAND_EQUIPMENT_OPTIONS;
 
+const SIM_TICKS_PER_SEC = 20;
+
+/** Short plain-English explanation shown when hovering a label for a moment (see hoverTips.js). */
+const FIELD_HELP = Object.freeze({
+  squadSize: 'How many soldiers are in one company.',
+  popCost: 'How much population space one company takes.',
+  hp: 'How much damage the unit can take before it dies.',
+  speedMetersPerSec: 'Walking speed of the unit.',
+  radiusMeters: 'Body size of the unit. It sets how big the unit looks, how much room it takes and how it bumps into others.',
+  visionRangeMeters: 'How far the unit can see.',
+  mass: 'How heavy the unit is. Heavier units are pushed around less.',
+  runSpeedMultPermille: 'How much faster the unit moves when running than when walking. 1000 is the same speed, 1450 is 45% faster.',
+  staminaRunDrainPerTick: 'How fast the unit gets tired while running.',
+  vsBuildingDamage: 'How much damage the unit deals to buildings.',
+  armor: 'Reduces the damage the unit takes from every attack.',
+  fireImmunityPercent: 'Lowers the chance of catching fire by this percent. 100 means the unit never burns.',
+  meleeDamage: 'Damage of one close-range hit.',
+  meleeAttackRangeMeters: 'How far the weapon reaches.',
+  chargeBonusDamage: 'Extra damage on the hit that ends a charge.',
+  windupTicks: 'How long an attack takes from the start of the swing or shot until it hits.',
+  reloadMinTicks: 'The shortest wait before the unit attacks again.',
+  reloadMaxTicks: 'The longest wait before the unit attacks again. Each wait is picked between the two.',
+  rangedDamage: 'Damage of one arrow, javelin or shot.',
+  attackRangeMeters: 'How far the unit can shoot.',
+  maxAmmo: 'How many shots the unit has before it runs out.',
+  accuracy: 'How often a shot lands on the target instead of missing.',
+  scatterRadiusMeters: 'How far from the target a shot can land.',
+  splashRadiusMeters: 'Size of the area hurt around the impact. 0 means only the target is hit.',
+  splashDamagePercent: 'Damage dealt to everyone else in the area, as a percent of the shot.',
+  meleeBlockRating: 'Chance to block a close-range hit.',
+  missileBlockRating: 'Chance to block an arrow or thrown weapon.',
+  bracingPermille: 'How well the unit holds its ground when hit or pushed.',
+  antiChargePermille: 'Extra defence against charging cavalry.'
+});
+
 export const BUILTIN_UNIT_ICON_OPTIONS = Object.freeze([
   { id: 'auto', label: 'Auto (By Role)' },
   { id: 'swordsman', label: '⚔️ Sword' },
@@ -122,13 +157,31 @@ export const APPEARANCE_MOUNT_ARMOR_OPTIONS = Object.freeze([
   { id: 'cavalry_plate_barding', label: 'Royal Swan Barding' }
 ]);
 
-function numInput(id, label, value, step = 1, min = 0, max = 99999) {
+/** A duration stored as sim ticks but typed in seconds (the lab converts on the way in and out). */
+function secInput(id, label, ticks, title = '') {
+  const sec = Math.round(((Number(ticks) || 0) / SIM_TICKS_PER_SEC) * 100) / 100;
+  return numInput(id, label, sec, 0.05, 0.05, 15, { scale: SIM_TICKS_PER_SEC, title: FIELD_HELP[id] ? '' : title });
+}
+
+/** Collapsible group of stats. */
+function statSection(title, color, body, { open = true, hint = '' } = {}) {
   return `
-    <label class="flex flex-col gap-0.5">
+    <details ${open ? 'open' : ''} class="rounded-xl border border-${color}-500/35 bg-slate-950/75 p-2.5">
+      <summary class="cursor-pointer select-none text-xs font-black text-${color}-300 flex items-center justify-between gap-2">
+        <span>${title}</span>${hint ? `<span class="text-[10px] font-bold text-slate-500">${hint}</span>` : ''}
+      </summary>
+      <div class="mt-2 flex flex-col gap-2">${body}</div>
+    </details>`;
+}
+
+function numInput(id, label, value, step = 1, min = 0, max = 99999, opts = {}) {
+  return `
+    <label class="flex flex-col gap-0.5" ${opts.title || FIELD_HELP[id] ? `data-tip="${String(opts.title || FIELD_HELP[id]).replace(/"/g, '&quot;')}"` : ''}>
       <span class="text-[10px] font-semibold text-slate-400 truncate">${label}</span>
       <input
         type="number"
         data-unit-field="${id}"
+        ${opts.scale ? `data-unit-scale="${opts.scale}"` : ''}
         value="${value ?? 0}"
         step="${step}"
         min="${min}"
@@ -265,12 +318,12 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
   const combatModesList = activeLdCaps.modes;
   const activeSetLabel = currentLd.id === MAIN_LOADOUT ? 'Set 1' : 'Set 2';
 
-  const bs = uStat.blacksmithBonuses || {
-    forged_blades: 20,
-    heavy_plate: 20,
-    bodkin_arrows: uStat.isRanged ? 25 : 0,
-    barding: uStat.isMounted ? 25 : 0
-  };
+  const wtSet = new Set(activeLdCaps.weaponTypes || []);
+  const isRangedSet = Boolean(activeLdCaps.isRangedLoadout);
+  const hasShield = wtSet.has('shield');
+  const hasLong = wtSet.has('melee_long');
+  // A set with only a bow / siege weapon has no melee panel; any other set (or an unarmed one) does.
+  const showMelee = !isRangedSet || wtSet.has('melee_short') || hasLong;
 
   const wg = uStat.workerGathering || {
     carryCapacity: 45,
@@ -498,76 +551,92 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
         </div>
       </div>
 
-      <!-- Fix 11: Unit Squad Size, Pop Space & Intrinsic Costs ONLY -->
-      <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 flex flex-col gap-2">
-        <span class="text-xs font-black text-amber-400">Squad Size & Resource Cost</span>
+      <!-- Squad size, population and cost -->
+      ${statSection('Squad & Cost', 'amber', `
         <div class="grid grid-cols-2 gap-2">
           ${numInput('squadSize', 'Squad Size', uStat.squadSize ?? 20, 1, 1, 60)}
           ${numInput('popCost', 'Pop Space', uStat.popCost ?? 20, 1, 1, 60)}
         </div>
-        <div class="grid grid-cols-4 gap-1.5 pt-1">
+        <div class="grid grid-cols-4 gap-1.5">
           ${numInput('cost.coins', '🪙 Coins', uStat.cost?.coins ?? 150, 10, 0, 5000)}
           ${numInput('cost.wood', '🪵 Wood', uStat.cost?.wood ?? 0, 10, 0, 5000)}
           ${numInput('cost.stone', '🪨 Stone', uStat.cost?.stone ?? 0, 10, 0, 5000)}
           ${numInput('cost.iron', '⛓️ Iron', uStat.cost?.iron ?? 0, 10, 0, 5000)}
         </div>
-      </div>
+      `)}
 
-      <!-- Fix 3: Mobility, Vision Range & Combat Stats -->
-      <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 flex flex-col gap-2">
-        <span class="text-xs font-black text-amber-400">Vision, Mobility & Combat</span>
+      <!-- General: what every unit has, whatever it holds -->
+      ${statSection('General', 'amber', `
         <div class="grid grid-cols-3 gap-2">
-          ${numInput('visionRangeMeters', '👁️ Vision (m)', uStat.visionRangeMeters ?? 96, 2, 16, 260)}
           ${numInput('hp', 'HP', uStat.hp ?? 135, 5, 10, 5000)}
-          ${numInput('mass', 'Mass', uStat.mass ?? 90, 5, 20, 2000)}
           ${numInput('speedMetersPerSec', 'Speed (m/s)', uStat.speedMetersPerSec ?? 4.2, 0.1, 1.0, 15.0)}
-          ${numInput('runSpeedMultPermille', 'Run Mult (‰)', uStat.runSpeedMultPermille ?? 1450, 25, 1000, 2500)}
-          ${numInput('staminaRunDrainPerTick', 'Stamina Drain', uStat.staminaRunDrainPerTick ?? 2, 1, 0, 20)}
-          ${numInput('radiusMeters', 'Radius (m)', uStat.radiusMeters ?? 0.57, 0.05, 0.25, 2.5)}
-          ${numInput('meleeDamage', 'Melee Dmg', uStat.meleeDamage ?? 15, 1, 0, 500)}
-          ${numInput('meleeAttackRangeMeters', 'Melee Range', uStat.meleeAttackRangeMeters ?? 2.0, 0.1, 0.5, 8.0)}
-          ${numInput('vsBuildingDamage', 'Siege Dmg', uStat.vsBuildingDamage ?? 10, 1, 0, 1000)}
-          ${numInput('armor', 'Armor', uStat.armor ?? 10, 1, 0, 95)}
-          ${numInput('meleeBlockRating', 'Melee Block', uStat.meleeBlockRating ?? 35, 5, 0, 100)}
-          ${numInput('missileBlockRating', 'Arrow Block', uStat.missileBlockRating ?? 35, 5, 0, 100)}
-          ${numInput('fireImmunityPercent', 'Fire Immunity (%)', uStat.fireImmunityPercent ?? 0, 5, 0, 100)}
-          ${numInput('windupTicks', 'Windup (t)', uStat.windupTicks ?? 6, 1, 1, 60)}
-          ${numInput('reloadMinTicks', 'Reload Min', uStat.reloadMinTicks ?? 14, 1, 2, 200)}
-          ${numInput('reloadMaxTicks', 'Reload Max', uStat.reloadMaxTicks ?? 22, 1, 2, 240)}
-          ${numInput('bracingPermille', 'Bracing (‰)', uStat.bracingPermille ?? 1000, 100, 0, 6000)}
-          ${numInput('antiChargePermille', 'Anti-Charge', uStat.antiChargePermille ?? 0, 100, 0, 6000)}
-          ${numInput('chargeBonusDamage', 'Charge Bonus', uStat.chargeBonusDamage ?? 8, 2, 0, 300)}
+          ${numInput('radiusMeters', 'Size', uStat.radiusMeters ?? 0.57, 0.05, 0.25, 2.5)}
+          ${numInput('visionRangeMeters', '👁️ Vision (m)', uStat.visionRangeMeters ?? 96, 2, 16, 260)}
         </div>
-      </div>
-
-      <!-- Ranged Parameters -->
-      <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 flex flex-col gap-2">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-black text-amber-400">Ranged & Ammo</span>
-          <label class="flex items-center gap-1.5 cursor-pointer">
+        <details class="rounded-lg border border-slate-800 p-2">
+          <summary class="cursor-pointer select-none text-[10px] font-bold text-slate-400">More</summary>
+          <div class="mt-2 grid grid-cols-3 gap-2">
+            ${numInput('mass', 'Mass', uStat.mass ?? 90, 5, 20, 2000)}
+            ${numInput('runSpeedMultPermille', 'Run Mult (‰)', uStat.runSpeedMultPermille ?? 1450, 25, 1000, 2500)}
+            ${numInput('staminaRunDrainPerTick', 'Stamina Drain', uStat.staminaRunDrainPerTick ?? 2, 1, 0, 20)}
+            ${numInput('vsBuildingDamage', 'Siege Dmg', uStat.vsBuildingDamage ?? 10, 1, 0, 1000)}
+          </div>
+          <label class="mt-2 flex items-center gap-1.5 cursor-pointer" data-tip="Marks the unit as a ranged unit. Normally this follows its weapon.">
             <input type="checkbox" data-unit-bool="isRanged" ${uStat.isRanged ? 'checked' : ''} class="accent-amber-400" />
             <span class="text-[11px] font-bold text-slate-300">Ranged Unit</span>
           </label>
-        </div>
+        </details>
+      `)}
+
+      <!-- Defence that every unit has (later: poison, knockback and similar resistances) -->
+      ${statSection('Defence', 'teal', `
         <div class="grid grid-cols-3 gap-2">
-          ${numInput('rangedDamage', 'Ranged Dmg', uStat.rangedDamage ?? 0, 1, 0, 500)}
-          ${numInput('attackRangeMeters', 'Fire Range (m)', uStat.attackRangeMeters ?? 2.0, 1, 1, 250)}
+          ${numInput('armor', 'Armor', uStat.armor ?? 10, 1, 0, 95)}
+          ${numInput('fireImmunityPercent', 'Fire Immunity (%)', uStat.fireImmunityPercent ?? 0, 5, 0, 100)}
+        </div>
+      `)}
+
+      <!-- Weapon panels exist only for what the ACTIVE weapon set holds -->
+      ${showMelee
+        ? statSection('Melee Weapon', 'rose', `
+        <div class="grid grid-cols-3 gap-2">
+          ${numInput('meleeDamage', 'Damage', uStat.meleeDamage ?? 15, 1, 0, 500)}
+          ${numInput('meleeAttackRangeMeters', 'Reach (m)', uStat.meleeAttackRangeMeters ?? 2.0, 0.1, 0.5, 8.0)}
+          ${!isRangedSet ? secInput('windupTicks', 'Attack Length (s)', uStat.windupTicks ?? 6) : ''}
+          ${!isRangedSet ? secInput('reloadMinTicks', 'Next Attack Min (s)', uStat.reloadMinTicks ?? 14) : ''}
+          ${!isRangedSet ? secInput('reloadMaxTicks', 'Next Attack Max (s)', uStat.reloadMaxTicks ?? 22) : ''}
+          ${uStat.canCharge || uStat.isMounted ? numInput('chargeBonusDamage', 'Charge Bonus', uStat.chargeBonusDamage ?? 8, 2, 0, 300) : ''}
+        </div>
+      `)
+        : ''}
+
+      ${isRangedSet
+        ? statSection('Ranged Weapon', 'sky', `
+        <div class="grid grid-cols-3 gap-2">
+          ${numInput('rangedDamage', 'Damage', uStat.rangedDamage ?? 0, 1, 0, 500)}
+          ${numInput('attackRangeMeters', 'Range (m)', uStat.attackRangeMeters ?? 2.0, 1, 1, 250)}
           ${numInput('maxAmmo', 'Max Ammo', uStat.maxAmmo ?? 0, 2, 0, 200)}
           ${numInput('accuracy', 'Accuracy (%)', uStat.accuracy ?? 78, 2, 10, 100)}
           ${numInput('scatterRadiusMeters', 'Scatter (m)', uStat.scatterRadiusMeters ?? 1.2, 0.1, 0, 10)}
+          ${numInput('splashRadiusMeters', 'Area Radius (m)', uStat.splashRadiusMeters ?? (uStat.isSiege ? 2.15 : 0), 0.25, 0, 12)}
+          ${numInput('splashDamagePercent', 'Area Damage (%)', uStat.splashDamagePercent ?? 45, 5, 0, 200)}
+          ${secInput('windupTicks', 'Attack Length (s)', uStat.windupTicks ?? 6)}
+          ${secInput('reloadMinTicks', 'Next Attack Min (s)', uStat.reloadMinTicks ?? 14)}
+          ${secInput('reloadMaxTicks', 'Next Attack Max (s)', uStat.reloadMaxTicks ?? 22)}
         </div>
-      </div>
+      `)
+        : ''}
 
-      <!-- Enhancement 1: Blacksmith Upgrade Bonuses (%) per Unit -->
-      <div class="rounded-xl border border-amber-500/35 bg-slate-950/75 p-2.5 flex flex-col gap-2">
-        <span class="text-xs font-black text-amber-300">⚒️ Blacksmith Upgrade Bonuses (%)</span>
-        <div class="grid grid-cols-4 gap-1.5">
-          ${numInput('blacksmithBonuses.forged_blades', 'Blades %', bs.forged_blades ?? 20, 5, 0, 200)}
-          ${numInput('blacksmithBonuses.heavy_plate', 'Plate %', bs.heavy_plate ?? 20, 5, 0, 200)}
-          ${numInput('blacksmithBonuses.bodkin_arrows', 'Arrows %', bs.bodkin_arrows ?? 0, 5, 0, 200)}
-          ${numInput('blacksmithBonuses.barding', 'Barding %', bs.barding ?? 0, 5, 0, 200)}
+      ${hasShield || hasLong
+        ? statSection('Shield', 'emerald', `
+        <div class="grid grid-cols-3 gap-2">
+          ${numInput('meleeBlockRating', 'Melee Block', uStat.meleeBlockRating ?? 35, 5, 0, 100)}
+          ${numInput('missileBlockRating', 'Arrow Block', uStat.missileBlockRating ?? 35, 5, 0, 100)}
+          ${numInput('bracingPermille', 'Bracing (‰)', uStat.bracingPermille ?? 1000, 100, 0, 6000)}
+          ${hasLong ? numInput('antiChargePermille', 'Anti-Charge', uStat.antiChargePermille ?? 0, 100, 0, 6000) : ''}
         </div>
-      </div>
+      `)
+        : ''}
 
       <!-- Worker Resource Gathering & Doorway Entry -->
       ${

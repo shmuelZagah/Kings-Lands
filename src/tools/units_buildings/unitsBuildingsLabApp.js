@@ -20,6 +20,7 @@
 
 import { bindBuildingRulesPanel } from './buildingRulesPanel.js';
 import { bindIconControls } from './iconPicker.js';
+import { installHoverTips } from './hoverTips.js';
 import { openHitboxLab } from '../hitbox/hitboxLab.js';
 import { ANIMATION_LAB_NAME, UNITS_BUILDINGS_LAB_NAME, HEROES_LAB_NAME } from '../../data/labNames.js';
 import { dataRegistry, DEFAULT_BASE_CHAR_ID } from '../../data/dataRegistry.js';
@@ -1404,6 +1405,7 @@ export class UnitsBuildingsLabApp {
       });
     });
 
+    installHoverTips(rightEl);
     rightEl?.querySelectorAll('[data-unit-field]').forEach((inp) => {
       inp.addEventListener('input', () => {
         const pathStr = inp.getAttribute('data-unit-field');
@@ -1411,8 +1413,19 @@ export class UnitsBuildingsLabApp {
         if (!Number.isFinite(val)) return;
         const uStat = this.stateManager.unitStatsData.units[this.selectedUnitId];
         if (!uStat) return;
-        setNestedField(uStat, pathStr, val);
+        // Duration fields are typed in seconds and stored as sim ticks.
+        const unitScale = Number(inp.getAttribute('data-unit-scale')) || 1;
+        const stored = unitScale !== 1 ? Math.max(1, Math.round(val * unitScale)) : val;
+        if (pathStr === 'radiusMeters') {
+          if (val <= 0) return;
+          // Size drives the model too: its scale (and the selection circle inside it) follows the same ratio.
+          const vis = this.stateManager.unitsVisualsData?.units?.[this.selectedUnitId];
+          const before = Number(uStat.radiusMeters) || 0.57;
+          if (vis && before > 0) vis.scale = Math.round((Number(vis.scale ?? 1) * (val / before)) * 10000) / 10000;
+        }
+        setNestedField(uStat, pathStr, stored);
         this.stateManager.scheduleSave();
+        if (pathStr === 'radiusMeters') this._spawnPreview3D?.();
       });
     });
   }
