@@ -22,7 +22,15 @@ const yawToIdx = (rad) => (Math.round((Number(rad) || 0) / TAU * 1024) & ANGLE_M
  * placement: { xFx, zFx, yawIdx (0..1023, same turn direction as three.js rotation.y), rotX, rotZ (radians, optional tilt of the placed object), scale (float), baseYFx }
  */
 export function footprintFromCollider(c, placement) {
-  const sc = Math.max(1, Math.round((Number(placement.scale) || 1) * FX_ONE));
+  let sc = Math.max(1, Math.round((Number(placement.scale) || 1) * FX_ONE));
+  // optional per-axis stretch (placement.scaleXYZ = multipliers on top of `scale`, object axes). All equal -> plain uniform scale.
+  const kk = Array.isArray(placement.scaleXYZ) ? placement.scaleXYZ : null;
+  const axisFx = (i) => Math.max(1, Math.round((Number(placement.scale) || 1) * (Number(kk?.[i]) || 1) * FX_ONE));
+  const sxFx = kk ? axisFx(0) : sc;
+  const syFx = kk ? axisFx(1) : sc;
+  const szFx = kk ? axisFx(2) : sc;
+  const stretched = !(sxFx === syFx && syFx === szFx);
+  if (!stretched) sc = sxFx;
   const pc = fxCos(placement.yawIdx | 0);
   const ps = fxSin(placement.yawIdx | 0);
   const pxFx = Math.round(c.pos[0] * FX_ONE) | 0;
@@ -32,16 +40,20 @@ export function footprintFromCollider(c, placement) {
   const offZ = (-mulDiv(pxFx, ps, FX_ONE) + mulDiv(pzFx, pc, FX_ONE)) | 0;
   const circle = c.shape === 'circle';
   const placeTilt = Boolean(placement.rotX || placement.rotZ);
-  if (placeTilt || (!circle && (c.rotX || c.rotZ))) return tiltedFootprint(c, placement, sc, pxFx, pyFx, pzFx);
-  const hxFx = mulDiv(Math.round((c.size[0] / 2) * FX_ONE) | 0, sc, FX_ONE) | 0;
-  const hzFx = circle ? hxFx : mulDiv(Math.round((c.size[2] / 2) * FX_ONE) | 0, sc, FX_ONE) | 0;
-  const halfHFx = mulDiv(Math.round((c.size[1] / 2) * FX_ONE) | 0, sc, FX_ONE) | 0;
-  const midYFx = ((placement.baseYFx | 0) + mulDiv(pyFx, sc, FX_ONE)) | 0;
+  const lxs = mulDiv(pxFx, sxFx, FX_ONE) | 0;   // local offset stretched per axis, then turned by the object's yaw
+  const lzs = mulDiv(pzFx, szFx, FX_ONE) | 0;
+  const offXs = (mulDiv(lxs, pc, FX_ONE) + mulDiv(lzs, ps, FX_ONE)) | 0;
+  const offZs = (-mulDiv(lxs, ps, FX_ONE) + mulDiv(lzs, pc, FX_ONE)) | 0;
+  if (placeTilt || (!circle && (c.rotX || c.rotZ))) return tiltedFootprint(c, placement, sc, pxFx, pyFx, pzFx, stretched ? [sxFx, syFx, szFx] : null);
+  const hxFx = mulDiv(Math.round((c.size[0] / 2) * FX_ONE) | 0, sxFx, FX_ONE) | 0;
+  const hzFx = circle ? Math.max(hxFx, mulDiv(Math.round((c.size[0] / 2) * FX_ONE) | 0, szFx, FX_ONE) | 0) : mulDiv(Math.round((c.size[2] / 2) * FX_ONE) | 0, szFx, FX_ONE) | 0;
+  const halfHFx = mulDiv(Math.round((c.size[1] / 2) * FX_ONE) | 0, syFx, FX_ONE) | 0;
+  const midYFx = ((placement.baseYFx | 0) + mulDiv(pyFx, syFx, FX_ONE)) | 0;
   const yaw = (((placement.yawIdx | 0) + yawToIdx(c.rotY)) & ANGLE_MASK) | 0;
   return {
     circle,
-    cxFx: ((placement.xFx | 0) + mulDiv(offX, sc, FX_ONE)) | 0,
-    czFx: ((placement.zFx | 0) + mulDiv(offZ, sc, FX_ONE)) | 0,
+    cxFx: ((placement.xFx | 0) + (stretched ? offXs : mulDiv(offX, sc, FX_ONE))) | 0,
+    czFx: ((placement.zFx | 0) + (stretched ? offZs : mulDiv(offZ, sc, FX_ONE))) | 0,
     hxFx,
     hzFx,
     cosFx: fxCos(yaw),
@@ -62,7 +74,7 @@ const mul3 = (a, b) => {
 };
 
 /** A box with rotX / rotZ: world matrix R = Ry * Rx * Rz (three.js 'YXZ'). Fields are plain numbers derived from integer sin/cos, so every machine agrees. */
-function tiltedFootprint(c, placement, sc, pxFx, pyFx, pzFx) {
+function tiltedFootprint(c, placement, sc, pxFx, pyFx, pzFx, axes = null) {
   const eulerYXZ = (yi, xi, zi) => {
     const cy = cosF(yi), sy = sinF(yi), cx = cosF(xi), sx = sinF(xi), cz = cosF(zi), sz = sinF(zi);
     return mul3(mul3([cy, 0, sy, 0, 1, 0, -sy, 0, cy], [1, 0, 0, 0, cx, -sx, 0, sx, cx]), [cz, -sz, 0, sz, cz, 0, 0, 0, 1]);
@@ -72,12 +84,17 @@ function tiltedFootprint(c, placement, sc, pxFx, pyFx, pzFx) {
   const Rc = eulerYXZ(idx(c.rotY), circle ? 0 : idx(c.rotX), circle ? 0 : idx(c.rotZ));            // how the hitbox sits inside the object
   const R = mul3(Rp, Rc);
   // hitbox centre: object position + placement rotation applied to the (scaled) local offset
-  const offX = mulDiv(Math.round(Rp[0] * pxFx + Rp[1] * pyFx + Rp[2] * pzFx) | 0, sc, FX_ONE);
-  const offY = mulDiv(Math.round(Rp[3] * pxFx + Rp[4] * pyFx + Rp[5] * pzFx) | 0, sc, FX_ONE);
-  const offZ = mulDiv(Math.round(Rp[6] * pxFx + Rp[7] * pyFx + Rp[8] * pzFx) | 0, sc, FX_ONE);
-  const hx = mulDiv(Math.round((c.size[0] / 2) * FX_ONE) | 0, sc, FX_ONE);
-  const hy = mulDiv(Math.round((c.size[1] / 2) * FX_ONE) | 0, sc, FX_ONE);
-  const hz = mulDiv(Math.round((c.size[2] / 2) * FX_ONE) | 0, sc, FX_ONE);
+  const [ax0, ay0, az0] = axes || [sc, sc, sc];
+  const lpx = axes ? mulDiv(pxFx, ax0, FX_ONE) | 0 : pxFx;     // stretched placement: scale the local offset per axis first
+  const lpy = axes ? mulDiv(pyFx, ay0, FX_ONE) | 0 : pyFx;
+  const lpz = axes ? mulDiv(pzFx, az0, FX_ONE) | 0 : pzFx;
+  const post = axes ? FX_ONE : sc;
+  const offX = mulDiv(Math.round(Rp[0] * lpx + Rp[1] * lpy + Rp[2] * lpz) | 0, post, FX_ONE);
+  const offY = mulDiv(Math.round(Rp[3] * lpx + Rp[4] * lpy + Rp[5] * lpz) | 0, post, FX_ONE);
+  const offZ = mulDiv(Math.round(Rp[6] * lpx + Rp[7] * lpy + Rp[8] * lpz) | 0, post, FX_ONE);
+  const hx = mulDiv(Math.round((c.size[0] / 2) * FX_ONE) | 0, ax0, FX_ONE);
+  const hy = mulDiv(Math.round((c.size[1] / 2) * FX_ONE) | 0, ay0, FX_ONE);
+  const hz = mulDiv(Math.round((c.size[2] / 2) * FX_ONE) | 0, az0, FX_ONE);
   const centreX = ((placement.xFx | 0) + offX) | 0;
   const centreZ = ((placement.zFx | 0) + offZ) | 0;
   const centreY = ((placement.baseYFx | 0) + offY) | 0;
@@ -345,7 +362,7 @@ export function buildMapObstacleField(mapState, sampleGroundFx) {
     const xFx = Math.round((Number(p.x) || 0) * FX_ONE) | 0;
     const zFx = Math.round((Number(p.z) || 0) * FX_ONE) | 0;
     const baseYFx = ((sampleGroundFx ? sampleGroundFx(xFx, zFx) : 0) + Math.round((Number(p.yOffset) || 0) * FX_ONE)) | 0;
-    for (const fp of footprintsFromColliders(list, { xFx, zFx, yawIdx: yawToIdx(p.rotY), rotX: Number(p.rotX) || 0, rotZ: Number(p.rotZ) || 0, scale: Number(p.scale) || 1, baseYFx })) field.add(fp);
+    for (const fp of footprintsFromColliders(list, { xFx, zFx, yawIdx: yawToIdx(p.rotY), rotX: Number(p.rotX) || 0, rotZ: Number(p.rotZ) || 0, scale: Number(p.scale) || 1, scaleXYZ: Array.isArray(p.scaleXYZ) ? p.scaleXYZ : null, baseYFx })) field.add(fp);
   }
   return field;
 }

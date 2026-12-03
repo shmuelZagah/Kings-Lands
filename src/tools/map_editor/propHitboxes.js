@@ -64,7 +64,9 @@ export const propHitboxMethods = {
       holder.position.set(p.x, baseY, p.z);
       holder.rotation.order = 'YXZ';
       holder.rotation.set(Number(p.rotX) || 0, Number(p.rotY) || 0, Number(p.rotZ) || 0);
-      holder.scale.setScalar(Number(p.scale) || 1);
+      const sc = Number(p.scale) || 1;
+      const k = Array.isArray(p.scaleXYZ) ? p.scaleXYZ : [1, 1, 1];
+      holder.scale.set(sc * (Number(k[0]) || 1), sc * (Number(k[1]) || 1), sc * (Number(k[2]) || 1));   // per-axis stretch, same as the object
       g.add(holder);
       list.forEach((c, i) => {
         if (c.enabled === false) return;

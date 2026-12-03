@@ -92,6 +92,13 @@ export const placedObjectsMethods = {
     for (const key of ['yOffset', 'rotX', 'rotZ']) if (!d[key]) delete d[key];
   },
 
+  /** Adds `delta` to the scale of every axis (x 0 / y 1 / z 0.5 + 1 -> 1 / 2 / 1.5). `base` = the three scales before the change. */
+  _growAllAxes(d, base, delta) {
+    const cur = base.map((b) => Math.max(0.05, Math.round((b + delta) * 1000) / 1000));
+    if (cur[0] === cur[1] && cur[1] === cur[2]) { d.scale = cur[0]; delete d.scaleXYZ; }
+    else { const b = Number(d.scale) || 1; d.scaleXYZ = cur.map((c) => Math.round((c / b) * 10000) / 10000); }
+  },
+
   /** Moves an object type to another library category (shared with the animation lab). Works for objects not yet in the map too. */
   _setPropAssetCategory(assetId, category) {
     const cat = normalizeGlbCategory(category);
@@ -333,7 +340,8 @@ export const placedObjectsMethods = {
       const v = vals[a];
       return transformBarRow(g, a, { id: `po-${g}${a}`, range: rangeOf(g, a, v), value: Number(v).toFixed(g === 'rot' ? 1 : 2), attrs: `data-rig-tr="${g}" data-axis="${a}"`, disabled: locked(g, a) });
     }).join('')}</div>`;
-    return block('Position', 'pos', t.pos) + block('Rotation °', 'rot', t.rotDeg) + block('Scale', 'scl', t.scale);
+    const grow = isProp ? `<div class="mt-1 flex items-center gap-2 text-[11px] text-slate-300"><span class="w-24 shrink-0" title="Adds this number to the scale of X, Y and Z (each keeps its own value)">Add to all axes</span><input type="range" data-po-grow data-po-grow-bar min="-3" max="3" step="0.05" value="0" class="flex-1"><input type="number" data-po-grow data-po-grow-num step="0.05" value="0" class="w-16 rounded bg-slate-800 px-1 py-0.5 text-right"></div>` : '';
+    return block('Position', 'pos', t.pos) + block('Rotation °', 'rot', t.rotDeg) + block('Scale', 'scl', t.scale) + grow;
   },
 
   _renderRightPanel() {
@@ -584,6 +592,19 @@ export const placedObjectsMethods = {
       } else {
         i.addEventListener('change', () => { apply(); snapped = false; this._renderRightPanel(); });
       }
+    });
+    let growBase = null;
+    el.querySelectorAll('[data-po-grow]').forEach((i) => {
+      const isBar = i.hasAttribute('data-po-grow-bar');
+      i.addEventListener('input', () => {
+        if (!growBase) growBase = this._placedTransform(p).scale.slice();
+        const v = Number(i.value) || 0;
+        const other = el.querySelector(isBar ? '[data-po-grow-num]' : '[data-po-grow-bar]');
+        if (other) other.value = v;
+        edit((d) => this._growAllAxes(d, growBase, v));
+        this._syncPlacedFields(p);
+      });
+      i.addEventListener('change', () => { growBase = null; snapped = false; this._renderRightPanel(); });
     });
     on_(el, '[data-po-color]', 'input', (e) => edit((d) => { d.colorHex = e.target.value; }));
     on_(el, '[data-po-color]', 'change', () => { snapped = false; });

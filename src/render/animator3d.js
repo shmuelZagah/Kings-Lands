@@ -27,6 +27,11 @@ export {
   sampleKeyframeTrackInto
 };
 
+/** Playback speed limits for stretched attack clips: 10x slower .. 6x faster (only a guard against a zero / huge number). */
+export const ATTACK_STRETCH_MIN = 0.1;
+export const ATTACK_STRETCH_MAX = 6.0;
+const clampStretch = (v) => Math.min(ATTACK_STRETCH_MAX, Math.max(ATTACK_STRETCH_MIN, v));
+
 export class Animator3D {
   constructor(unitGroup, animationsCatalog, options = {}) {
     this.unitGroup = unitGroup;
@@ -286,7 +291,7 @@ export class Animator3D {
     L.holding = false;
     const clip = this.animations.keyframes?.[L.clipName];
     const tail = this.getActionTailSeconds(L.clipName);
-    L.speed = secondsToHit > 0 && tail > 0 ? Math.min(3.0, Math.max(0.5, tail / secondsToHit)) : 1.0;
+    L.speed = secondsToHit > 0 && tail > 0 ? clampStretch(tail / secondsToHit) : 1.0;
     if (!clip) L.active = false;
   }
 
@@ -301,7 +306,8 @@ export class Animator3D {
     const clip = this.animations.keyframes?.[clipName];
     if (!clip) return false;
     const hitSeconds = this.getActionHitFraction(clipName) * (clip.duration || 0.85);
-    const speed = secondsToHit > 0 ? Math.min(3.0, Math.max(0.5, hitSeconds / secondsToHit)) : 1.0;
+    // The whole clip is stretched (or squeezed) so its hit lands exactly at secondsToHit - the follow-through scales with it, so a long attack length is not followed by idle.
+    const speed = secondsToHit > 0 ? clampStretch(hitSeconds / secondsToHit) : 1.0;
     return this.playAction(clipName, { ...options, restart: true, speed });
   }
 

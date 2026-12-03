@@ -66,30 +66,34 @@ export function hasColliders(list) {
  */
 export function colliderWorldFootprint(c, placement = {}) {
   const s = Math.max(0.01, num(placement.scale, 1));
+  const k = Array.isArray(placement.scaleXYZ) ? placement.scaleXYZ : [1, 1, 1];
+  const sx = s * Math.max(0.01, num(k[0], 1));
+  const sy = s * Math.max(0.01, num(k[1], 1));
+  const sz = s * Math.max(0.01, num(k[2], 1));
   const rot = num(placement.rotY, 0);
   const cos = Math.cos(rot);
   const sin = Math.sin(rot);
   const [px, py, pz] = c.pos;
-  const cx = num(placement.x, 0) + (px * cos + pz * sin) * s;
-  const cz = num(placement.z, 0) + (-px * sin + pz * cos) * s;
+  const cx = num(placement.x, 0) + (px * sx * cos + pz * sz * sin);
+  const cz = num(placement.z, 0) + (-px * sx * sin + pz * sz * cos);
   const rx = c.rotX || 0;
   const rz = c.rotZ || 0;
   // vertical half extent of a (possibly tilted) box: |row y of Rx*Rz| . half sizes
   const halfH = c.shape === 'circle' || (!rx && !rz)
-    ? (c.size[1] / 2) * s
-    : (Math.abs(Math.cos(rx) * Math.sin(rz)) * c.size[0] / 2 + Math.abs(Math.cos(rx) * Math.cos(rz)) * c.size[1] / 2 + Math.abs(Math.sin(rx)) * c.size[2] / 2) * s;
+    ? (c.size[1] / 2) * sy
+    : (Math.abs(Math.cos(rx) * Math.sin(rz)) * c.size[0] / 2 + Math.abs(Math.cos(rx) * Math.cos(rz)) * c.size[1] / 2 + Math.abs(Math.sin(rx)) * c.size[2] / 2) * sy;
   const baseY = num(placement.baseY, 0);
   return {
     shape: c.shape,
     cx,
     cz,
-    hx: (c.size[0] / 2) * s,
-    hz: (c.shape === 'circle' ? c.size[0] / 2 : c.size[2] / 2) * s,
+    hx: c.shape === 'circle' ? (c.size[0] / 2) * Math.max(sx, sz) : (c.size[0] / 2) * sx,
+    hz: (c.shape === 'circle' ? (c.size[0] / 2) * Math.max(sx, sz) : (c.size[2] / 2) * sz),
     yaw: rot + c.rotY,
     rotX: rx,
     rotZ: rz,
-    minY: baseY + py * s - halfH,
-    maxY: baseY + py * s + halfH
+    minY: baseY + py * sy - halfH,
+    maxY: baseY + py * sy + halfH
   };
 }
 
