@@ -69,6 +69,7 @@ const EVENT_CLASS = {
 const EASING_CLASS = { 'ease-in-out': 'bg-purple-400', linear: 'bg-slate-400' };
 const PROP_LABEL = { rot: 'Rotation', pos: 'Position' };
 const BTN_DISABLED = 'disabled:opacity-40 disabled:cursor-not-allowed';
+const MENU_ITEM = 'w-full rounded px-2 py-1 text-left text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed';
 const T_BTN = 'flex h-7 w-7 items-center justify-center rounded border border-slate-600 bg-slate-800 text-slate-200 hover:bg-slate-700';
 
 const SVG = (inner, extra = '') => `<svg viewBox="0 0 16 16" class="h-4 w-4 ${extra}" fill="currentColor" aria-hidden="true">${inner}</svg>`;
@@ -151,16 +152,31 @@ export const timelineSheetAndPointerMethods = {
 
         <div id="tl-body" class="${this.minimized ? 'hidden' : 'flex'} flex-col gap-2">
           <div class="flex flex-wrap items-center gap-1.5">
+            <div class="relative">
+              <button id="tl-btn-tools" type="button" class="rounded bg-sky-700 hover:bg-sky-600 border border-sky-400/60 px-3 py-1 font-bold text-white" title="Editing tools for this animation">🛠 Tools ▾</button>
+              <div id="tl-tools-menu" class="hidden absolute left-0 bottom-full mb-1 z-50 w-72 flex-col gap-0.5 rounded-lg border border-slate-600 bg-slate-900 p-1.5 text-[12px] shadow-2xl">
+                <div class="px-2 pt-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Edit</div>
+                <button id="tl-btn-edit-keys" type="button" ${keyable ? '' : 'disabled'} class="${MENU_ITEM}" title="Move / rotate all selected keyframes together (right-click a keyframe works too)">✎ Edit selected keyframes…</button>
+                <button id="tl-btn-reset-joint" type="button" ${keyable ? '' : 'disabled'} class="${MENU_ITEM}" title="Put the selected joint back to its rest pose">↺ Reset joint</button>
+                <button id="tl-btn-clear-all" type="button" ${keyable ? '' : 'disabled'} class="${MENU_ITEM} text-rose-300" title="Remove every keyframe of THIS animation (events stay)">🗑 Clear all keyframes</button>
+                <div class="px-2 pt-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Loop &amp; mirror</div>
+                <button id="tl-btn-close-loop" type="button" ${keyable ? '' : 'disabled'} class="${MENU_ITEM}" title="Make the last frame equal the first frame, so the clip loops without a jump">⟲ Close loop</button>
+                <button id="tl-btn-mirror" type="button" ${keyable ? '' : 'disabled'} class="${MENU_ITEM}" title="Copy the selected joint's animation to its other side (${this.isBuildingSession ? 'Door leaf L ↔ Door leaf R' : 'arm_L ↔ arm_R'}), mirrored. Shift+click: the whole side">⇋ Mirror to other side</button>
+                <div class="px-2 pt-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Fix</div>
+                <button id="tl-btn-ground-feet" type="button" ${keyable && this.callbacks.getSkinnedDef?.() ? '' : 'disabled'} class="${MENU_ITEM}" title="Lift / lower the body so the lowest foot touches the ground (rigged characters)">⤓ Ground feet</button>
+                <div class="px-2 pt-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Events</div>
+                <div class="flex items-center gap-1 px-1">
+                  <select id="tl-event-type" ${eventsOk ? '' : 'disabled'} class="min-w-0 flex-1 rounded bg-slate-800 border border-slate-600 px-2 py-1 text-amber-200 ${BTN_DISABLED}">
+                    <option value="hit">hit</option><option value="release">release</option><option value="footstep">footstep</option><option value="sound">sound</option><option value="effect">effect</option><option value="swap">swap</option><option value="hold">hold (aim pose)</option>
+                  </select>
+                  <button id="tl-btn-add-event" type="button" ${eventsOk ? '' : 'disabled'} class="rounded bg-amber-600/90 hover:bg-amber-500 px-2 py-1 font-semibold text-slate-950 ${BTN_DISABLED}">Add</button>
+                </div>
+                <div class="px-2 pt-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Animation</div>
+                <button id="tl-btn-restart-anim" type="button" class="${MENU_ITEM}" title="Reset this clip to the default">⟳ Restart animation (default)</button>
+              </div>
+            </div>
             <button id="tl-btn-del" ${keyable ? '' : 'disabled'} class="rounded bg-slate-800 hover:bg-rose-900/80 border border-slate-600 px-3 py-1 text-slate-200 ${BTN_DISABLED}" title="Delete the selected keyframes / event (Del)">Delete</button>
-            <button id="tl-btn-reset-joint" ${keyable ? '' : 'disabled'} class="rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 px-3 py-1 text-slate-200 ${BTN_DISABLED}" title="Put the selected joint back to its rest pose">Reset Joint</button>
             <div class="h-4 w-px bg-slate-700 mx-1"></div>
-            <select id="tl-event-type" ${eventsOk ? '' : 'disabled'} class="rounded bg-slate-800 border border-slate-600 px-2 py-1 text-amber-200 ${BTN_DISABLED}">
-              <option value="hit">hit</option><option value="release">release</option><option value="footstep">footstep</option><option value="sound">sound</option><option value="effect">effect</option><option value="swap">swap</option><option value="hold">hold (aim pose)</option>
-            </select>
-            <button id="tl-btn-add-event" ${eventsOk ? '' : 'disabled'} class="rounded bg-amber-600/90 hover:bg-amber-500 px-2 py-1 font-semibold text-slate-950 ${BTN_DISABLED}">Add Event</button>
-            <div class="h-4 w-px bg-slate-700 mx-1"></div>
-            <button id="tl-btn-close-loop" ${keyable ? '' : 'disabled'} class="rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2 py-1 text-slate-200 ${BTN_DISABLED}" title="Make the last frame equal the first frame, so the clip loops without a jump">Close loop</button>
-            <button id="tl-btn-mirror" ${keyable ? '' : 'disabled'} class="rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2 py-1 text-slate-200 ${BTN_DISABLED}" title="Copy the selected joint's animation to its other side (${this.isBuildingSession ? 'Door leaf L ↔ Door leaf R' : 'arm_L ↔ arm_R'}), mirrored. Shift+click = every joint on that side">Mirror L↔R</button>
             <div class="flex items-center gap-0.5" title="Timeline zoom (Ctrl + mouse wheel)">
               <button id="tl-zoom-out" class="${T_BTN}">−</button>
               <span id="tl-zoom-label" class="mono w-8 text-center text-slate-300">${this.zoom.toFixed(this.zoom % 1 ? 1 : 0)}x</span>
@@ -171,7 +187,6 @@ export const timelineSheetAndPointerMethods = {
             <label class="flex items-center gap-1 cursor-pointer text-slate-300" title="Hide joints that have no animated property">
               <input id="tl-only-animated" type="checkbox" ${this.onlyAnimated ? 'checked' : ''} class="accent-sky-400" /> Show only animated
             </label>
-            <button id="tl-btn-restart-anim" class="ml-auto rounded bg-slate-700 hover:bg-slate-600 border border-slate-500 px-3 py-1 font-bold text-slate-200" title="Reset this clip to the default">Restart Anim</button>
           </div>
 
           <div id="tl-sheet" class="max-h-[30vh] overflow-auto rounded border border-slate-800 bg-slate-950/90">
@@ -193,6 +208,7 @@ export const timelineSheetAndPointerMethods = {
       onlyAnimated: q('#tl-only-animated'),
       sheet: q('#tl-sheet'), rows: q('#tl-rows'),
       closeLoop: q('#tl-btn-close-loop'), mirror: q('#tl-btn-mirror'),
+      tools: q('#tl-btn-tools'), toolsMenu: q('#tl-tools-menu'), editKeys: q('#tl-btn-edit-keys'), clearAll: q('#tl-btn-clear-all'), groundFeet: q('#tl-btn-ground-feet'),
       zoomIn: q('#tl-zoom-in'), zoomOut: q('#tl-zoom-out'), zoomFit: q('#tl-zoom-fit'), zoomLabel: q('#tl-zoom-label')
     };
 
@@ -297,6 +313,7 @@ export const timelineSheetAndPointerMethods = {
     el.addEvent.addEventListener('click', () => this.addEvent(el.eventType.value));
     el.restart.addEventListener('click', () => this.callbacks.onRestartAnim?.(this.activeBaseName));
 
+    this._bindToolsUI();
     el.rows.addEventListener('pointerdown', (e) => this._onRowsPointerDown(e));
     el.rows.addEventListener('click', (e) => this._onRowsClick(e));
   },

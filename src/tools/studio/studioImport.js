@@ -114,6 +114,11 @@ export const studioImportMethods = {
           slot: guessAnimationSlot(a.name) || (info.animations.length === 1 ? guessAnimationSlot(stem) : '') || '',
           rootMotionMode: 'bob_only'
         }));
+        if (st.kind === 'animations') {   // onto an existing unit: a guessed slot this unit can't play becomes "Ignore"
+          let ok = null;
+          try { ok = new Set([...(this._actionList?.().list || []), ...(this._moveList?.() || [])]); } catch { ok = null; }
+          if (ok?.size) for (const c of st.clipMaps) if (c.slot && !ok.has(c.slot)) c.slot = '';
+        }
       }
     } catch (e) {
       if (token !== this._impInspectToken) return;
@@ -272,6 +277,7 @@ export const studioImportMethods = {
               </select>
             </label>
             <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-flip" class="accent-sky-400" ${st.flip ? 'checked' : ''} /> <span class="text-slate-300">Animation faces backwards → turn 180°</span></label>
+            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-ground" class="accent-sky-400" ${st.groundFeet !== false ? 'checked' : ''} /> <span class="text-slate-300">Snap feet to ground (walk / run)</span></label>
           </div>
           ${this._clipMappingRowsHtml(st, inp)}
         ` : ''}
@@ -349,7 +355,7 @@ export const studioImportMethods = {
     const bindInput = (sel, key, num = false) => q(sel)?.addEventListener('input', (e) => { st[key] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; if (num) st[key] = e.target.value; });
     bindInput('#imp-name', 'name'); bindInput('#imp-size', 'size', true); bindInput('#imp-scale', 'scale', true);
     q('#imp-custom')?.addEventListener('change', (e) => { st.custom = e.target.value; rerender(); });
-    for (const [sel, key] of [['#imp-skirts', 'skirts'], ['#imp-flip', 'flip'], ['#imp-equip', 'equip']]) q(sel)?.addEventListener('change', (e) => { st[key] = e.target.checked; });
+    for (const [sel, key] of [['#imp-skirts', 'skirts'], ['#imp-flip', 'flip'], ['#imp-equip', 'equip'], ['#imp-ground', 'groundFeet']]) q(sel)?.addEventListener('change', (e) => { st[key] = e.target.checked; });
     q('#imp-anim-scope')?.addEventListener('change', (e) => { st.animScope = e.target.value; });
     q('#imp-slot')?.addEventListener('change', (e) => { st.slot = e.target.value; st.size = ''; rerender(); });
     q('#imp-sides')?.addEventListener('change', (e) => { st.sides = e.target.value; });
@@ -431,7 +437,8 @@ export const studioImportMethods = {
         slotByKey.set(key, slot);
         return key;
       },
-      rotateYDeg
+      rotateYDeg,
+      groundFeet: this._imp?.groundFeet !== false
     }) || {};
     const imported = Object.entries(clips).map(([key, clip]) => ({
       key,

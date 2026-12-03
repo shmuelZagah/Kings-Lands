@@ -145,7 +145,7 @@ export function clipExists(anims, base, name) {
   if (!anims || !name) return false;
   if (isMoveClip(base)) {
     const kf = anims.keyframes?.[name];
-    if (kf && kf.tracks && Object.keys(kf.tracks).length > 0) return true;
+    if (kf && kf.tracks && (Object.keys(kf.tracks).length > 0 || kf.cleared === true)) return true;   // `cleared`: the user emptied it on purpose
     if (anims.procedural?.[name]) return true;
     return false;
   }

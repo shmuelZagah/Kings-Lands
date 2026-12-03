@@ -79,6 +79,7 @@ export const studioControlsAndLoopMethods = {
     this.timelineEditor = new TimelineEditor(mount, this.unitsData.animations, {
       isBuildingMode: () => this.entityCategory === 'buildings' || Boolean(this.unitsData.units?.[this.currentUnitId]?.isBuildingEntity),
       isSkinnedUnit: () => this.unitsData.units?.[this.currentUnitId]?.type === 'skinned_3d',
+      getSkinnedDef: () => { const u = this.unitsData.units?.[this.currentUnitId]; return u?.type === 'skinned_3d' && u.skeleton?.bones ? u : null; },
       hasKeyframeClip: (base) => {
         const c = this._readKeyframeClip(this._lvBase(base));
         return Boolean(c?.tracks && Object.keys(c.tracks).length > 0);

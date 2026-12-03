@@ -613,3 +613,5 @@ export class TimelineEditor {
 
 import { timelineSheetAndPointerMethods } from './timelineSheetAndPointer.js';
 Object.assign(TimelineEditor.prototype, timelineSheetAndPointerMethods);
+import { timelineToolsMethods } from './timelineTools.js';
+Object.assign(TimelineEditor.prototype, timelineToolsMethods);
