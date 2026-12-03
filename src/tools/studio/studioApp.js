@@ -35,7 +35,7 @@ import { UnitsBuildingsStateManager } from '../units_buildings/unitsBuildingsSta
 import { buildBuildingsStudioViewData, BUILDING_STUDIO_CLIPS } from '../units_buildings/buildingStudioAdapter.js';
 import { InspectorPanel } from './inspectorPanel.js';
 import { ACTION_CLIPS, clipNameFor, getCombatBase, getLocomotionBase, resolveClip, resolveClipVariants, variantIndexOf, withVariantIndex } from './clipResolver.js';
-import { EQUIPMENT_SOCKETS, HAND_SOCKETS, STOW_SOCKETS, STOW_DEFAULTS, MAIN_LOADOUT, asLoadout, restow, equipmentOf, grantedActions, isDualWield, isTwoHanded, loadoutsOf, lockedHand, weaponTypeOf } from './weaponRules.js';
+import { EQUIPMENT_SOCKETS, HAND_SOCKETS, STOW_SOCKETS, STOW_DEFAULTS, MAIN_LOADOUT, asLoadout, restow, equipmentOf, grantedActions, isDualWield, isTwoHanded, loadoutsOf, lockedHand, weaponTypeOf, weaponTypeDefOf } from './weaponRules.js';
 import { runHealthCheck } from './healthCheck.js';
 import { createPortraitStudio, canvasToPngBytes, makeZip, downloadBytes, PORTRAIT_DEFAULTS } from './portraitRenderer.js';
 import * as KT from './keyTracks.js';
@@ -45,15 +45,7 @@ import { filterStudioEntitiesForFaction } from '../labSync.js';
 import { RIG_COLLAPSE_STORAGE_KEY, topLevelSelectedPartIds } from './buildingPartsOutliner.js';
 import { isPartEffectivelyActive } from '../../data/buildingParts.js';
 
-const ALLOWED_EQUIPMENT = {
-  weapon_socket_R: ['sword', 'ravan_prince_sword', 'king_sovereign_sword', 'sisnat_double_axe', 'spear', 'pike', 'worker_hammer', 'javelin', 'bow', 'crossbow', 'ballista_crossbow', 'wizard_staff'],
-  weapon_socket_L: ['shield', 'tower_shield', 'royal_crest_shield', 'round_buckler', 'kite_shield', 'bow', 'wizard_tome'],
-  head: ['helmet_iron', 'helmet_leather', 'hood', 'king_engraved_crown', 'sisnat_war_helm', 'wizard_hat'],
-  torso: ['cape', 'surcoat', 'sisnat_chest_armor']
-};
 const MAX_ARENA_GROUPS = 4;   // per side, so the scene stays on screen
-const HAND_WEAPONS = ['sword', 'ravan_prince_sword', 'king_sovereign_sword', 'sisnat_double_axe', 'wizard_staff', 'spear', 'pike', 'worker_hammer', 'javelin', 'bow', 'crossbow', 'ballista_crossbow'];
-const RANGED_WEAPONS = ['bow', 'crossbow', 'javelin'];
 
 const DELTA_EPS = 1e-4;
 const round4 = (v) => Math.round(v * 1e4) / 1e4 + 0;   // "+ 0" turns -0 into 0
@@ -771,6 +763,14 @@ export class StudioApp {
               ${gizmoToolsHtml({ keys: { translate: 'W', rotate: 'E', scale: 'R' }, hideScale: true, scaleTitle: 'Scale (R) - Rig mode only: changes the size of the part' })}
               <div class="my-0.5 h-px bg-slate-700"></div>
               <button type="button" id="st-toggle-bones" data-testid="toggle-bones-btn" title="Show / hide skeleton bones overlay (B)" class="flex h-8 w-8 items-center justify-center rounded text-xs font-bold text-slate-300 hover:bg-slate-800 transition">🦴</button>
+              <div id="st-gear-capture-sep" class="hidden my-0.5 h-px bg-slate-700"></div>
+              <button type="button" id="st-gear-capture" class="hidden h-8 w-8 items-center justify-center rounded text-slate-200 hover:bg-sky-600 transition" title="Capture picture"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+            </div>
+            <div id="st-gear-gallery" class="hidden absolute left-16 top-3 bottom-3 z-10 w-56 flex-col rounded-lg border border-slate-700 bg-slate-900/95 text-xs shadow-xl"></div>
+            <div id="st-gear-alone-bar" class="hidden absolute left-1/2 top-3 z-10 -translate-x-1/2 items-center gap-2 rounded-lg border border-sky-500/50 bg-slate-900/95 px-3 py-1.5 text-xs text-slate-200">
+              <span id="st-gear-alone-name" class="font-bold text-sky-300"></span>
+              <button type="button" id="st-gear-alone-reset" class="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-800" title="Forget the captured picture and use the automatic one">Auto picture</button>
+              <button type="button" id="st-gear-alone-back" class="rounded bg-sky-500 px-2 py-0.5 font-bold text-slate-950 hover:bg-sky-400">Back to unit</button>
             </div>
             <div id="st-inspector-mount" class="absolute top-3 right-3 bottom-3 z-10 hidden pointer-events-none flex flex-col items-end"></div>
 
@@ -914,8 +914,18 @@ export class StudioApp {
   _getDefaultEventSocket(type) {
     const equipment = this._eq();
     const prefabs = this.unitsData.prefabs || {};
-    const kindOf = (id) => prefabs[id]?.kind || (RANGED_WEAPONS.includes(id) ? 'ranged' : HAND_WEAPONS.includes(id) ? 'melee' : '');
-    const pick = (test) => EQUIPMENT_SOCKETS.find((s) => equipment[s]?.prefab && test(kindOf(equipment[s].prefab)));
+    const wtData = this.unitsData?.weaponTypes || dataRegistry.getWeaponTypesData();
+    const kindOf = (entry) => {
+      const id = entry?.prefab;
+      const tDef = weaponTypeDefOf(entry?.weaponType || (id ? prefabs[id]?.weaponType : null), wtData);
+      if (tDef) {
+        if (tDef.isRanged) return 'ranged';
+        if ((tDef.parameterGroups || []).includes('melee')) return 'melee';
+      }
+      return (id && prefabs[id]?.kind) || '';
+    };
+    const pick = (test) =>
+      EQUIPMENT_SOCKETS.find((s) => (equipment[s]?.prefab || equipment[s]?.weaponType) && test(kindOf(equipment[s])));
     if (type === 'release') return pick((k) => k === 'ranged') || 'weapon_socket_R';
     return pick((k) => k === 'melee' || k === 'ranged') || 'weapon_socket_R';
   }
@@ -969,6 +979,7 @@ export class StudioApp {
   }
 
   _spawnStudioUnit() {
+    if (this._viewAlone) this._exitViewAlone();
     this._restoreColorPreview();
     if (this.currentUnitGroup) {
       this.studioPedestalGroup.remove(this.currentUnitGroup);
@@ -1687,10 +1698,12 @@ export class StudioApp {
 import { studioGearAndPoseMethods } from './studioGearAndPose.js';
 import { studioControlsAndLoopMethods } from './studioControlsAndLoop.js';
 import { studioImportMethods } from './studioImport.js';
+import { studioGearGalleryMethods } from './studioGearGallery.js';
 
 Object.assign(
   StudioApp.prototype,
   studioGearAndPoseMethods,
   studioControlsAndLoopMethods,
-  studioImportMethods
+  studioImportMethods,
+  studioGearGalleryMethods
 );

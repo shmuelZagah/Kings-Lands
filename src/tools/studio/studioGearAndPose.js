@@ -73,7 +73,8 @@ import { HeroStateManager, getHeroSpellClipBases, findSpellDef, invalidateHeroPo
 import { InspectorPanel } from './inspectorPanel.js';
 import { ACTION_CLIPS, MOVE_CLIPS, clipNameFor, getCombatBase, resolveClip, resolveClipVariants, variantIndexOf, withVariantIndex } from './clipResolver.js';
 import { BUILDING_STUDIO_CLIPS } from '../units_buildings/buildingStudioAdapter.js';
-import { EQUIPMENT_SOCKETS, HAND_SOCKETS, STOW_SOCKETS, STOW_DEFAULTS, MAIN_LOADOUT, asLoadout, restow, equipmentOf, grantedActions, isDualWield, isTwoHanded, loadoutsOf, lockedHand, weaponTypeOf } from './weaponRules.js';
+import { dataRegistry } from '../../data/dataRegistry.js';
+import { EQUIPMENT_SOCKETS, HAND_SOCKETS, STOW_SOCKETS, getStowDefault, MAIN_LOADOUT, asLoadout, restow, equipmentOf, grantedActions, isDualWield, isTwoHanded, loadoutsOf, lockedHand, weaponTypeOf, resolveWeaponTypeId, weaponTypesList } from './weaponRules.js';
 import { runHealthCheck } from './healthCheck.js';
 import { createPortraitStudio, canvasToPngBytes, makeZip, downloadBytes, PORTRAIT_DEFAULTS } from './portraitRenderer.js';
 import * as KT from './keyTracks.js';
@@ -87,15 +88,7 @@ import {
 import { createClipVariation, deleteClipVariation, ensureKeyframeClip, ensureProceduralClip, readClipName } from './clipEditing.js';
 import { FACTION_TEAM_COLORS, getFactions, getFactionLabel, getFactionColors, isSharedUnitsFaction, applySkinColors, disposeVisual, ownMaterial } from './skinUtils.js';
 
-const ALLOWED_EQUIPMENT = {
-  weapon_socket_R: ['sword', 'ravan_prince_sword', 'king_sovereign_sword', 'sisnat_double_axe', 'spear', 'pike', 'worker_hammer', 'javelin', 'bow', 'crossbow', 'wizard_staff'],
-  weapon_socket_L: ['shield', 'tower_shield', 'royal_crest_shield', 'round_buckler', 'kite_shield', 'bow', 'wizard_tome'],
-  head: ['helmet_iron', 'helmet_leather', 'hood', 'king_engraved_crown', 'sisnat_war_helm', 'wizard_hat'],
-  torso: ['cape', 'surcoat', 'sisnat_chest_armor']
-};
 const MAX_ARENA_GROUPS = 4;   // per side, so the scene stays on screen
-const HAND_WEAPONS = ['sword', 'ravan_prince_sword', 'king_sovereign_sword', 'sisnat_double_axe', 'wizard_staff', 'spear', 'pike', 'worker_hammer', 'javelin', 'bow', 'crossbow'];
-const RANGED_WEAPONS = ['bow', 'crossbow', 'javelin'];
 
 const DELTA_EPS = 1e-4;
 const round4 = (v) => Math.round(v * 1e4) / 1e4 + 0;   // "+ 0" turns -0 into 0
@@ -1858,9 +1851,19 @@ export const studioGearAndPoseMethods = {
 
     const activeRace = unitDefNow?.race || this.currentFaction;
     const sideSuffix = (name) => /_(FL|FR|BL|BR|R|L)$/.exec(String(name || ""))?.[1] || "";
+    const wtData = this.unitsData?.weaponTypes || dataRegistry.getWeaponTypesData();
+    const assignedHandType = (joint) => {
+      const entry = eq[joint];
+      if (!entry) return "";
+      if (entry.weaponType) return resolveWeaponTypeId(entry.weaponType, wtData) || "";
+      if (entry.prefab && prefabs[entry.prefab]) return weaponTypeOf(prefabs[entry.prefab], wtData) || "";
+      return "";
+    };
 
     const items = (slot, joint) => {
       const jSide = sideSuffix(joint);
+      const handWt = (this.entityCategory === "units" && slot === "hand") ? assignedHandType(joint) : "";
+      if (this.entityCategory === "units" && slot === "hand" && !handWt) return [];
       return Object.keys(prefabs).filter((id) => {
         const pf = prefabs[id];
         const pfSlot = this._prefabSlot(pf);
@@ -1870,6 +1873,9 @@ export const studioGearAndPoseMethods = {
           return otherSetWeaponIds.has(id);
         }
         if (pfSlot !== slot) return false;
+        if (slot === "hand" && this.entityCategory === "units") {
+          return weaponTypeOf(pf, wtData) === handWt;
+        }
         if (slot === "hand" && this.entityCategory === "heroes" && unitDefNow?.isHero) {
           const hClass = unitDefNow.heroClass || "warrior";
           const isSet1 = this.currentLoadout === MAIN_LOADOUT;
@@ -1912,6 +1918,7 @@ export const studioGearAndPoseMethods = {
       });
     };
 
+    this._gearItemsFor = (slot, joint) => items(slot, joint);
     const rowLabelFor = (joint, slot) => {
       if (joint === "weapon_socket_R") return SLOT_LABEL.hand_R;
       if (joint === "weapon_socket_L") return SLOT_LABEL.hand_L;
@@ -1937,20 +1944,35 @@ export const studioGearAndPoseMethods = {
     const html = rows.map(({ joint, slot }) => {
       const list = items(slot, joint);
       const cur = eq[joint]?.prefab || "";
-      const isHandLockedInUnitMode = isUnitMode && slot === "hand";
-      const isLocked = joint === locked || isHandLockedInUnitMode;
+      const handTypeForJoint = (isUnitMode && slot === "hand") ? assignedHandType(joint) : "";
+      const isEmptyHandInUnitMode = isUnitMode && slot === "hand" && !handTypeForJoint;
+      const isLocked = joint === locked || isEmptyHandInUnitMode;
       const partner = this._pairedCounterpartJoint(joint);
       const on = joint === sel || partner === sel || (this.gripJoint && (joint === this.gripJoint || partner === this.gripJoint));
-      const options = isHandLockedInUnitMode
-        ? `<option value="${cur}" selected>${cur ? this._friendlyPrefabLabel(cur, prefabs[cur]) : "(Empty — Set in Units Lab)"}</option>`
-        : `<option value="">${list.length ? "(None / Empty)" : "(No items)"}</option>` +
-          list
-            .map((id) => `<option value="${id}" ${id === cur ? "selected" : ""}>${this._friendlyPrefabLabel(id, prefabs[id])}</option>`)
-            .join("");
+      const options = isEmptyHandInUnitMode
+        ? `<option value="" selected>(Empty — Set type in Units Lab)</option>`
+        : isUnitMode && slot === "hand"
+          ? (list.length
+              ? `<option value="" ${!cur ? "selected" : ""}>(Auto — First Skin)</option>` +
+                list
+                  .map((id) => `<option value="${id}" ${id === cur ? "selected" : ""}>${this._friendlyPrefabLabel(id, prefabs[id])}</option>`)
+                  .join("")
+              : `<option value="" selected>(No skins for ${wtData?.types?.[handTypeForJoint]?.label || handTypeForJoint})</option>`)
+          : `<option value="">${list.length ? "(None / Empty)" : "(No items)"}</option>` +
+            list
+              .map((id) => `<option value="${id}" ${id === cur ? "selected" : ""}>${this._friendlyPrefabLabel(id, prefabs[id])}</option>`)
+              .join("");
       const isImportedCur = Boolean(cur && prefabs[cur]?.importInfo);
+      const selTitle = isEmptyHandInUnitMode
+        ? "Weapon type is set in the Units Lab"
+        : isUnitMode && slot === "hand"
+          ? `Choose weapon skin for ${wtData?.types?.[handTypeForJoint]?.label || handTypeForJoint}`
+          : isLocked
+            ? "Held by a two-handed weapon"
+            : "";
       return `<div data-gear-row="${joint}" class="flex items-center gap-1.5 rounded px-1 py-0.5 ${on ? "bg-emerald-500/15 ring-1 ring-emerald-500/50" : ""}">
         <button type="button" class="gear-pick w-[116px] shrink-0 truncate text-left ${on ? "text-emerald-300 font-bold" : "text-slate-300 hover:text-white"}" data-joint="${joint}" title="Select ${joint} on timeline">${rowLabelFor(joint, slot)}</button>
-        <select class="gear-sel min-w-0 flex-1 rounded bg-slate-800 border border-slate-600 px-1.5 py-1 text-slate-100 ${cur ? "border-amber-500/60 text-amber-200" : ""}" data-joint="${joint}" id="gear-sel-${joint}" ${list.length && !isLocked ? "" : "disabled"} ${isHandLockedInUnitMode ? 'title="Weapons are chosen in the Units Lab; use Fit to adjust grip or Stow rows to place stowed weapons"' : isLocked ? 'title="Held by a two-handed weapon"' : ""}>${joint === locked ? "<option value=\"\">(Two-Handed Locked)</option>" : options}</select>
+        <select class="gear-sel min-w-0 flex-1 rounded bg-slate-800 border border-slate-600 px-1.5 py-1 text-slate-100 ${cur ? "border-amber-500/60 text-amber-200" : ""}" data-joint="${joint}" id="gear-sel-${joint}" ${list.length && !isLocked ? "" : "disabled"} ${selTitle ? `title="${selTitle}"` : ""}>${joint === locked ? "<option value=\"\">(Two-Handed Locked)</option>" : options}</select>
         <button type="button" class="gear-grip rounded border px-1.5 py-1 ${cur ? (this.gripJoint === joint ? "border-amber-400 bg-amber-500 text-slate-950 font-bold" : "border-slate-600 text-slate-300 hover:bg-slate-800") : "border-slate-800 text-slate-600"}" data-joint="${joint}" ${cur ? "" : "disabled"} title="Adjust grip offset & rotation (Fit)">Fit</button>
         ${isImportedCur ? `<button type="button" class="gear-del-imp flex h-6 w-6 shrink-0 items-center justify-center rounded bg-rose-700 hover:bg-rose-600 text-white text-[11px] font-bold cursor-pointer" data-del-prefab="${cur}" title="Delete this imported item">✕</button>` : ""}
       </div>`;
@@ -2012,7 +2034,7 @@ export const studioGearAndPoseMethods = {
     const actionsHtml = `<div class="mt-2 border-t border-slate-700/70 pt-2"><div class="mb-1 text-slate-400">Actions of this gear set</div><div class="flex flex-wrap gap-1">${acts.map(chip).join("")}</div>${isDualWield(this.unitsData, asLoadout(unitDefNow, this.currentLoadout)) ? "<div class=\"mt-1 text-slate-500\">Dual wield: attacks use both hands.</div>" : ""}</div>`;
     const untyped = [...new Set(Object.values(eq).map((e) => e?.prefab).filter((id) => id && this._prefabSlot(prefabs[id]) === "hand" && !prefabs[id]?.weaponType))];
     const untypedHtml = untyped.length ? `<div class="mt-2 rounded border border-amber-500/50 bg-amber-500/10 p-1.5 text-amber-200">No weapon type yet: <b>${untyped.join(", ")}</b>. Pick one:
-      ${untyped.map((id) => `<select class="gear-type rounded bg-slate-800 border border-slate-600 px-1 py-0.5 text-slate-100" data-prefab="${id}"><option value="">${id}: choose type…</option>${["melee_short","melee_long","bow","thrown","shield"].map((t) => `<option value="${t}">${t}</option>`).join("")}</select>`).join(" ")}</div>` : "";
+      ${untyped.map((id) => `<select class="gear-type rounded bg-slate-800 border border-slate-600 px-1 py-0.5 text-slate-100" data-prefab="${id}"><option value="">${id}: choose type…</option>${weaponTypesList(wtData).map((t) => `<option value="${t.id}">${t.label || t.id}</option>`).join("")}</select>`).join(" ")}</div>` : "";
     const second = lds.find((l) => l.id !== MAIN_LOADOUT);
     const tab = (id, label) => `<button type="button" class="loadout-tab rounded px-2.5 py-1 font-semibold ${id === this.currentLoadout ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}" data-loadout="${id}">${label}</button>`;
     const isWizardHero = this.entityCategory === "heroes" && unitDefNow?.heroClass === "wizard";
@@ -2045,6 +2067,7 @@ export const studioGearAndPoseMethods = {
     host.innerHTML = rows.length
       ? `${loadoutBar}<div class="text-slate-400 leading-snug mb-1">לחיצה על שם החלק בוחרת אותו להנפשה בציר הזמן. לחיצה על <b>Fit</b> מכוונת את מיקום האחיזה הקבוע שלו.</div>${html}${arrowWorkshopHtml}${actionsHtml}${untypedHtml}${importedGearListHtml}`
       : `<div class="text-slate-500">This unit has no parts that can carry items.</div>${importedGearListHtml}`;
+    this._renderGearGallery?.();
   },
 
   /** Put an item on a joint (or empty it). Legs (Trousers, Knees & Shins, Boots) update both R and L together; arms/hands are independent! */
@@ -2062,9 +2085,19 @@ export const studioGearAndPoseMethods = {
     const partnerJoint = this._pairedCounterpartJoint(joint);
     const partnerPrefabId = this._pairedCounterpartPrefab(prefabId);
 
+    const wtData = this.unitsData?.weaponTypes || dataRegistry.getWeaponTypesData();
+    const prevType =
+      eqObj[joint]?.weaponType
+        ? resolveWeaponTypeId(eqObj[joint].weaponType, wtData)
+        : weaponTypeOf(this.unitsData.prefabs?.[eqObj[joint]?.prefab], wtData);
+
     if (!prefabId) {
-      delete eqObj[joint];
-      if (partnerJoint) delete eqObj[partnerJoint];
+      if (this.entityCategory === "units" && HAND_SOCKETS.includes(joint) && prevType) {
+        eqObj[joint] = { weaponType: prevType };
+      } else {
+        delete eqObj[joint];
+        if (partnerJoint) delete eqObj[partnerJoint];
+      }
     } else {
       const pDef = pDef0;
       if (isTwoHanded(pDef) && HAND_SOCKETS.includes(joint)) {
@@ -2078,10 +2111,12 @@ export const studioGearAndPoseMethods = {
           }
         }
       }
-      const wType = weaponTypeOf(pDef);
-      const stowDef = STOW_SOCKETS.includes(joint) && wType ? STOW_DEFAULTS[wType] : null;
+      const wType = weaponTypeOf(pDef, wtData);
+      const stowDef = STOW_SOCKETS.includes(joint) && wType ? getStowDefault(wType, wtData) : null;
+      const keepHandType = this.entityCategory === "units" && HAND_SOCKETS.includes(joint) ? (prevType || wType) : null;
       eqObj[joint] = {
         prefab: prefabId,
+        ...(keepHandType ? { weaponType: keepHandType } : {}),
         gripOffset: [...(stowDef?.gripOffset || pDef?.gripOffset || [0, 0, 0])],
         gripRotation: [...(stowDef?.gripRotation || pDef?.gripRotation || [0, 0, 0])]
       };

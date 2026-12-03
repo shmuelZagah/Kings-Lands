@@ -7,8 +7,10 @@
  */
 import { DATA_FILES } from './dataFiles.generated.js';
 import { assembleBundle } from './dataLayout.js';
+import { registerDefaultWeaponTypes } from '../tools/studio/weaponRules.js';
 
 const bundle = assembleBundle(DATA_FILES);
+registerDefaultWeaponTypes(bundle.weaponTypes);
 
 export const defaultUnitsVisuals = bundle.unitsVisuals;
 export const defaultUnitStats = bundle.unitStats;
@@ -16,3 +18,5 @@ export const defaultBuildingsData = bundle.buildings;
 export const defaultBuildingVisuals = bundle.buildingVisuals;
 export const defaultHeroesData = bundle.heroes;
 export const defaultEngineConfig = bundle.engineConfig;
+export const defaultWeaponTypes = bundle.weaponTypes;
+

@@ -51,7 +51,7 @@
           "roughness": 0.2
         }
       ],
-      "weaponType": "melee_short"
+      "weaponType": "melee_one_hand"
     },
     "spear": {
       "id": "spear",
@@ -104,7 +104,7 @@
           "roughness": 0.6
         }
       ],
-      "weaponType": "melee_long"
+      "weaponType": "melee_medium"
     },
     "pike": {
       "id": "pike",
@@ -148,7 +148,7 @@
           "roughness": 0.6
         }
       ],
-      "weaponType": "melee_long"
+      "weaponType": "melee_long_one_hand"
     },
     "bow": {
       "id": "bow",
@@ -194,8 +194,7 @@
           "roughness": 0.4
         }
       ],
-      "weaponType": "bow",
-      "twoHanded": true
+      "weaponType": "ranged"
     },
     "crossbow": {
       "id": "crossbow",
@@ -230,8 +229,7 @@
           "color": "team.secondary"
         }
       ],
-      "weaponType": "bow",
-      "twoHanded": true
+      "weaponType": "ranged"
     },
     "shield": {
       "id": "shield",
@@ -355,7 +353,7 @@
           "metalness": 0.8
         }
       ],
-      "weaponType": "melee_short"
+      "weaponType": "work_tools"
     },
     "javelin": {
       "id": "javelin",
@@ -382,7 +380,7 @@
           "metalness": 0.85
         }
       ],
-      "weaponType": "thrown"
+      "weaponType": "hybrid_melee_throw"
     },
     "katiler_short_sword": {
       "id": "katiler_short_sword",
@@ -463,7 +461,7 @@
           "roughness": 0.3
         }
       ],
-      "weaponType": "melee_short"
+      "weaponType": "melee_one_hand"
     },
     "katiler_spear": {
       "id": "katiler_spear",
@@ -473,7 +471,6 @@
       "gripOffset": [0,0,0.05],
       "gripRotation": [0.45,0,0],
       "kind": "melee",
-      "twoHanded": true,
       "grip2": [0,-0.5,0],
       "parts": [
         {
@@ -550,7 +547,7 @@
           "roughness": 0.35
         }
       ],
-      "weaponType": "melee_long"
+      "weaponType": "melee_long_two_hand"
     },
     "katiler_ring_staff": {
       "id": "katiler_ring_staff",
@@ -560,7 +557,6 @@
       "gripOffset": [0,0,0.05],
       "gripRotation": [0.45,0,0],
       "kind": "melee",
-      "twoHanded": true,
       "grip2": [0,-0.5,0],
       "parts": [
         {
@@ -630,7 +626,7 @@
           "metalness": 0.7
         }
       ],
-      "weaponType": "melee_long"
+      "weaponType": "melee_long_two_hand"
     },
     "katiler_greatsword": {
       "id": "katiler_greatsword",
@@ -640,7 +636,6 @@
       "gripOffset": [0,0.05,0.05],
       "gripRotation": [0.5,0,0],
       "kind": "melee",
-      "twoHanded": true,
       "grip2": [0,-0.2,0],
       "parts": [
         {
@@ -731,7 +726,7 @@
           "roughness": 0.35
         }
       ],
-      "weaponType": "melee_short"
+      "weaponType": "melee_two_hand"
     },
     "katiler_throwing_knife": {
       "id": "katiler_throwing_knife",
@@ -811,7 +806,7 @@
           "rot": [0,0,-1.5707963267948966]
         }
       ],
-      "weaponType": "thrown"
+      "weaponType": "hybrid_melee_throw"
     },
     "katiler_great_bow": {
       "id": "katiler_great_bow",
@@ -1005,8 +1000,7 @@
           "roughness": 0.4
         }
       ],
-      "weaponType": "bow",
-      "twoHanded": true
+      "weaponType": "ranged"
     },
     "quiver": {
       "id": "quiver",

@@ -1,0 +1,510 @@
+{
+  "version": 1,
+  "aliases": {
+    "melee_short": "melee_one_hand",
+    "melee_long": "melee_long_one_hand",
+    "bow": "ranged",
+    "thrown": "hybrid_melee_throw",
+    "shield": "shield"
+  },
+  "rules": {
+    "alwaysActions": [
+      "take_damage",
+      "die",
+      "knocked_down",
+      "victory_cheer"
+    ],
+    "twoHandedGrants": [
+      "block"
+    ],
+    "defaultAttack": "attack_slash",
+    "switchGrants": [
+      "switch_weapon"
+    ],
+    "workerAllowedFormations": [
+      "square"
+    ],
+    "siegeAllowedFormations": [
+      "square"
+    ],
+    "siegeForcedModes": [
+      "fireAtWill"
+    ]
+  },
+  "fallbacks": {
+    "byUnitId": {
+      "spearman": [
+        "melee_medium"
+      ],
+      "swordsman": [
+        "melee_one_hand",
+        "shield"
+      ],
+      "cavalry": [
+        "melee_one_hand",
+        "shield"
+      ],
+      "ballista": [
+        "ranged"
+      ]
+    },
+    "rangedNonSiege": [
+      "ranged"
+    ],
+    "siege": [
+      "ranged"
+    ],
+    "workerWeaponPrefabs": [
+      "pickaxe",
+      "axe",
+      "hammer",
+      "worker_hammer"
+    ]
+  },
+  "capabilities": {
+    "actions": [
+      {
+        "id": "attack_slash",
+        "label": "Slash Attack",
+        "isAttack": true,
+        "category": "combat"
+      },
+      {
+        "id": "attack_thrust",
+        "label": "Thrust Attack",
+        "isAttack": true,
+        "category": "combat"
+      },
+      {
+        "id": "shoot_bow",
+        "label": "Shoot Bow",
+        "isAttack": true,
+        "category": "combat"
+      },
+      {
+        "id": "throw_javelin",
+        "label": "Throw Javelin",
+        "isAttack": true,
+        "category": "combat"
+      },
+      {
+        "id": "attack_bash",
+        "label": "Bash Attack",
+        "isAttack": true,
+        "category": "combat"
+      },
+      {
+        "id": "block",
+        "label": "Block",
+        "isAttack": false,
+        "category": "combat"
+      },
+      {
+        "id": "switch_weapon",
+        "label": "Switch Weapon",
+        "isAttack": false,
+        "category": "common"
+      },
+      {
+        "id": "take_damage",
+        "label": "Take Damage",
+        "isAttack": false,
+        "category": "common"
+      },
+      {
+        "id": "knocked_down",
+        "label": "Knocked Down",
+        "isAttack": false,
+        "category": "common"
+      },
+      {
+        "id": "victory_cheer",
+        "label": "Victory Cheer",
+        "isAttack": false,
+        "category": "common"
+      },
+      {
+        "id": "die",
+        "label": "Die",
+        "isAttack": false,
+        "category": "common"
+      },
+      {
+        "id": "worker_build",
+        "label": "Build",
+        "isAttack": false,
+        "category": "work"
+      },
+      {
+        "id": "worker_chop",
+        "label": "Chop Wood",
+        "isAttack": false,
+        "category": "work"
+      },
+      {
+        "id": "worker_mine",
+        "label": "Mine",
+        "isAttack": false,
+        "category": "work"
+      }
+    ],
+    "formations": [
+      {
+        "id": "square",
+        "labelEn": "Square",
+        "toggleLabel": "Default Square",
+        "requiresMounted": null,
+        "alwaysOpen": true,
+        "defaultEnabled": true
+      },
+      {
+        "id": "shieldWall",
+        "labelEn": "Shield Wall",
+        "toggleLabel": "Square ↔ Shield Wall",
+        "requiresMounted": false,
+        "defaultEnabled": true,
+        "defaultRequiresTypes": [
+          "shield"
+        ]
+      },
+      {
+        "id": "spearWall",
+        "labelEn": "Spear Wall",
+        "toggleLabel": "Square ↔ Spear Wall",
+        "requiresMounted": false,
+        "defaultEnabled": true
+      },
+      {
+        "id": "pikePhalanx",
+        "labelEn": "Pike Phalanx",
+        "toggleLabel": "Square ↔ Pike Phalanx",
+        "requiresMounted": false,
+        "defaultEnabled": true
+      },
+      {
+        "id": "wedge",
+        "labelEn": "Wedge",
+        "toggleLabel": "Square ↔ Wedge",
+        "requiresMounted": true,
+        "defaultEnabled": true
+      },
+      {
+        "id": "skirmishCircle",
+        "labelEn": "Skirmish Circle",
+        "toggleLabel": "Square ↔ Skirmish Circle",
+        "requiresMounted": true,
+        "defaultEnabled": false
+      }
+    ],
+    "modes": [
+      {
+        "id": "autoSwitchWeaponSet",
+        "labelEn": "Auto-Switch Gear by Range/Ammo",
+        "shortLabel": "Auto-Switch Gear",
+        "icon": "🔄",
+        "requiresSecondLoadout": true,
+        "alwaysOpen": true,
+        "defaultEnabled": true,
+        "description": "Automatically switches between Set 1 and Set 2 based on enemy melee proximity and remaining ammo."
+      },
+      {
+        "id": "fireAtWill",
+        "labelEn": "Fire at Will / By Order",
+        "shortLabel": "Fire at Will",
+        "icon": "🏹",
+        "defaultEnabled": true,
+        "description": "Allows the squad to automatically fire at enemies in range, or hold fire until ordered."
+      },
+      {
+        "id": "holdGround",
+        "labelEn": "Hold Ground",
+        "shortLabel": "Hold Ground",
+        "icon": "🛡️",
+        "defaultEnabled": true,
+        "description": "Squad holds its defensive position instead of pursuing enemies out of formation."
+      },
+      {
+        "id": "skirmishKite",
+        "labelEn": "Skirmish Distance",
+        "shortLabel": "Skirmish",
+        "icon": "🏃",
+        "defaultEnabled": false,
+        "description": "Ranged skirmishers maintain distance when enemy melee units close in."
+      },
+      {
+        "id": "chargeImpact",
+        "labelEn": "Shock Charge",
+        "shortLabel": "Charge",
+        "icon": "⚡",
+        "defaultEnabled": true,
+        "description": "Running into enemies delivers momentum charge bonus damage and knockback."
+      }
+    ],
+    "parameterGroups": [
+      {
+        "id": "melee",
+        "label": "Melee"
+      },
+      {
+        "id": "ranged",
+        "label": "Ranged"
+      },
+      {
+        "id": "block",
+        "label": "Block / Defence"
+      }
+    ]
+  },
+  "types": {
+    "melee_one_hand": {
+      "id": "melee_one_hand",
+      "label": "Melee (One-Hand)",
+      "hands": 1,
+      "isRanged": false,
+      "grantsActions": [
+        "attack_slash"
+      ],
+      "opensFormations": [
+        "shieldWall",
+        "wedge"
+      ],
+      "opensModes": [
+        "holdGround",
+        "chargeImpact"
+      ],
+      "parameterGroups": [
+        "melee"
+      ],
+      "iconKey": "swordsman",
+      "stow": {
+        "socket": "stow_hip_R",
+        "gripOffset": [0.02, -0.12, 0.02],
+        "gripRotation": [3.1416, 0, 0.12]
+      }
+    },
+    "melee_two_hand": {
+      "id": "melee_two_hand",
+      "label": "Melee (Two-Hand)",
+      "hands": 2,
+      "isRanged": false,
+      "grantsActions": [
+        "attack_slash",
+        "block"
+      ],
+      "opensFormations": [
+        "wedge"
+      ],
+      "opensModes": [
+        "holdGround",
+        "chargeImpact"
+      ],
+      "parameterGroups": [
+        "melee"
+      ],
+      "iconKey": "axe",
+      "stow": {
+        "socket": "stow_back",
+        "gripOffset": [0.06, -0.3, -0.05],
+        "gripRotation": [3.1416, 0, 0.42]
+      }
+    },
+    "ranged": {
+      "id": "ranged",
+      "label": "Ranged",
+      "hands": 2,
+      "isRanged": true,
+      "grantsActions": [
+        "shoot_bow",
+        "attack_bash"
+      ],
+      "opensFormations": [
+        "skirmishCircle"
+      ],
+      "opensModes": [
+        "fireAtWill",
+        "holdGround",
+        "skirmishKite"
+      ],
+      "parameterGroups": [
+        "ranged"
+      ],
+      "companion": "quiver",
+      "iconKey": "archer",
+      "stow": {
+        "socket": "stow_back",
+        "gripOffset": [-0.04, 0.05, -0.03],
+        "gripRotation": [0, 0, 0.5]
+      }
+    },
+    "shield": {
+      "id": "shield",
+      "label": "Shield",
+      "hands": 1,
+      "isRanged": false,
+      "grantsActions": [
+        "block"
+      ],
+      "fallbackAttackClip": "attack_bash",
+      "opensFormations": [
+        "shieldWall"
+      ],
+      "opensModes": [
+        "holdGround"
+      ],
+      "parameterGroups": [
+        "block"
+      ],
+      "iconKey": "shield",
+      "stow": {
+        "socket": "stow_back",
+        "gripOffset": [0, 0.08, -0.1],
+        "gripRotation": [0, 3.1416, 0]
+      }
+    },
+    "hybrid_melee_throw": {
+      "id": "hybrid_melee_throw",
+      "label": "Hybrid (Melee + Throw)",
+      "hands": 1,
+      "isRanged": true,
+      "grantsActions": [
+        "throw_javelin",
+        "attack_thrust"
+      ],
+      "opensFormations": [
+        "skirmishCircle"
+      ],
+      "opensModes": [
+        "fireAtWill",
+        "holdGround",
+        "skirmishKite"
+      ],
+      "parameterGroups": [
+        "ranged",
+        "melee"
+      ],
+      "iconKey": "archer",
+      "stow": {
+        "socket": "stow_hip_L",
+        "gripOffset": [0, -0.06, 0.02],
+        "gripRotation": [3.1416, 0, -0.1]
+      }
+    },
+    "melee_long_one_hand": {
+      "id": "melee_long_one_hand",
+      "label": "Melee Long Reach (One-Hand)",
+      "hands": 1,
+      "isRanged": false,
+      "grantsActions": [
+        "attack_thrust"
+      ],
+      "opensFormations": [
+        "spearWall",
+        "pikePhalanx",
+        "wedge"
+      ],
+      "opensModes": [
+        "holdGround",
+        "chargeImpact"
+      ],
+      "parameterGroups": [
+        "melee",
+        "block"
+      ],
+      "iconKey": "spearman",
+      "stow": {
+        "socket": "stow_back",
+        "gripOffset": [0.06, -0.3, -0.05],
+        "gripRotation": [3.1416, 0, 0.42]
+      }
+    },
+    "melee_long_two_hand": {
+      "id": "melee_long_two_hand",
+      "label": "Melee Long Reach (Two-Hand)",
+      "hands": 2,
+      "isRanged": false,
+      "grantsActions": [
+        "attack_thrust"
+      ],
+      "opensFormations": [
+        "spearWall",
+        "pikePhalanx",
+        "wedge"
+      ],
+      "opensModes": [
+        "holdGround",
+        "chargeImpact"
+      ],
+      "parameterGroups": [
+        "melee",
+        "block"
+      ],
+      "iconKey": "spearman",
+      "stow": {
+        "socket": "stow_back",
+        "gripOffset": [0.06, -0.3, -0.05],
+        "gripRotation": [3.1416, 0, 0.42]
+      }
+    },
+    "melee_medium": {
+      "id": "melee_medium",
+      "label": "Melee Medium Reach (One-Hand)",
+      "hands": 1,
+      "isRanged": false,
+      "grantsActions": [
+        "attack_thrust"
+      ],
+      "opensFormations": [
+        "wedge"
+      ],
+      "opensModes": [
+        "holdGround",
+        "chargeImpact"
+      ],
+      "parameterGroups": [
+        "melee"
+      ],
+      "iconKey": "spearman",
+      "stow": {
+        "socket": "stow_back",
+        "gripOffset": [0.06, -0.3, -0.05],
+        "gripRotation": [3.1416, 0, 0.42]
+      }
+    },
+    "work_tools": {
+      "id": "work_tools",
+      "label": "Work Tools",
+      "hands": 1,
+      "isRanged": false,
+      "grantsActions": [
+        "worker_build",
+        "worker_chop",
+        "worker_mine"
+      ],
+      "opensFormations": [],
+      "opensModes": [],
+      "parameterGroups": [],
+      "iconKey": "axe",
+      "stow": {
+        "socket": "stow_hip_R",
+        "gripOffset": [0.02, -0.12, 0.02],
+        "gripRotation": [3.1416, 0, 0.12]
+      }
+    },
+    "accessories": {
+      "id": "accessories",
+      "label": "Accessories",
+      "hands": 1,
+      "isRanged": false,
+      "grantsActions": [],
+      "opensFormations": [],
+      "opensModes": [],
+      "parameterGroups": [],
+      "iconKey": "shield",
+      "stow": {
+        "socket": "stow_hip_L",
+        "gripOffset": [0, -0.06, 0.02],
+        "gripRotation": [3.1416, 0, -0.1]
+      }
+    }
+  }
+}

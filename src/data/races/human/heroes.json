@@ -12640,7 +12640,7 @@
       "name": "Arcane Crystal Staff",
       "type": "procedural_3d",
       "gltfUrl": null,
-      "weaponType": "melee_long",
+      "weaponType": "melee_medium",
       "slot": "hand",
       "defaultSocket": "weapon_socket_R",
       "gripOffset": [0,-0.02,0.03],
@@ -12717,7 +12717,7 @@
       "name": "Grimoire of Stars",
       "type": "procedural_3d",
       "gltfUrl": null,
-      "weaponType": "shield",
+      "weaponType": "accessories",
       "slot": "hand",
       "defaultSocket": "weapon_socket_L",
       "gripOffset": [-0.03,-0.02,0.05],
@@ -12829,7 +12829,7 @@
       "gltfUrl": null,
       "slot": "hand",
       "defaultSocket": "weapon_socket_R",
-      "weaponType": "melee_short",
+      "weaponType": "melee_one_hand",
       "gripOffset": [0,0.02,0.04],
       "gripRotation": [1.22,0,0],
       "parts": [
@@ -13062,7 +13062,7 @@
       "gripRotation": [0,0,0]
     },
     "sisnat_double_axe": {
-      "weaponType": "melee_short",
+      "weaponType": "melee_two_hand",
       "parts": [
         {
           "name": "axe_pommel_skull",
@@ -13279,7 +13279,7 @@
       "gltfUrl": null,
       "slot": "hand",
       "defaultSocket": "weapon_socket_R",
-      "weaponType": "melee_short",
+      "weaponType": "melee_one_hand",
       "gripOffset": [0,0.02,0.04],
       "gripRotation": [1.22,0,0],
       "parts": [

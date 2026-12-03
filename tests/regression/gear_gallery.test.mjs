@@ -1,0 +1,137 @@
+/**
+ * Animation Lab visual gear picker: gallery cards, View alone, Capture (must change the card picture AND persist),
+ * lazy automatic pictures, and the Weapons tab icon.
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { dataRegistry } from '../../src/data/dataRegistry.js';
+import { StudioStateManager } from '../../src/tools/studio/studioStateManager.js';
+import { UnitsBuildingsStateManager } from '../../src/tools/units_buildings/unitsBuildingsStateManager.js';
+import { renderWeaponsRightInspectorHtml } from '../../src/tools/units_buildings/weaponsTabRenderer.js';
+import { studioGearGalleryMethods } from '../../src/tools/studio/studioGearGallery.js';
+import { getGearThumbnail, readGearThumbnail, gearThumbnailSource } from '../../src/tools/studio/gearThumbnails.js';
+
+const png = (tag) => `data:image/png;base64,${Buffer.from(tag).toString('base64')}`;
+
+function makeCtx(ids) {
+  const sm = new StudioStateManager();
+  const host = {
+    innerHTML: '', classList: { toggle() {}, add() {}, remove() {} }, addEventListener() {},
+    querySelector: () => null
+  };
+  const calls = { equip: [], alone: [] };
+  let n = 0;
+  const ctx = {
+    ...studioGearGalleryMethods,
+    stateManager: sm,
+    get unitsData() { return sm.data; },
+    currentFaction: 'human',
+    rootContainer: { querySelector: (s) => (s === '#st-gear-gallery' ? host : null) },
+    _gearItemsFor: () => ids,
+    _slotOf: () => 'hand',
+    _eq: () => ({ weapon_socket_R: { prefab: ids[0] } }),
+    _friendlyPrefabLabel: (id, pf) => pf?.name || id,
+    _toast() {},
+    _equipSlot(j, id) { calls.equip.push([j, id]); },
+    _enterViewAlone(id) { calls.alone.push(id); },
+    _makeGearThumb: (id) => png(`auto:${id}:${++n}`),
+    _scheduleGearThumbPump() {}
+  };
+  return { ctx, host, calls, sm };
+}
+
+describe('gear gallery', () => {
+  it('lists a card per item with an eye, highlights the selected one and equips on click', () => {
+    dataRegistry.resetToDefaults();
+    const { ctx, calls } = makeCtx(['sword', 'ravan_prince_sword']);
+    ctx._openGearGallery('weapon_socket_R');
+    const html = ctx._gearGalleryHtml();
+    assert.match(html, /data-gallery-card="sword"/);
+    assert.match(html, /data-gallery-card="ravan_prince_sword"/);
+    assert.equal((html.match(/data-gallery-eye=/g) || []).length, 2, 'one eye per card');
+    assert.match(html, /border-emerald-400[^"]*"[^>]*title="[^"]*">\s*<div class="relative[^]*?data-gallery-eye="sword"/, 'sword (equipped) is highlighted');
+
+    const target = (attr, val) => ({ closest: (sel) => (sel.includes(attr) ? { dataset: { [attr.replace(/\[data-|\]/g, '').replace(/-(\w)/g, (_, c) => c.toUpperCase())]: val } } : null) });
+    ctx._onGearGalleryClick({ target: target('[data-gallery-card]', 'ravan_prince_sword'), stopPropagation() {} });
+    assert.deepEqual(calls.equip, [['weapon_socket_R', 'ravan_prince_sword']]);
+    ctx._onGearGalleryClick({ target: target('[data-gallery-eye]', 'sword'), stopPropagation() {} });
+    assert.deepEqual(calls.alone, ['sword'], 'eye = view alone');
+    assert.equal(calls.equip.length, 1, 'view alone does not change the equipment');
+    dataRegistry.resetToDefaults();
+  });
+
+  it('automatic pictures are made a few per tick, never overwrite a captured one, and are saved', () => {
+    dataRegistry.resetToDefaults();
+    const ids = ['sword', 'shield', 'spear', 'crossbow', 'bow'];
+    const { ctx } = makeCtx(ids);
+    ctx._queueGearThumbs(ids);
+    assert.equal(ctx._pumpGearThumbs(3), 3, 'at most 3 per tick');
+    assert.equal(getGearThumbnail('bow'), '', 'not yet made (lazy)');
+    assert.equal(ctx._pumpGearThumbs(3), 2);
+    for (const id of ids) {
+      assert.ok(getGearThumbnail(id).startsWith('data:image/png'), `${id} picture persisted in dataRegistry`);
+      assert.equal(gearThumbnailSource(dataRegistry.getCombinedVisuals().prefabs, id), 'auto');
+    }
+    const before = getGearThumbnail('sword');
+    ctx._queueGearThumbs(['sword']);
+    assert.equal(ctx._pumpGearThumbs(3), 0, 'already has a picture -> nothing regenerated');
+    assert.equal(getGearThumbnail('sword'), before);
+    dataRegistry.resetToDefaults();
+  });
+
+  it('Capture changes the card picture AND persists it through dataRegistry (shared gear and hero items)', () => {
+    dataRegistry.resetToDefaults();
+    const { ctx, host, sm } = makeCtx(['sword', 'wizard_staff']);
+    // the Animation Lab shows hero items in its merged view
+    sm.data.prefabs.wizard_staff = structuredClone(dataRegistry.getHeroesData().prefabs.wizard_staff);
+    // the eye was clicked: the item is shown alone
+    ctx._viewAlone = { id: 'sword' };
+    ctx._setViewAloneUi = () => {};
+    let shot = 0;
+    ctx._gearCaptureDataUrl = () => png(`shot${++shot}`);
+    ctx._openGearGallery('weapon_socket_R');
+
+    const first = ctx._captureGearAlone();
+    assert.equal(first.ok, true);
+    assert.equal(getGearThumbnail('sword'), png('shot1'), 'saved in dataRegistry');
+    assert.equal(gearThumbnailSource(dataRegistry.getCombinedVisuals().prefabs, 'sword'), 'captured');
+    assert.ok(ctx._gearGalleryHtml().includes(png('shot1')), 'card shows the captured picture');
+
+    ctx._captureGearAlone();   // Re-capture
+    assert.equal(getGearThumbnail('sword'), png('shot2'));
+    assert.ok(!ctx._gearGalleryHtml().includes(png('shot1')), 'old picture is gone from the card');
+
+    // a captured picture is not replaced by the automatic one
+    ctx._queueGearThumbs(['sword']);
+    ctx._pumpGearThumbs(3);
+    assert.equal(getGearThumbnail('sword'), png('shot2'));
+
+    // hero-only item goes through the heroes domain
+    ctx._viewAlone = { id: 'wizard_staff' };
+    ctx._captureGearAlone();
+    assert.equal(dataRegistry.getHeroesData().prefabs.wizard_staff.thumbnailUrl, png('shot3'));
+    assert.equal(getGearThumbnail('wizard_staff'), png('shot3'));
+
+    // a failed capture changes nothing
+    ctx._gearCaptureDataUrl = () => '';
+    const bad = ctx._captureGearAlone();
+    assert.equal(bad.ok, false);
+    assert.equal(getGearThumbnail('wizard_staff'), png('shot3'));
+
+    // Weapons tab uses the same picture as the weapon icon
+    const wsm = new UnitsBuildingsStateManager();
+    const html = renderWeaponsRightInspectorHtml(wsm, 'melee_one_hand');
+    assert.ok(html.includes(png('shot2')), 'Weapons tab icon = captured picture');
+    assert.match(html, /data-wt-skin-icon="sword"/);
+
+    // Reset to auto
+    ctx._viewAlone = { id: 'sword' };
+    ctx._resetGearPicture();
+    assert.equal(gearThumbnailSource(dataRegistry.getCombinedVisuals().prefabs, 'sword'), 'auto');
+    assert.notEqual(getGearThumbnail('sword'), png('shot2'));
+    assert.equal(readGearThumbnail({ x: { thumbnailUrl: 'javascript:1' } }, 'x'), '', 'only image data urls accepted');
+    void host;
+    dataRegistry.resetToDefaults();
+  });
+});

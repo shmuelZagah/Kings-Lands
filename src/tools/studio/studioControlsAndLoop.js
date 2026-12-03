@@ -807,7 +807,7 @@ export const studioControlsAndLoopMethods = {
       if (e.target.closest('#loadout-del')) { this._deleteLoadout(); return; }
       const tabBtn = e.target.closest('.loadout-tab');
       if (tabBtn) { this._setLoadout(tabBtn.dataset.loadout); return; }
-      if (pick) this._selectJoint(pick.dataset.joint);
+      if (pick) { this._selectJoint(pick.dataset.joint); this._openGearGallery?.(pick.dataset.joint); }
       else if (fit && !fit.disabled) this._selectJoint(fit.dataset.joint, { fit: true });
     });
     gear.addEventListener('input', (e) => {

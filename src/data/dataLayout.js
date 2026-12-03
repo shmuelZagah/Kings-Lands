@@ -29,6 +29,7 @@ export const SHARED_FILES = Object.freeze({
   heroesMeta: 'shared/heroesMeta.json',         // version, spellTrees, hybridSpells, animations
   gear: 'shared/gear.json',                     // prefabs without a race
   animations: 'shared/animations.json',         // clips not tied to one race's unit
+  weaponTypes: 'shared/weaponTypes.json',       // weapon types, capabilities and legacy aliases
   order: 'shared/order.json'                    // original key order of every id-map (UI lists keep their order)
 });
 
@@ -165,6 +166,7 @@ export function splitBundle(mono) {
   put(SHARED_FILES.gear, { prefabs: sharedGear });
   put(SHARED_FILES.animations, { units: sharedUnits, stats: sharedStats, heroes: sharedHeroes, ...sharedClips });
   if (mono.engineConfig) put(SHARED_FILES.engine, mono.engineConfig);
+  if (mono.weaponTypes) put(SHARED_FILES.weaponTypes, mono.weaponTypes);
   put(SHARED_FILES.order, order);
   return files;
 }
@@ -218,5 +220,6 @@ export function assembleBundle(files) {
   const buildings = files[SHARED_FILES.buildings];
   const out = { unitsVisuals, unitStats, buildings, buildingVisuals: files[SHARED_FILES.buildingVisuals], heroes: heroesData };
   if (files[SHARED_FILES.engine]) out.engineConfig = files[SHARED_FILES.engine];
+  if (files[SHARED_FILES.weaponTypes]) out.weaponTypes = files[SHARED_FILES.weaponTypes];
   return out;
 }

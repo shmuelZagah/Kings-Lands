@@ -9,6 +9,9 @@
  * 4. Units & Buildings Lab (`unitsTabRenderer.js`) & Animation Lab (`studioGearAndPose.js`)
  */
 
+import { simWeaponTypes, simUnitsVisuals } from '../../sim/simConfig.js';
+import { resolveWeaponTypeId, weaponTypeOf } from '../../tools/studio/weaponRules.js';
+
 export const UNIT_ICON_SVGS = Object.freeze({
   swordsman: `<svg viewBox="0 0 64 64" class="w-full h-full drop-shadow"><path d="M16 48 L46 18 M40 16 L48 16 L48 24" stroke="#f8fafc" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M12 52 L20 44 M14 42 L22 50" stroke="#fbbf24" stroke-width="4" stroke-linecap="round"/><path d="M48 48 L18 18 M16 24 L16 16 L24 16" stroke="#cbd5e1" stroke-width="4.5" stroke-linecap="round" fill="none"/><path d="M44 44 L52 52 M42 50 L50 42" stroke="#fbbf24" stroke-width="4" stroke-linecap="round"/></svg>`,
   spearman: `<svg viewBox="0 0 64 64" class="w-full h-full drop-shadow"><line x1="14" y1="52" x2="48" y2="18" stroke="#d97706" stroke-width="4.5" stroke-linecap="round"/><polygon points="54,10 42,16 48,22" fill="#f8fafc"/><path d="M22 22 H42 V36 C42 46 32 52 32 52 C32 52 22 46 22 36 Z" fill="#1e40af" stroke="#fbbf24" stroke-width="3.5"/><circle cx="32" cy="35" r="4" fill="#fbbf24"/></svg>`,
@@ -37,17 +40,46 @@ export const BUILT_IN_ICON_KEYS = Object.freeze([
   'forge'
 ]);
 
-export function resolveAutoUnitIconKey(uStat = null, unitId = '', weaponTypes = null) {
+export function resolveAutoUnitIconKey(uStat = null, unitId = '', weaponTypes = null, weaponTypesData = null) {
   const id = String(uStat?.id || unitId || '').toLowerCase();
   if (uStat?.isWorker || id === 'worker') return 'worker';
   if (uStat?.isSiege || id.includes('ballista') || id.includes('catapult')) return 'ballista';
   if (Array.isArray(weaponTypes) && weaponTypes.length > 0) {
-    if (weaponTypes.includes('bow') || weaponTypes.includes('thrown')) return 'archer';
+    const wtData = (weaponTypesData && typeof weaponTypesData === 'object') ? weaponTypesData : simWeaponTypes();
+    const prefabs = simUnitsVisuals()?.prefabs || {};
+    const typesMap = wtData?.types || {};
+    const resolvedDefs = [];
+    for (const raw of weaponTypes) {
+      if (!raw) continue;
+      const fromPrefab = prefabs[raw] ? weaponTypeOf(prefabs[raw], wtData) : null;
+      const tId = fromPrefab || resolveWeaponTypeId(raw, wtData);
+      const tDef = typesMap[tId] || null;
+      resolvedDefs.push({ raw, tId, tDef });
+    }
+    if (resolvedDefs.some((d) => d.tDef?.isRanged)) return 'archer';
     if (uStat?.isMounted) return 'cavalry';
-    if (weaponTypes.includes('melee_long') || weaponTypes.includes('pike') || weaponTypes.includes('spear')) return 'spearman';
-    if (weaponTypes.includes('axe')) return 'axe';
-    if (weaponTypes.includes('melee_short') || weaponTypes.includes('sword')) return 'swordsman';
-    if (weaponTypes.includes('shield')) return 'shield';
+    const withExplicit = resolvedDefs.find(
+      (d) => d.tDef?.iconKey && d.tDef.iconKey !== 'swordsman' && d.tDef.iconKey !== 'shield' && UNIT_ICON_SVGS[d.tDef.iconKey]
+    );
+    if (withExplicit) return withExplicit.tDef.iconKey;
+    const spearLike = resolvedDefs.find(
+      (d) =>
+        (d.tDef?.opensFormations || []).includes('spearWall') ||
+        (d.tDef?.opensFormations || []).includes('pikePhalanx') ||
+        d.tDef?.iconKey === 'spearman'
+    );
+    if (spearLike) return 'spearman';
+    const meleeFirst = resolvedDefs.find(
+      (d) => (d.tDef?.parameterGroups || []).includes('melee') || d.tDef?.iconKey
+    );
+    if (meleeFirst) {
+      return (meleeFirst.tDef?.iconKey && UNIT_ICON_SVGS[meleeFirst.tDef.iconKey])
+        ? meleeFirst.tDef.iconKey
+        : 'swordsman';
+    }
+    if (resolvedDefs.some((d) => (d.tDef?.parameterGroups || []).includes('block') || d.tId === 'shield')) {
+      return 'shield';
+    }
   }
   if (UNIT_ICON_SVGS[id]) return id;
   if (uStat?.isMounted || id.includes('cavalry') || id.includes('knight') || id.includes('rider')) return 'cavalry';
@@ -113,7 +145,7 @@ export function resolveUnitSlotVisual(uStat, slotType = 'recruit', customIconsLi
     return { type: 'image', url: custom.dataUrl, key: custom.id };
   }
   const effKey = (!rawPhKey || rawPhKey === 'auto')
-    ? resolveAutoUnitIconKey(s, unitId, s._activeWeaponTypes || null)
+    ? resolveAutoUnitIconKey(s, unitId, s._activeWeaponTypes || null, s._weaponTypesData || null)
     : rawPhKey;
   return { type: 'svg', svg: getUnitIconSvg(effKey, s, unitId), key: rawPhKey || 'auto', resolvedKey: effKey };
 }

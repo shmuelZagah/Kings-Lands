@@ -33,11 +33,10 @@ import { bindFirePointsEvents, firePointsOf } from './firePointsPanel.js';
 import { newPart, getBuildingLevelCount } from '../../data/buildingParts.js';
 import { canBuildingRecruitUnits } from './buildingStudioAdapter.js';
 import { computeCapabilitiesForLoadout } from '../../sim/combatCapabilitiesRegistry.js';
-import { MAIN_LOADOUT, asLoadout, equipmentOf, restow, grantedActions, weaponTypeOf } from '../studio/weaponRules.js';
-import { ACTION_CLIPS, getCombatBase, getEquipmentCombatBase, getLocomotionBase, resolveClip } from '../studio/clipResolver.js';
+import { MAIN_LOADOUT, asLoadout, equipmentOf, restow, grantedActions } from '../studio/weaponRules.js';
+import { ACTION_CLIPS, getCombatBase, getLocomotionBase, resolveClip } from '../studio/clipResolver.js';
 import {
-  UnitsBuildingsStateManager,
-  computeEligibleFormationsForUnit
+  UnitsBuildingsStateManager
 } from './unitsBuildingsStateManager.js';
 import {
   renderUnitsLeftListHtml,
@@ -50,6 +49,10 @@ import {
   setBuildingListFilter,
   renderBuildingRightInspectorHtml
 } from './buildingsTabRenderer.js';
+import {
+  renderWeaponsLeftListHtml,
+  renderWeaponsRightInspectorHtml
+} from './weaponsTabRenderer.js';
 
 function setNestedField(obj, pathStr, val) {
   const parts = String(pathStr).split('.');
@@ -78,7 +81,14 @@ export class UnitsBuildingsLabApp {
         onStatus: (state, msg) => this._updateSaveChip(state, msg)
       });
 
-    this.activeTab = options.initialTab === 'buildings' ? 'buildings' : 'units';
+    this.activeTab =
+      options.initialTab === 'buildings'
+        ? 'buildings'
+        : options.initialTab === 'weapons'
+          ? 'weapons'
+          : options.initialTab === 'simulation'
+            ? 'simulation'
+            : 'units';
     this.selectedUnitId =
       options.initialUnitId && this.stateManager.unitStatsData.units[options.initialUnitId]
         ? options.initialUnitId
@@ -87,6 +97,12 @@ export class UnitsBuildingsLabApp {
       options.initialBuildingId && this.stateManager.buildingsData.buildings[options.initialBuildingId]
         ? options.initialBuildingId
         : getFirstBuildingId(this.stateManager.buildingsData);
+    this.selectedWeaponTypeId =
+      options.initialWeaponTypeId && this.stateManager.weaponTypesData?.types?.[options.initialWeaponTypeId]
+        ? options.initialWeaponTypeId
+        : Object.keys(this.stateManager.weaponTypesData?.types || {})[0] || 'melee_one_hand';
+    this.selectedWeaponPreviewSkinId = null;
+    this.weaponDeleteError = '';
 
     this.activeLoadoutId = options.initialLoadoutIdx === 1 ? 'loadout2' : MAIN_LOADOUT;
     this.activeUnitAnim = options.initialAnim || 'idle';
@@ -177,6 +193,11 @@ export class UnitsBuildingsLabApp {
               }">
                 🏰 Buildings
               </button>
+              <button type="button" id="ub-tab-weapons" class="rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
+                this.activeTab === 'weapons' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
+              }">
+                🗡️ Weapons
+              </button>
               <button type="button" id="ub-tab-simulation" class="rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
                 this.activeTab === 'simulation' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
               }">
@@ -232,6 +253,8 @@ export class UnitsBuildingsLabApp {
       </div>
     `;
 
+    installHoverTips(this.rootContainer);
+
     this.rootContainer.querySelector('#ub-tab-units')?.addEventListener('click', () => {
       this.activeTab = 'units';
       this._syncTabButtons();
@@ -241,6 +264,15 @@ export class UnitsBuildingsLabApp {
       this.activeTab = 'buildings';
       this.selectedBuildingId = getFirstBuildingId(this.stateManager.buildingsData);
       this.bldPreviewLevel = 1;
+      this._syncTabButtons();
+      this._renderWorkspace();
+    });
+    this.rootContainer.querySelector('#ub-tab-weapons')?.addEventListener('click', () => {
+      this.activeTab = 'weapons';
+      this.weaponDeleteError = '';
+      if (!this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId]) {
+        this.selectedWeaponTypeId = Object.keys(this.stateManager.weaponTypesData?.types || {})[0] || 'melee_one_hand';
+      }
       this._syncTabButtons();
       this._renderWorkspace();
     });
@@ -315,6 +347,7 @@ export class UnitsBuildingsLabApp {
   _syncTabButtons() {
     const bU = this.rootContainer.querySelector('#ub-tab-units');
     const bB = this.rootContainer.querySelector('#ub-tab-buildings');
+    const bW = this.rootContainer.querySelector('#ub-tab-weapons');
     const bS = this.rootContainer.querySelector('#ub-tab-simulation');
     if (bU) {
       bU.className = `rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
@@ -324,6 +357,11 @@ export class UnitsBuildingsLabApp {
     if (bB) {
       bB.className = `rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
         this.activeTab === 'buildings' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
+      }`;
+    }
+    if (bW) {
+      bW.className = `rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
+        this.activeTab === 'weapons' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
       }`;
     }
     if (bS) {
@@ -451,6 +489,23 @@ export class UnitsBuildingsLabApp {
         this.fpState || (this.fpState = { selectedFirePointId: null })
       );
       this._bindBuildingsEvents();
+      this._spawnPreview3D({ preserveCamera });
+    } else if (this.activeTab === 'weapons') {
+      const typesMap = this.stateManager.weaponTypesData?.types || {};
+      if (!typesMap[this.selectedWeaponTypeId]) {
+        this.selectedWeaponTypeId = Object.keys(typesMap)[0] || '';
+      }
+      leftEl.innerHTML = renderWeaponsLeftListHtml(
+        this.stateManager,
+        this.selectedWeaponTypeId,
+        this.weaponDeleteError
+      );
+      rightEl.innerHTML = renderWeaponsRightInspectorHtml(
+        this.stateManager,
+        this.selectedWeaponTypeId,
+        this.selectedWeaponPreviewSkinId
+      );
+      this._bindWeaponsEvents();
       this._spawnPreview3D({ preserveCamera });
     } else {
       this._renderSimulationWorkspace(leftEl, rightEl);
@@ -661,7 +716,7 @@ export class UnitsBuildingsLabApp {
   }
 
   _spawnPreview3D({ preserveCamera = true } = {}) {
-    const camCtxKey = `${this.activeTab}:${this.selectedUnitId}:${this.selectedBuildingId}`;
+    const camCtxKey = `${this.activeTab}:${this.selectedUnitId}:${this.selectedBuildingId}:${this.selectedWeaponTypeId}:${this.selectedWeaponPreviewSkinId || ''}`;
     const shouldResetCam = !preserveCamera || this._lastCameraContextKey !== camCtxKey;
     this._lastCameraContextKey = camCtxKey;
     if (!this.pedestalGroup) return;
@@ -770,6 +825,74 @@ export class UnitsBuildingsLabApp {
         });
         bottomBar.querySelector('#ub-btn-jump-unit-anim')?.addEventListener('click', () => {
           this._openContextualAnimationLab();
+        });
+      }
+    } else if (this.activeTab === 'weapons') {
+      const typesMap = this.stateManager.weaponTypesData?.types || {};
+      const tDef = typesMap[this.selectedWeaponTypeId] || Object.values(typesMap)[0];
+      const skins = tDef ? this.stateManager.getWeaponTypeSkins(tDef.id) : [];
+      const activeSkin = skins.find((s) => s.id === this.selectedWeaponPreviewSkinId) || skins[0] || null;
+      if (activeSkin) {
+        this.selectedWeaponPreviewSkinId = activeSkin.id;
+      }
+
+      const holder = new THREE.Group();
+      if (activeSkin) {
+        const factory = modelProvider.getModelFactory();
+        const prevVisuals = factory.visualsData;
+        try {
+          factory.visualsData = this.stateManager.unitsVisualsData;
+          const prefabGrp = factory.createPrefab(
+            activeSkin.id,
+            { primary: '#38bdf8', accent: '#f59e0b', metal: '#94a3b8' },
+            null,
+            { gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] }
+          );
+          if (prefabGrp) {
+            const box = new THREE.Box3().setFromObject(prefabGrp);
+            if (!box.isEmpty()) {
+              const center = new THREE.Vector3();
+              box.getCenter(center);
+              prefabGrp.position.set(-center.x, Math.max(0.25, 0.9 - center.y), -center.z);
+              prefabGrp.updateMatrix();
+            }
+            holder.add(prefabGrp);
+          }
+        } finally {
+          factory.visualsData = prevVisuals;
+        }
+      }
+      this.previewActorGroup = holder;
+      this.pedestalGroup.add(holder);
+
+      if (shouldResetCam) {
+        this.camDist = 2.4;
+        this.camTarget.set(0, 0.9, 0);
+      }
+      this._updateCameraOrbit();
+
+      if (topBar && tDef) {
+        const grantsText = (tDef.grantsActions || []).join(' • ') || 'None';
+        const capsText = [...(tDef.opensFormations || []), ...(tDef.opensModes || [])].join(' • ') || 'Default only';
+        topBar.innerHTML = `
+          <div class="pointer-events-auto rounded-2xl border border-slate-700/80 bg-slate-900/90 px-3.5 py-2 backdrop-blur-md shadow-xl">
+            <div class="text-sm font-black text-amber-300">${tDef.label || tDef.id} <span class="text-xs text-slate-400 mono">(${tDef.id})</span></div>
+            <div class="text-[10px] text-sky-300 mt-0.5">Actions: <span class="mono font-bold text-slate-200">${grantsText}</span></div>
+            <div class="text-[10px] text-emerald-300 mt-0.5">Capabilities: <span class="mono font-bold text-slate-200">${capsText}</span></div>
+          </div>
+        `;
+      }
+
+      if (bottomBar) {
+        bottomBar.innerHTML = `
+          <span class="text-xs font-bold text-slate-300 px-1">${activeSkin ? `Skin: ${activeSkin.def?.name || activeSkin.id}` : 'No linked skin prefab yet'}</span>
+          <div class="h-4 w-px bg-slate-700 mx-1"></div>
+          <button type="button" id="ub-btn-jump-weapon-studio" class="rounded-lg bg-sky-500 hover:bg-sky-400 px-3.5 py-1 text-xs font-black text-slate-950 shadow cursor-pointer">
+            🎬 Import / Edit Skins in ${ANIMATION_LAB_NAME}
+          </button>
+        `;
+        bottomBar.querySelector('#ub-btn-jump-weapon-studio')?.addEventListener('click', () => {
+          this._openContextualAnimationLab({ initialInspectorTab: 'gear' });
         });
       }
     } else if (this.activeTab === 'simulation') {
@@ -1253,87 +1376,16 @@ export class UnitsBuildingsLabApp {
       this._renderWorkspace();
     });
 
-    // Fix 4: Equip Hand Weapons (`weapon_socket_R`, `weapon_socket_L`) on the active Weapon Set
-    rightEl?.querySelectorAll('[data-unit-weapon]').forEach((sel) => {
+    // Fix 4: Equip Hand Weapon Types (`weapon_socket_R`, `weapon_socket_L`) on the active Weapon Set
+    rightEl?.querySelectorAll('[data-unit-weapon-type]').forEach((sel) => {
       sel.addEventListener('change', () => {
-        const socket = sel.getAttribute('data-unit-weapon');
-        const prefabId = sel.value;
-        const uVis = this.stateManager.unitsVisualsData.units[this.selectedUnitId];
-        const uStat = this.stateManager.unitStatsData.units[this.selectedUnitId];
-        if (!uVis || !uStat) return;
-
-        let targetEq = uVis.equipment || (uVis.equipment = {});
-        if (this.activeLoadoutId !== MAIN_LOADOUT && uVis.loadouts?.[this.activeLoadoutId]) {
-          targetEq =
-            uVis.loadouts[this.activeLoadoutId].equipment ||
-            (uVis.loadouts[this.activeLoadoutId].equipment = {});
-        }
-
-        if (!prefabId || prefabId === 'none') {
-          delete targetEq[socket];
-        } else {
-          const pDef = this.stateManager.unitsVisualsData.prefabs?.[prefabId];
-          const isBowL = socket === 'weapon_socket_L' && (prefabId === 'bow' || pDef?.weaponType === 'bow');
-          const defaultOffset = isBowL
-            ? [0, 0.0726, -0.1077]
-            : Array.isArray(pDef?.gripOffset)
-              ? [...pDef.gripOffset]
-              : [0, 0, 0];
-          const defaultRot = isBowL
-            ? [1.4437, 0, 0]
-            : Array.isArray(pDef?.gripRotation)
-              ? [...pDef.gripRotation]
-              : [0, 0, 0];
-          targetEq[socket] = {
-            prefab: prefabId,
-            gripOffset: defaultOffset,
-            gripRotation: defaultRot
-          };
-        }
-
-        restow(this.stateManager.unitsVisualsData, uVis);
-
-        const dataVis = this.stateManager.unitsVisualsData;
-        const wTypeR = weaponTypeOf(dataVis.prefabs?.[targetEq.weapon_socket_R?.prefab]);
-        const wTypeL = weaponTypeOf(dataVis.prefabs?.[targetEq.weapon_socket_L?.prefab]);
-        const resolvedCombatBase =
-          getEquipmentCombatBase(targetEq, dataVis.prefabs, this.selectedUnitId) || 'attack_slash';
-        const faction = uStat.race || uVis.race || 'human';
-        const customClipName = `${this.selectedUnitId}_${faction}_${resolvedCombatBase}`;
-        const effectiveCombatClip = dataVis.animations?.keyframes?.[customClipName]
-          ? customClipName
-          : resolvedCombatBase;
-        uVis._gearConfiguredInLab = true;
-        if (this.activeLoadoutId === MAIN_LOADOUT) {
-          uVis.combatAnim = effectiveCombatClip;
-          if (uVis.skins && uVis.skins[faction]) {
-            uVis.skins[faction].combatAnim = effectiveCombatClip;
-          }
-          if (wTypeR === 'bow' || wTypeL === 'bow' || wTypeR === 'thrown') {
-            uStat.isRanged = true;
-            if ((uStat.maxAmmo | 0) <= 0) uStat.maxAmmo = 30;
-            if ((uStat.attackRangeMeters | 0) <= 5) uStat.attackRangeMeters = 90;
-            if ((uStat.rangedDamage | 0) <= 0) uStat.rangedDamage = 9;
-          } else {
-            uStat.isRanged = false;
-          }
-        } else if (uVis.loadouts?.[this.activeLoadoutId]) {
-          uVis.loadouts[this.activeLoadoutId].combatAnim = effectiveCombatClip;
-        }
-
-        if (uStat.loadoutCapabilities) {
-          delete uStat.loadoutCapabilities[this.activeLoadoutId];
-        }
-        const elig = computeEligibleFormationsForUnit(
-          { ...uStat, allowedFormations: null },
-          uVis,
-          this.stateManager.unitsVisualsData,
-          this.stateManager.unitStatsData.formationRules
+        const socket = sel.getAttribute('data-unit-weapon-type');
+        this.stateManager.setUnitLoadoutWeaponType(
+          this.selectedUnitId,
+          this.activeLoadoutId,
+          socket,
+          sel.value
         );
-        uStat.allowedFormations = elig.filter((f) => f.eligible && f.enabled).map((f) => f.id);
-        if (!uStat.allowedFormations.includes('square')) uStat.allowedFormations.unshift('square');
-
-        this.stateManager.saveAll();
         this._renderWorkspace();
       });
     });
@@ -1744,6 +1796,120 @@ export class UnitsBuildingsLabApp {
     });
   }
 
+  _bindWeaponsEvents() {
+    const leftEl = this.rootContainer.querySelector('#ub-left-sidebar');
+    const rightEl = this.rootContainer.querySelector('#ub-right-inspector');
+
+    leftEl?.querySelectorAll('[data-select-weapon-type]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedWeaponTypeId = btn.getAttribute('data-select-weapon-type');
+        this.selectedWeaponPreviewSkinId = null;
+        this.weaponDeleteError = '';
+        this._renderWorkspace({ preserveCamera: false });
+      });
+    });
+
+    leftEl?.querySelector('#ub-btn-create-weapon-type')?.addEventListener('click', () => {
+      const count = Object.keys(this.stateManager.weaponTypesData?.types || {}).length + 1;
+      const newId = this.stateManager.createWeaponType({ label: `Weapon Type #${count}` });
+      this.selectedWeaponTypeId = newId;
+      this.selectedWeaponPreviewSkinId = null;
+      this.weaponDeleteError = '';
+      this._renderWorkspace({ preserveCamera: false });
+      const labelInp = this.rootContainer.querySelector('#ub-wt-label-input');
+      labelInp?.focus();
+      labelInp?.select();
+      this._toast(`Created weapon type "${newId}"`);
+    });
+
+    leftEl?.querySelectorAll('[data-delete-weapon-type]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const delId = btn.getAttribute('data-delete-weapon-type');
+        const res = this.stateManager.deleteWeaponType(delId);
+        if (!res.ok) {
+          this.weaponDeleteError = res.error;
+          this._renderWorkspace();
+          this._toast(res.error, 4500);
+          return;
+        }
+        this.weaponDeleteError = '';
+        if (!this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId]) {
+          this.selectedWeaponTypeId = Object.keys(this.stateManager.weaponTypesData?.types || {})[0] || '';
+          this.selectedWeaponPreviewSkinId = null;
+        }
+        this._renderWorkspace({ preserveCamera: false });
+        this._toast(`Deleted weapon type "${delId}"`);
+      });
+    });
+
+    rightEl?.querySelector('#ub-wt-label-input')?.addEventListener('input', (e) => {
+      const val = e.target.value;
+      const tId = this.selectedWeaponTypeId;
+      if (!this.stateManager.renameWeaponType(tId, val)) return;
+      const clean = val.trim();
+      const rowLabel = leftEl?.querySelector(`[data-select-weapon-type="${tId}"] .text-xs`);
+      if (rowLabel) rowLabel.textContent = clean;
+      const leftDelBtn = leftEl?.querySelector('#ub-btn-delete-weapon-type-left');
+      if (leftDelBtn && leftDelBtn.getAttribute('data-delete-weapon-type') === tId) {
+        leftDelBtn.textContent = `🗑 Delete "${clean}"`;
+      }
+    });
+
+    rightEl?.querySelectorAll('[data-wt-hands]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
+        if (!tDef) return;
+        tDef.hands = Number(btn.getAttribute('data-wt-hands')) === 2 ? 2 : 1;
+        this.stateManager.saveAll();
+        this._renderWorkspace();
+      });
+    });
+
+    rightEl?.querySelector('#ub-wt-ranged-toggle')?.addEventListener('click', () => {
+      const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
+      if (!tDef) return;
+      tDef.isRanged = !tDef.isRanged;
+      this.stateManager.saveAll();
+      this._renderWorkspace();
+    });
+
+    rightEl?.querySelectorAll('[data-wt-toggle-list]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const listField = btn.getAttribute('data-wt-toggle-list');
+        const capId = btn.getAttribute('data-cap-id');
+        if (this.stateManager.toggleWeaponTypeCapability(this.selectedWeaponTypeId, listField, capId)) {
+          this._renderWorkspace();
+        }
+      });
+    });
+
+    // Move a weapon (skin) to another weapon group. The group decides hands, actions, formations and modes.
+    rightEl?.querySelectorAll('[data-wt-move-skin]').forEach((sel) => {
+      sel.addEventListener('click', (e) => e.stopPropagation());
+      sel.addEventListener('change', (e) => {
+        e.stopPropagation();
+        const prefabId = sel.getAttribute('data-wt-move-skin');
+        const targetId = sel.value;
+        const res = this.stateManager.setWeaponPrefabType(prefabId, targetId);
+        if (!res.ok) {
+          this._toast(res.error, 3500);
+          this._renderWorkspace();
+          return;
+        }
+        this._renderWorkspace({ preserveCamera: false });
+        this._toast(`Moved "${prefabId}" to "${this.stateManager.weaponTypesData?.types?.[targetId]?.label || targetId}"`);
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-wt-preview-skin]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedWeaponPreviewSkinId = btn.getAttribute('data-wt-preview-skin');
+        this._renderWorkspace({ preserveCamera: false });
+      });
+    });
+  }
+
   _startLoop() {
     this._running = true;
     let last = performance.now();
@@ -1771,6 +1937,8 @@ export class UnitsBuildingsLabApp {
             this.bldPreviewDoorOpen,
             dt
           );
+        } else if (this.activeTab === 'weapons' && this.previewActorGroup) {
+          this.previewActorGroup.rotation.y += dt * 0.45;
         }
       } catch (err) {
         console.warn('UnitsBuildingsLab preview update error:', err);

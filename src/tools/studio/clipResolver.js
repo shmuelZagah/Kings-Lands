@@ -8,7 +8,7 @@
  *    stay 100% synchronized across Animation Lab, Fighters Lab, Simulators, and Main Game.
  */
 
-import { weaponTypeOf } from './weaponRules.js';
+import { weaponTypeOf, weaponTypesOfData, resolveWeaponTypeId } from './weaponRules.js';
 
 export const MOVE_CLIPS = Object.freeze([
   'idle',
@@ -208,47 +208,72 @@ export function resolveClipVariants(data, unitId, faction, base, scope = 'unit')
   return out;
 }
 
-export function getEquipmentCombatBase(eq, prefabs = null, unitId = '') {
+export function getEquipmentCombatBase(eq, prefabs = null, unitId = '', weaponTypesData = null) {
   if (!eq || typeof eq !== 'object') return null;
-  const rPrefab = typeof eq.weapon_socket_R === 'string' ? eq.weapon_socket_R : eq.weapon_socket_R?.prefab;
-  const lPrefab = typeof eq.weapon_socket_L === 'string' ? eq.weapon_socket_L : eq.weapon_socket_L?.prefab;
-  const inferType = (pid) => {
-    if (!pid) return null;
-    if (prefabs && prefabs[pid]) { const wt = weaponTypeOf(prefabs[pid]); if (wt) return wt; }
-    if (pid === 'bow' || pid === 'crossbow' || pid === 'ballista_crossbow' || pid.includes('bow')) return 'bow';
-    if (pid === 'javelin') return 'thrown';
-    if (pid === 'spear' || pid === 'pike' || pid === 'halberd' || pid === 'lance') return 'melee_long';
-    if (pid.includes('shield') || pid.includes('buckler')) return 'shield';
-    return 'melee_short';
-  };
-  const rType = inferType(rPrefab);
-  const lType = inferType(lPrefab);
+  const wt = weaponTypesOfData(weaponTypesData);
+  const typesMap = wt?.types || {};
+  const attackList = (wt?.capabilities?.actions || []).filter((a) => a?.isAttack).map((a) => a.id);
+  const attackIds = new Set(attackList.length ? attackList : ATTACK_CLIPS);
+  const workerWeapons = new Set(wt?.fallbacks?.workerWeaponPrefabs || []);
 
-  if (lType === 'bow' || rType === 'bow') {
-    return 'shoot_bow';
-  }
-  if (rType === 'thrown' || lType === 'thrown') {
-    return 'throw_javelin';
-  }
-  if (rType === 'melee_long' || lType === 'melee_long') {
-    return 'attack_thrust';
-  }
-  if (rType === 'melee_short') {
-    if (unitId === 'worker' && (rPrefab === 'pickaxe' || rPrefab === 'axe' || rPrefab === 'hammer' || rPrefab === 'worker_hammer')) {
-      return null;
+  const rPrefab = typeof eq.weapon_socket_R === 'string' ? eq.weapon_socket_R : eq.weapon_socket_R?.prefab;
+
+  const typeFor = (entryOrPid) => {
+    if (!entryOrPid) return null;
+    const pid = typeof entryOrPid === 'string' ? entryOrPid : entryOrPid.prefab;
+    const explicitType = typeof entryOrPid === 'object' ? entryOrPid.weaponType : null;
+    if (explicitType) {
+      const resolved = resolveWeaponTypeId(explicitType, wt);
+      if (resolved) return resolved;
     }
-    return 'attack_slash';
+    if (!pid || pid === 'none') return null;
+    if (prefabs && prefabs[pid]) return weaponTypeOf(prefabs[pid], wt);
+    return resolveWeaponTypeId(pid, wt);
+  };
+
+  const rType = typeFor(eq.weapon_socket_R);
+  const lType = typeFor(eq.weapon_socket_L);
+
+  if (unitId === 'worker' && rPrefab && workerWeapons.has(rPrefab)) {
+    return null;
   }
-  if (!rType && lType === 'shield') {
-    return 'attack_bash';
+
+  const firstAttackForType = (tId) => {
+    const def = tId ? typesMap[tId] : null;
+    if (!def) return null;
+    for (const a of def.grantsActions || []) {
+      if (attackIds.has(a)) return a;
+    }
+    return null;
+  };
+
+  for (const tId of [lType, rType]) {
+    if (tId && typesMap[tId]?.isRanged) {
+      const rangedAtk = firstAttackForType(tId);
+      if (rangedAtk) return rangedAtk;
+    }
+  }
+  for (const tId of [rType, lType]) {
+    const atk = firstAttackForType(tId);
+    if (atk) return atk;
+  }
+  for (const tId of [rType, lType]) {
+    if (tId && typesMap[tId]?.fallbackAttackClip) {
+      return typesMap[tId].fallbackAttackClip;
+    }
   }
   return null;
 }
 
 /** Which BASE clip does this unit attack with? (attack_slash / attack_thrust / shoot_bow / ...) */
-export function getCombatBase(unitDef, faction, prefabs = null) {
+export function getCombatBase(unitDef, faction, prefabs = null, weaponTypesData = null) {
   if (!unitDef) return 'attack_slash';
-  const eqBase = getEquipmentCombatBase(unitDef.equipment, prefabs, unitDef.id || unitDef.baseHeroId || '');
+  const eqBase = getEquipmentCombatBase(
+    unitDef.equipment,
+    prefabs,
+    unitDef.id || unitDef.baseHeroId || '',
+    weaponTypesData
+  );
   const skinOrUnitBase =
     baseOfClip(unitDef?.skins?.[faction]?.combatAnim) ||
     baseOfClip(unitDef?.combatAnim);
@@ -274,7 +299,7 @@ export const resolveCombatClip = (data, unitId, faction) =>
     data,
     unitId,
     faction,
-    getCombatBase(data?.units?.[unitId] || data?.heroes?.[unitId], faction, data?.prefabs)
+    getCombatBase(data?.units?.[unitId] || data?.heroes?.[unitId], faction, data?.prefabs, data?.weaponTypes || null)
   );
 
 export const resolveLocomotionClip = (data, unitId, faction) =>

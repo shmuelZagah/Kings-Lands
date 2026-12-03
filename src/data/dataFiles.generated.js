@@ -38,6 +38,7 @@ import f35 from './shared/heroesMeta.json';
 import f36 from './shared/order.json';
 import f37 from './shared/unitStatsMeta.json';
 import f38 from './shared/unitsMeta.json';
+import f39 from './shared/weaponTypes.json';
 
 export const DATA_FILES = {
   'bases/almasir_base.json': f0,
@@ -79,4 +80,5 @@ export const DATA_FILES = {
   'shared/order.json': f36,
   'shared/unitStatsMeta.json': f37,
   'shared/unitsMeta.json': f38,
+  'shared/weaponTypes.json': f39,
 };
