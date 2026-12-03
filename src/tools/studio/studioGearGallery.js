@@ -7,6 +7,7 @@
  * captures the picture and saves it on the prefab through dataRegistry.
  */
 
+import * as THREE from 'three';
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { FACTION_TEAM_COLORS, disposeVisual } from './skinUtils.js';
 import {
@@ -89,7 +90,13 @@ export const studioGearGalleryMethods = {
     const t = e.target;
     if (t.closest?.('[data-gallery-close]')) { this._closeGearGallery(); return; }
     const eye = t.closest?.('[data-gallery-eye]');
-    if (eye) { e.stopPropagation?.(); this._enterViewAlone(eye.dataset.galleryEye); return; }
+    if (eye) {
+      e.stopPropagation?.();
+      const id = eye.dataset.galleryEye;
+      if (this._viewAlone?.id === id) this._exitViewAlone();   // second click on the same eye = back to the unit
+      else this._enterViewAlone(id);
+      return;
+    }
     const cardEl = t.closest?.('[data-gallery-card]');
     if (cardEl) this._pickGearFromGallery(cardEl.dataset.galleryCard || '');
   },
@@ -184,6 +191,8 @@ export const studioGearGalleryMethods = {
 
   _setViewAloneUi(on) {
     const q = (s) => this.rootContainer?.querySelector?.(s);
+    const moveBtn = q('button[data-gizmo="translate"]');
+    if (moveBtn) moveBtn.style.display = on ? 'none' : '';
     const cap0 = q('#st-gear-capture');
     cap0?.classList.toggle('hidden', !on);
     cap0?.classList.toggle('flex', on);
@@ -200,7 +209,6 @@ export const studioGearGalleryMethods = {
     }
     if (!this._galleryControlsBound) {
       q('#st-gear-capture')?.addEventListener('click', () => this._captureGearAlone());
-      q('#st-gear-alone-back')?.addEventListener('click', () => this._exitViewAlone());
       q('#st-gear-alone-reset')?.addEventListener('click', () => this._resetGearPicture());
       this._galleryControlsBound = true;
     }
@@ -224,10 +232,17 @@ export const studioGearGalleryMethods = {
       pedestal: this.studioPedestalGroup ? this.studioPedestalGroup.visible : true
     };
     if (m) g.position.copy(m.center).negate();
+    // The item sits in a pivot at the world origin (= the middle of the item), so rotating the pivot turns it in place.
+    const pivot = new THREE.Group();
+    pivot.name = 'gear_view_alone_pivot';
+    pivot.add(g);
+    prev.mode = this.gizmoController?.getMode?.();
+    prev.joint = this.selectedSocketName;
     this.currentUnitGroup && (this.currentUnitGroup.visible = false);
     if (this.studioPedestalGroup) this.studioPedestalGroup.visible = false;
     this.gizmoController?.detach?.();
-    this.scene.add(g);
+    this.scene.add(pivot);
+    this.gizmoController?.attachToObject?.(pivot, 'rotate');
     if (m && orbit && cam) {
       orbit.target.set(0, 0, 0);
       const d = fitDistance(m.radius, 45);
@@ -237,7 +252,7 @@ export const studioGearGalleryMethods = {
       cam.lookAt(orbit.target);
       orbit.update();
     }
-    this._viewAlone = { id: prefabId, group: g, prev };
+    this._viewAlone = { id: prefabId, group: pivot, item: g, prev };
     this._setViewAloneUi(true);
     return true;
   },
@@ -246,6 +261,7 @@ export const studioGearGalleryMethods = {
     const v = this._viewAlone;
     if (!v) return false;
     this._viewAlone = null;
+    this.gizmoController?.detach?.();
     this.scene?.remove(v.group);
     disposeVisual?.(v.group);
     if (this.currentUnitGroup) this.currentUnitGroup.visible = true;
@@ -259,6 +275,8 @@ export const studioGearGalleryMethods = {
       orbit.update();
     }
     this._setViewAloneUi(false);
+    if (v.prev.mode) this.gizmoController?.setGizmoMode?.(v.prev.mode);
+    if (v.prev.joint) this._selectJoint?.(v.prev.joint);
     return true;
   },
 
@@ -267,6 +285,9 @@ export const studioGearGalleryMethods = {
     const gizmoRoot = this.gizmoController?.gizmoRoot;
     const hadGizmo = gizmoRoot ? gizmoRoot.visible : false;
     if (gizmoRoot) gizmoRoot.visible = false;
+    const tc = this.gizmoController?.transformControls;
+    const attached = tc?.object || null;
+    if (attached) tc.detach();
     const prevBg = this.scene.background;
     this.scene.background = null;
     this.renderer.setClearColor?.(0x000000, 0);
@@ -286,6 +307,7 @@ export const studioGearGalleryMethods = {
     } finally {
       this.scene.background = prevBg;
       if (gizmoRoot) gizmoRoot.visible = hadGizmo;
+      if (attached) tc.attach(attached);
     }
   },
 

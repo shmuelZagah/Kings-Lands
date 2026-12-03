@@ -12,7 +12,8 @@ import {
   fxAtan2,
   fxHypot
 } from '../../core/fx.js';
-import { FormationTypes } from '../formations/formations.js';
+import { FormationTypes, unitRadiusFxOf } from '../formations/formations.js';
+import { GROUND_PLAN_EXTRA_FX } from '../nav/obstacleField.js';
 import { isOnBridgeFx } from '../nav/grid.js';
 import { CompanyOrderType, SlotConstraints } from '../formations/company.js';
 import { computeArmyDragLayoutFx } from '../formations/armyDrag.js';
@@ -491,12 +492,15 @@ export class MovementSystem {
     const gtx = this.navGrid.worldFxToTileX(targetXFx) >> 1;
     const gtz = this.navGrid.worldFxToTileZ(targetZFx) >> 1;
     const prof = this.getPhysicsProfile(ent);
-    const cacheKey = `${stx}:${stz}:${gtx}:${gtz}:${prof.isCavalry ? 1 : 0}`;
+    const planRadiusFx = ((prof.radiusFx | 0) + GROUND_PLAN_EXTRA_FX) | 0;   // hitbox gaps narrower than the body are closed for this walker
+    const cacheKey = `${stx}:${stz}:${gtx}:${gtz}:${prof.isCavalry ? 1 : 0}:${planRadiusFx}`;
 
     if (this._tickRouteCache && this._tickRouteCache.has(cacheKey)) {
       const cached = this._tickRouteCache.get(cacheKey);
-      const cloned = cached.slice(0, Math.max(0, cached.length - 1));
-      cloned.push({ xFx: targetXFx | 0, zFx: targetZFx | 0 });
+      const cloned = cached.unreachable ? cached.slice() : cached.slice(0, Math.max(0, cached.length - 1));
+      if (cached.unreachable) cloned.unreachable = true;
+      else cloned.push({ xFx: targetXFx | 0, zFx: targetZFx | 0 });
+      ent.routeUnreachable = cached.unreachable ? 1 : 0;
       ent.pathWaypoints = cloned;
       ent.pathIndex = 0;
       ent.isMoving = true;
@@ -508,15 +512,26 @@ export class MovementSystem {
 
     const waypoints = this.astar.findPath(ent.x, ent.z, targetXFx, targetZFx, {
       isCavalry: prof.isCavalry,
+      radiusFx: planRadiusFx,
       maxIterations: 16384
     });
     if (this._tickRouteCache && waypoints && waypoints.length > 0) {
       this._tickRouteCache.set(cacheKey, waypoints);
     }
+    ent.routeUnreachable = waypoints && waypoints.unreachable ? 1 : 0;
     ent.pathWaypoints = waypoints;
     ent.pathIndex = 0;
     ent.isMoving = true;
     return true;
+  }
+
+  /** A company whose target cannot be reached by its body size takes the closest reachable spot as its target, so the order ends instead of being retried forever. */
+  _clampCompanyToReach(comp) {
+    const wps = comp.pathWaypoints;
+    if (!wps || !wps.unreachable || wps.length === 0) return;
+    const end = wps[wps.length - 1];
+    comp.targetXFx = end.xFx | 0;
+    comp.targetZFx = end.zFx | 0;
   }
 
   _stepCompanyStamina(comp, prof, entitiesMap) {
@@ -876,9 +891,10 @@ export class MovementSystem {
               comp.anchorZFx,
               comp.targetXFx,
               comp.targetZFx,
-              { isCavalry: comp.isCavalry }
+              { isCavalry: comp.isCavalry, radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
             );
             comp.pathIndex = 0;
+            this._clampCompanyToReach(comp);
             comp.updateSlotTargets(this.navGrid, entitiesMap);
             for (let m = 0; m < comp.memberIds.length; m++) {
               const mEnt = entitiesMap.get(comp.memberIds[m]);
@@ -914,8 +930,9 @@ export class MovementSystem {
             if (comp.anchorStallCount === 1 && Array.isArray(wps) && comp.pathIndex < wps.length - 1) {
               comp.pathIndex = (comp.pathIndex + 1) | 0;
             } else {
-              comp.pathWaypoints = this.astar.findPath(comp.anchorXFx, comp.anchorZFx, comp.targetXFx, comp.targetZFx, { isCavalry: comp.isCavalry });
+              comp.pathWaypoints = this.astar.findPath(comp.anchorXFx, comp.anchorZFx, comp.targetXFx, comp.targetZFx, { isCavalry: comp.isCavalry, radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 });
               comp.pathIndex = 0;
+              this._clampCompanyToReach(comp);
               if (comp.anchorStallCount > 6) {
                 comp.anchorStallCount = 0;
               }
@@ -977,7 +994,7 @@ export class MovementSystem {
               comp.anchorZFx,
               comp.targetXFx,
               comp.targetZFx,
-              { isCavalry: comp.isCavalry }
+              { isCavalry: comp.isCavalry, radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
             );
             comp.pathIndex = 0;
           }

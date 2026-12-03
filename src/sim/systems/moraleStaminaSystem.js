@@ -12,9 +12,10 @@
  *      causing nearby allied units in that radius to panic and fall back!
  */
 
+import { GROUND_PLAN_EXTRA_FX } from '../nav/obstacleField.js';
 import { FX_ONE, TICKS_PER_SEC, mulDiv, fxClamp, fxAtan2, fxHypot } from '../../core/fx.js';
 import { NavTileType } from '../nav/grid.js';
-import { FormationTypes } from '../formations/formations.js';
+import { FormationTypes, unitRadiusFxOf } from '../formations/formations.js';
 import { CompanyOrderType } from '../formations/company.js';
 import { DirectionalArc } from './combatSystem.js';
 
@@ -123,7 +124,7 @@ export class MoraleStaminaSystem {
         comp.anchorZFx,
         comp.targetXFx,
         comp.targetZFx,
-        { isCavalry: comp.isCavalry }
+        { isCavalry: comp.isCavalry, radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
       );
       comp.pathIndex = 0;
     }

@@ -24,6 +24,7 @@ export class AStar {
    */
   constructor(navGrid) {
     this.grid = navGrid;
+    this._r = navGrid.defaultPlanRadiusFx;
     const total = this.grid.totalTiles;
 
     this._gScore = new Int32Array(total);
@@ -92,7 +93,7 @@ export class AStar {
   }
 
   _walk(tx, tz) {
-    if (!this.grid.isWalkable(tx, tz)) return false;
+    if (!this.grid.isPathWalkable(tx, tz, this._r)) return false;
     return this._bMask[this.grid.getTileIndex(tx, tz)] === 0;
   }
 
@@ -147,7 +148,7 @@ export class AStar {
       const nearEndpoint =
         (fxAbs(x0 - tx0) <= 1 && fxAbs(z0 - tz0) <= 1) ||
         (fxAbs(x0 - x1) <= 1 && fxAbs(z0 - z1) <= 1);
-      if (nearEndpoint ? !this.grid.isWalkable(x0, z0) : !this._walk(x0, z0)) return false;
+      if (nearEndpoint ? !this.grid.isPathWalkable(x0, z0, this._r) : !this._walk(x0, z0)) return false;
       if (x0 === x1 && z0 === z1) break;
       const e2 = (err << 1) | 0;
       let stepX = false;
@@ -164,6 +165,7 @@ export class AStar {
         z0 = (z0 + sz) | 0;
         stepZ = true;
       }
+      if (!this.grid.canStep(prevX, prevZ, x0 - prevX, z0 - prevZ, this._r)) return false;
       if (stepX && stepZ && (!this._walk(x0, prevZ) || !this._walk(prevX, z0))) return false;
     }
     return true;
@@ -204,6 +206,7 @@ export class AStar {
         z0 = (z0 + sz) | 0;
         stepZ = true;
       }
+      if (!this.grid.canStep(prevX, prevZ, x0 - prevX, z0 - prevZ, this._r)) return false;
       if (stepX && stepZ && (!this._walk(x0, prevZ) || !this._walk(prevX, z0))) return false;
     }
     return true;
@@ -297,22 +300,22 @@ export class AStar {
     let freeNegX = 0;
     let freePosX = 0;
     for (let d = 1; d <= maxProbe; d++) {
-      if (!this._walk(tx - d, tz)) break;
+      if (!this._walk(tx - d, tz) || !this.grid.canStep(tx - d + 1, tz, -1, 0, this._r)) break;
       freeNegX = d;
     }
     for (let d = 1; d <= maxProbe; d++) {
-      if (!this._walk(tx + d, tz)) break;
+      if (!this._walk(tx + d, tz) || !this.grid.canStep(tx + d - 1, tz, 1, 0, this._r)) break;
       freePosX = d;
     }
 
     let freeNegZ = 0;
     let freePosZ = 0;
     for (let d = 1; d <= maxProbe; d++) {
-      if (!this._walk(tx, tz - d)) break;
+      if (!this._walk(tx, tz - d) || !this.grid.canStep(tx, tz - d + 1, 0, -1, this._r)) break;
       freeNegZ = d;
     }
     for (let d = 1; d <= maxProbe; d++) {
-      if (!this._walk(tx, tz + d)) break;
+      if (!this._walk(tx, tz + d) || !this.grid.canStep(tx, tz + d - 1, 0, 1, this._r)) break;
       freePosZ = d;
     }
 
@@ -340,6 +343,8 @@ export class AStar {
     const isCavalry = Boolean(options.isCavalry);
     const maxIterations = (options.maxIterations | 0) || 65536;
     const smoothPath = options.smooth !== false;
+    // body radius of the walker (fx, incl. its margin): hitbox gaps narrower than this are closed for it
+    this._r = options.radiusFx > 0 ? options.radiusFx | 0 : this.grid.defaultPlanRadiusFx;
 
     const rawStartTx = this.grid.worldFxToTileX(startFxX);
     const rawStartTz = this.grid.worldFxToTileZ(startFxZ);
@@ -349,7 +354,7 @@ export class AStar {
     this._syncBuildingMask();
     const startWalkable = this._nearestFreeTile(rawStartTx, rawStartTz, 16);
     const goalWalkable = this._nearestFreeTile(rawGoalTx, rawGoalTz, 24);
-    const goalIsRealTarget = this.grid.isWalkable(rawGoalTx, rawGoalTz);
+    const goalIsRealTarget = this.grid.isPathWalkable(rawGoalTx, rawGoalTz, this._r);
 
     const startTx = startWalkable.tx | 0;
     const startTz = startWalkable.tz | 0;
@@ -417,6 +422,7 @@ export class AStar {
         const nz = (currZ + dz) | 0;
 
         if (!this._walk(nx, nz)) continue;
+        if (!this.grid.canStep(currX, currZ, dx, dz, this._r)) continue;
 
         if (d >= 4) {
           if (!this._walk(currX + dx, currZ) || !this._walk(currX, currZ + dz)) {
@@ -491,6 +497,8 @@ export class AStar {
         });
       }
     }
+    // Goal not reachable for a body this size: the route ends at the closest reachable spot. Callers stop there instead of pushing at the wall.
+    if (bestNodeIdx !== goalIdx) waypoints.unreachable = true;
     return waypoints;
   }
 

@@ -316,6 +316,7 @@ export const studioControlsAndLoopMethods = {
 
   /** Scale changes the character itself (its rest pose), so it is only available in Rig mode. */
   _setGizmoModeChecked(mode) {
+    if (this._viewAlone && mode !== 'rotate') return;   // viewing an item alone: only Rotate
     if (mode === 'scale' && this.editMode !== 'rig') {
       this._toast('Scale changes the size of the part itself: switch to Rig mode first.', 3200);
       return;

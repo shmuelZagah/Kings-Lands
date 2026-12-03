@@ -291,10 +291,11 @@ export class FlowFieldManager {
         const ntz = (tz + dz) | 0;
 
         if (ntx < minTx || ntx > maxTx || ntz < minTz || ntz > maxTz) continue;
-        if (!this.grid.isWalkable(ntx, ntz)) continue;
+        if (!this.grid.isPathWalkable(ntx, ntz)) continue;
+        if (!this.grid.canStep(tx, tz, dx, dz)) continue;
 
         if (d >= 4) {
-          if (!this.grid.isWalkable(tx + dx, tz) || !this.grid.isWalkable(tx, tz + dz)) {
+          if (!this.grid.isPathWalkable(tx + dx, tz) || !this.grid.isPathWalkable(tx, tz + dz)) {
             continue;
           }
         }
@@ -335,10 +336,12 @@ export class FlowFieldManager {
           if (ntx < minTx || ntx > maxTx || ntz < minTz || ntz > maxTz) continue;
 
           if (d >= 4) {
-            if (!this.grid.isWalkable(tx + dx, tz) || !this.grid.isWalkable(tx, tz + dz)) {
+            if (!this.grid.isPathWalkable(tx + dx, tz) || !this.grid.isPathWalkable(tx, tz + dz)) {
               continue;
             }
           }
+
+          if (!this.grid.canStep(tx, tz, dx, dz)) continue;
 
           const nIdx = (((ntz - minTz) * width) + (ntx - minTx)) | 0;
           const nCost = this._integrationCost[nIdx] | 0;

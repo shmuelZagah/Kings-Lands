@@ -766,11 +766,10 @@ export class StudioApp {
               <div id="st-gear-capture-sep" class="hidden my-0.5 h-px bg-slate-700"></div>
               <button type="button" id="st-gear-capture" class="hidden h-8 w-8 items-center justify-center rounded text-slate-200 hover:bg-sky-600 transition" title="Capture picture"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
             </div>
-            <div id="st-gear-gallery" class="hidden absolute left-16 top-3 bottom-3 z-10 w-56 flex-col rounded-lg border border-slate-700 bg-slate-900/95 text-xs shadow-xl"></div>
+            <div id="st-gear-gallery" class="hidden absolute right-[308px] top-3 bottom-3 z-10 w-56 flex-col rounded-lg border border-slate-700 bg-slate-900/95 text-xs shadow-xl"></div>
             <div id="st-gear-alone-bar" class="hidden absolute left-1/2 top-3 z-10 -translate-x-1/2 items-center gap-2 rounded-lg border border-sky-500/50 bg-slate-900/95 px-3 py-1.5 text-xs text-slate-200">
               <span id="st-gear-alone-name" class="font-bold text-sky-300"></span>
               <button type="button" id="st-gear-alone-reset" class="rounded border border-slate-600 px-2 py-0.5 hover:bg-slate-800" title="Forget the captured picture and use the automatic one">Auto picture</button>
-              <button type="button" id="st-gear-alone-back" class="rounded bg-sky-500 px-2 py-0.5 font-bold text-slate-950 hover:bg-sky-400">Back to unit</button>
             </div>
             <div id="st-inspector-mount" class="absolute top-3 right-3 bottom-3 z-10 hidden pointer-events-none flex flex-col items-end"></div>
 

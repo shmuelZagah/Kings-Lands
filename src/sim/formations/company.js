@@ -20,6 +20,7 @@ import {
   unitRadiusFxOf,
   formationMinSpacingFx
 } from './formations.js';
+import { GROUND_PLAN_EXTRA_FX } from '../nav/obstacleField.js';
 
 export const PATROL_LOOP_SNAP_RADIUS_FX = 12 * FX_ONE;
 export const RUN_STAMINA_THRESHOLD_PERMILLE = 700;
@@ -633,8 +634,13 @@ export class Company {
       this.anchorZFx,
       this.targetXFx,
       this.targetZFx,
-      { isCavalry: this.isCavalry }
+      { isCavalry: this.isCavalry, radiusFx: ((unitRadiusFxOf(this.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
     );
+    if (this.pathWaypoints && this.pathWaypoints.unreachable && this.pathWaypoints.length > 0) {   // target out of reach for this body size: go to the closest reachable spot
+      const end = this.pathWaypoints[this.pathWaypoints.length - 1];
+      this.targetXFx = end.xFx | 0;
+      this.targetZFx = end.zFx | 0;
+    }
     this.fullRouteWaypoints = this.pathWaypoints ? this.pathWaypoints.slice() : null;
     this.pathIndex = 0;
 

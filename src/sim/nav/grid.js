@@ -20,7 +20,7 @@ import {
   fxCosSub,
   fxSmoothstepPermille
 } from '../../core/fx.js';
-import { buildMapObstacleField } from './obstacleField.js';
+import { buildMapObstacleField, buildGroundBlockMask, blockedForRadiusFx, EDGE_FORWARD, GROUND_PLAN_EXTRA_FX } from './obstacleField.js';
 import { generateDeterministicTreesFx, generateDeterministicMinesFx } from '../world/worldGen.js';
 import {
   getActiveCustomMapState,
@@ -408,6 +408,10 @@ export class NavGrid {
     this._buildInitialGrid(config);
     /** Hitboxes of map props (physical collision only – tiles and costs are untouched). */
     this.obstacles = buildMapObstacleField(getActiveCustomMapState(), (x, z) => this.sampleHeightAtWorldFx(x, z));
+    /** Tiles ground units cannot path through because of hitboxes (null = none). Read via isPathWalkable; terrain types stay untouched. */
+    const gb = buildGroundBlockMask(this.obstacles, this);
+    this.groundBlock = gb ? gb.tiles : null;
+    this.edgeBlock = gb ? gb.edges : null;
   }
 
   _buildInitialGrid(config) {
@@ -513,6 +517,30 @@ export class NavGrid {
     return this.tiles[this.getTileIndex(tx, tz)] !== NavTileType.BLOCKED;
   }
 
+  /** Body radius (fx) used for planning when the caller does not give one: a small infantry body. */
+  get defaultPlanRadiusFx() { return (Math.round(0.4 * FX_ONE) + GROUND_PLAN_EXTRA_FX) | 0; }
+
+  /** Walkable for PLANNING a ground route of a body with radius rFx: terrain AND no hitbox closer than the body. (Physics keeps using isWalkable + the footprint push-out; flyers use neither.) */
+  isPathWalkable(tx, tz, rFx = this.defaultPlanRadiusFx) {
+    if (!this.isValidTile(tx, tz)) return false;
+    const i = this.getTileIndex(tx, tz);
+    if (this.tiles[i] === NavTileType.BLOCKED) return false;
+    return !this.groundBlock || !blockedForRadiusFx(this.groundBlock[i], rFx);
+  }
+
+  /** Can a body of radius rFx step from tile (tx,tz) by (dx,dz) without a hitbox wall getting in its way between the two tile centres? */
+  canStep(tx, tz, dx, dz, rFx = this.defaultPlanRadiusFx) {
+    const eb = this.edgeBlock;
+    if (!eb) return true;
+    let f = -1, bx = tx, bz = tz;
+    for (let k = 0; k < 4; k++) {
+      if (EDGE_FORWARD[k][0] === dx && EDGE_FORWARD[k][1] === dz) { f = k; break; }
+      if (EDGE_FORWARD[k][0] === -dx && EDGE_FORWARD[k][1] === -dz) { f = k; bx = tx + dx; bz = tz + dz; break; }
+    }
+    if (f < 0 || !this.isValidTile(bx, bz)) return true;
+    return !blockedForRadiusFx(eb[this.getTileIndex(bx, bz) * 4 + f], rFx);
+  }
+
   isWalkableTile(tx, tz) {
     return this.isWalkable(tx, tz);
   }
@@ -567,7 +595,7 @@ export class NavGrid {
   findNearestWalkableTile(tx, tz, maxRadius = 24) {
     const startX = fxClamp(tx | 0, 0, this.tilesX - 1);
     const startZ = fxClamp(tz | 0, 0, this.tilesZ - 1);
-    if (this.isWalkable(startX, startZ)) return { tx: startX, tz: startZ };
+    if (this.isPathWalkable(startX, startZ)) return { tx: startX, tz: startZ };
 
     const limit = maxRadius | 0;
     for (let r = 1; r <= limit; r++) {
@@ -576,7 +604,7 @@ export class NavGrid {
           if (fxAbs(dx) !== r && fxAbs(dz) !== r) continue;
           const cx = (startX + dx) | 0;
           const cz = (startZ + dz) | 0;
-          if (this.isWalkable(cx, cz)) {
+          if (this.isPathWalkable(cx, cz)) {
             return { tx: cx, tz: cz };
           }
         }
@@ -598,7 +626,7 @@ export class NavGrid {
     let err = (dx - dz) | 0;
 
     while (true) {
-      if (!this.isWalkable(x0, z0)) return false;
+      if (!this.isPathWalkable(x0, z0)) return false;
       if (x0 === x1 && z0 === z1) break;
 
       const e2 = (err << 1) | 0;
@@ -618,8 +646,9 @@ export class NavGrid {
         stepZ = true;
       }
 
+      if (!this.canStep(prevX, prevZ, x0 - prevX, z0 - prevZ)) return false;
       if (stepX && stepZ) {
-        if (!this.isWalkable(x0, prevZ) || !this.isWalkable(prevX, z0)) {
+        if (!this.isPathWalkable(x0, prevZ) || !this.isPathWalkable(prevX, z0)) {
           return false;
         }
       }

@@ -762,13 +762,16 @@ export const unitLocomotionStepperMethods = {
         const goalDist = fxHypot((ent.targetX - ent.x) | 0, (ent.targetZ - ent.z) | 0);
         const progressed = fxHypot((ent.x - ent.stuckRefX) | 0, (ent.z - ent.stuckRefZ) | 0);
         ent.stuckTicks = 0;
+        // The route could not reach the target (walls, gap too narrow for this body): at the end of the closest route, stop trying.
+        const routeEnd = ent.routeUnreachable && Array.isArray(ent.pathWaypoints) && ent.pathWaypoints.length > 0 ? ent.pathWaypoints[ent.pathWaypoints.length - 1] : null;
+        const giveUp = Boolean(routeEnd) && fxHypot((routeEnd.xFx - ent.x) | 0, (routeEnd.zFx - ent.z) | 0) <= 3000;
         if (progressed >= 700) {
           ent.wedgeCount = 0;
-        } else if (!engaged && (goalDist > 1450 || (comp && comp.isActivelyMoving()))) {
+        } else if (!giveUp && !engaged && (goalDist > 1450 || (comp && comp.isActivelyMoving()))) {
           this.assignUnitAStarRoute(ent, ent.targetX, ent.targetZ, comp, true);
         }
         // Settle cleanly if within 1.45m of slot when company is stationary and unit cannot progress closer
-        if (!engaged && !(comp && comp.isActivelyMoving()) && goalDist <= 1450 && progressed < 350) {
+        if (!engaged && !(comp && comp.isActivelyMoving()) && (goalDist <= 1450 || giveUp) && progressed < 350) {
           ent.settled = 1;
           ent.atSlot = 1;
           ent.settledX = ent.x;

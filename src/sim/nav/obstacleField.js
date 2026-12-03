@@ -324,6 +324,7 @@ export class ObstacleField {
   constructor() {
     this.cells = new Map();
     this.count = 0;
+    this.list = [];   // every footprint once (cells may hold the same one several times)
   }
 
   add(fp) {
@@ -341,6 +342,7 @@ export class ObstacleField {
       }
     }
     this.count++;
+    this.list.push(fp);
   }
 
   /** Footprints in the cell of the point (a footprint may appear in several cells; callers only read). */
@@ -368,3 +370,78 @@ export function buildMapObstacleField(mapState, sampleGroundFx) {
 }
 
 export const yawIdxFromRadians = yawToIdx;
+
+/**
+ * Path-planning data of the hitboxes (walls, fences, mazes), static, computed once at map load. It stores CLEARANCE, not a yes/no, so the
+ * same map answers for any body size (a footman passes a gap a troll does not). Tiles are 4 m, so the data lives on tile centres and on the
+ * straight segments between neighbouring centres:
+ *  - `tiles[i]`: how near the closest blocking footprint is to the tile centre, as a bucket (see GROUND_CLEARANCE_LEVELS_FX).
+ *  - `edges[i*4+f]`: the same for the segment from tile i towards EDGE_FORWARD[f] (closest approach along it, sampled every 0.5 m).
+ * A value v > 0 means "a footprint comes within LEVELS[v-1] of this point"; 0 = nothing within the largest level. A body of radius r is
+ * blocked when v > 0 and LEVELS[v-1] <= r. Same height rule as the physics push-out (a lintel above a gate stays open).
+ * Returns { tiles, edges } (Uint8Array each) or null. Flyers must not read it (they test footprints at their own height).
+ */
+export const GROUND_CLEARANCE_LEVELS_FX = Object.freeze([0, 0.2, 0.4, 0.6, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4].map((m) => Math.round(m * FX_ONE)));
+/** Extra room (m) added to a unit's body radius when planning, same order as the physics push-out margin. */
+export const GROUND_PLAN_EXTRA_FX = Math.round(FX_ONE * 0.2);
+export const EDGE_FORWARD = Object.freeze([[1, 0], [0, 1], [1, 1], [-1, 1]]);
+export function blockedForRadiusFx(v, rFx) {
+  return v > 0 && GROUND_CLEARANCE_LEVELS_FX[v - 1] <= rFx;
+}
+export function buildGroundBlockMask(field, grid) {
+  if (!field || !field.list || field.list.length === 0) return null;
+  const L = GROUND_CLEARANCE_LEVELS_FX;
+  const maxL = L[L.length - 1];
+  const tsz = grid.tileSizeFx | 0;
+  const sampleStep = FX_ONE >> 1;
+  const total = grid.totalTiles;
+  let tiles = null;
+  let edges = null;
+  /** Smallest level index + 1 within which the footprint lies, or 0. */
+  const level = (fp, x, z, gy) => {
+    if (!footprintBlocksAtFx(fp, x, z, gy)) return 0;
+    if (pushOutOfFootprintFx(fp, x, z, maxL) === null) return 0;
+    for (let k = 0; k < L.length; k++) if (pushOutOfFootprintFx(fp, x, z, L[k]) !== null) return k + 1;
+    return L.length;
+  };
+  const better = (cur, v) => (v > 0 && (cur === 0 || v < cur) ? v : cur);
+  for (const fp of field.list) {
+    const r = (fp.bound + maxL + tsz) | 0;
+    const tx0 = Math.max(0, grid.worldFxToTileX((fp.cxFx - r) | 0));
+    const tx1 = Math.min(grid.tilesX - 1, grid.worldFxToTileX((fp.cxFx + r) | 0));
+    const tz0 = Math.max(0, grid.worldFxToTileZ((fp.czFx - r) | 0));
+    const tz1 = Math.min(grid.tilesZ - 1, grid.worldFxToTileZ((fp.czFx + r) | 0));
+    for (let tz = tz0; tz <= tz1; tz++) {
+      const cz = grid.tileToWorldCenterFxZ(tz);
+      for (let tx = tx0; tx <= tx1; tx++) {
+        const i = grid.getTileIndex(tx, tz);
+        const cx = grid.tileToWorldCenterFxX(tx);
+        const gy = grid.heightCacheFx[i] | 0;
+        const tv = level(fp, cx, cz, gy);
+        if (tv > 0) {
+          if (!tiles) tiles = new Uint8Array(total);
+          tiles[i] = better(tiles[i], tv);
+        }
+        for (let f = 0; f < 4; f++) {
+          const nx = tx + EDGE_FORWARD[f][0], nz = tz + EDGE_FORWARD[f][1];
+          if (nx < 0 || nz < 0 || nx >= grid.tilesX || nz >= grid.tilesZ) continue;
+          const ex = grid.tileToWorldCenterFxX(nx), ez = grid.tileToWorldCenterFxZ(nz);
+          const len = Math.max(Math.abs(ex - cx), Math.abs(ez - cz));
+          const n = Math.max(1, Math.ceil(len / sampleStep));
+          let ev = 0;
+          for (let k = 0; k <= n; k++) {
+            const x = (cx + Math.round(((ex - cx) * k) / n)) | 0;
+            const z = (cz + Math.round(((ez - cz) * k) / n)) | 0;
+            ev = better(ev, level(fp, x, z, gy));
+            if (ev === 1) break;
+          }
+          if (ev > 0) {
+            if (!edges) edges = new Uint8Array(total * 4);
+            edges[i * 4 + f] = better(edges[i * 4 + f], ev);
+          }
+        }
+      }
+    }
+  }
+  return tiles || edges ? { tiles, edges } : null;
+}

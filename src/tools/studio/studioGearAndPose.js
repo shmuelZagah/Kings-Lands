@@ -2180,6 +2180,7 @@ export const studioGearAndPoseMethods = {
 
   /** Called right before the user changes a joint (gizmo pointer-down, inspector field, paste, key button). */
   _prepareEdit() {
+    if (this._viewAlone) return;   // turning an item to take its picture is not a pose edit
     this._beginEdit('pose');
     this.timelineEditor?.forcePause();
     if (this.gizmoController?.gizmoTargetType === 'multi_parts' && this._multiDragTopIds?.length) {
@@ -2306,6 +2307,7 @@ export const studioGearAndPoseMethods = {
 
   /** The selected object was moved (gizmo drag OR inspector). Decide where it is stored. */
   _onPoseEdited() {
+    if (this._viewAlone) return;
     const obj = this.gizmoController.selectedObject;
     if (!obj) return;
     if (this.currentUnitGroup?.userData?.bowstringRig) {

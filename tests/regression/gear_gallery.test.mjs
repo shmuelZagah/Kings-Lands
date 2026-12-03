@@ -3,6 +3,7 @@
  * lazy automatic pictures, and the Weapons tab icon.
  */
 import { describe, it } from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
 import { dataRegistry } from '../../src/data/dataRegistry.js';
@@ -133,5 +134,41 @@ describe('gear gallery', () => {
     assert.equal(readGearThumbnail({ x: { thumbnailUrl: 'javascript:1' } }, 'x'), '', 'only image data urls accepted');
     void host;
     dataRegistry.resetToDefaults();
+  });
+
+  it('second click on the same eye leaves View alone; Move is blocked, Rotate allowed; turning is not a pose edit', async () => {
+    dataRegistry.resetToDefaults();
+    const { studioControlsAndLoopMethods } = await import('../../src/tools/studio/studioControlsAndLoop.js');
+    const { studioGearAndPoseMethods } = await import('../../src/tools/studio/studioGearAndPose.js');
+    const { ctx } = makeCtx(['sword', 'shield']);
+    let left = 0, entered = [];
+    ctx._exitViewAlone = () => { left++; ctx._viewAlone = null; return true; };
+    ctx._enterViewAlone = (id) => { entered.push(id); ctx._viewAlone = { id }; return true; };
+    ctx._openGearGallery('weapon_socket_R');
+    const eye = (id) => ({ target: { closest: (sel) => (sel.includes('data-gallery-eye') ? { dataset: { galleryEye: id } } : null) }, stopPropagation() {} });
+    ctx._onGearGalleryClick(eye('sword'));
+    ctx._onGearGalleryClick(eye('sword'));
+    assert.deepEqual(entered, ['sword']);
+    assert.equal(left, 1, 'same eye again = back to the unit');
+
+    const modes = [];
+    const alone = {
+      _viewAlone: { id: 'sword' }, editMode: 'pose', _toast() {},
+      gizmoController: { setGizmoMode: (m) => modes.push(m) }
+    };
+    studioControlsAndLoopMethods._setGizmoModeChecked.call(alone, 'translate');
+    studioControlsAndLoopMethods._setGizmoModeChecked.call(alone, 'rotate');
+    assert.deepEqual(modes, ['rotate'], 'Move is ignored, Rotate works while viewing alone');
+
+    let began = 0;
+    studioGearAndPoseMethods._prepareEdit.call({ _viewAlone: { id: 'sword' }, _beginEdit() { began++; } });
+    assert.equal(began, 0, 'rotating the item does not start a pose edit');
+    studioGearAndPoseMethods._onPoseEdited.call({ _viewAlone: { id: 'sword' }, get gizmoController() { throw new Error('must not touch the pose'); } });
+  });
+
+  it('layout: gallery sits left of the right inspector; there is no Back to unit button', () => {
+    const app = fs.readFileSync(new URL('../../src/tools/studio/studioApp.js', import.meta.url), 'utf8');
+    assert.match(app, /id="st-gear-gallery" class="[^"]*right-\[308px\]/);
+    assert.ok(!app.includes('st-gear-alone-back'));
   });
 });
