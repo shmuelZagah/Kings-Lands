@@ -7,6 +7,7 @@ import { buildSculptedArrowGeometry } from './worldEffectsRenderer.js';
 import { attachSkinnedBases } from '../data/skinnedBase.js';
 import * as THREE from 'three';
 import { assetMemoryManager } from '../data/assetMemoryManager.js';
+import { resolveWeaponTypeId } from '../tools/studio/weaponRules.js';
 
 export const REQUIRED_UNIT_SOCKETS = Object.freeze([
   'torso',
@@ -1241,10 +1242,19 @@ export class ModelFactory {
     const equipment = unitDef?.equipment || {};
     for (const [socketName, equipCfg] of Object.entries(equipment)) {
       const socketGroup = socketsMap[socketName];
-      if (!socketGroup || !equipCfg?.prefab) continue;
+      if (!socketGroup || !equipCfg) continue;
+      let effPrefabId = equipCfg.prefab;
+      if (!effPrefabId && equipCfg.weaponType) {
+        const wtTarget = resolveWeaponTypeId(equipCfg.weaponType, this.visualsData?.weaponTypes);
+        const matchEntry = Object.entries(this.visualsData?.prefabs || {}).find(
+          ([, pf]) => pf?.weaponType && resolveWeaponTypeId(pf.weaponType, this.visualsData?.weaponTypes) === wtTarget
+        );
+        effPrefabId = matchEntry?.[0] || null;
+      }
+      if (!effPrefabId) continue;
 
       const prefabGroup = this.createPrefab(
-        equipCfg.prefab,
+        effPrefabId,
         teamPalette,
         materialRegistry,
         {
@@ -1318,7 +1328,14 @@ export class ModelFactory {
     }
 
     const hasBowEquipped = ["weapon_socket_R", "weapon_socket_L"].some((sk) => {
-      const pid = equipment[sk]?.prefab;
+      const cfg = equipment[sk];
+      let pid = cfg?.prefab;
+      if (!pid && cfg?.weaponType) {
+        const wtTarget = resolveWeaponTypeId(cfg.weaponType, this.visualsData?.weaponTypes);
+        pid = Object.entries(this.visualsData?.prefabs || {}).find(
+          ([, pf]) => pf?.weaponType && resolveWeaponTypeId(pf.weaponType, this.visualsData?.weaponTypes) === wtTarget
+        )?.[0] || null;
+      }
       const pDef = pid ? this.visualsData?.prefabs?.[pid] : null;
       return Boolean(pid && (pDef?.weaponType === "bow" || /bow/i.test(pid)));
     });

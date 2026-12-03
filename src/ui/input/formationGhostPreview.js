@@ -35,6 +35,8 @@ const ICON_TYPES = Object.freeze([
   'worker',
   'hero',
   'ballista',
+  'shield',
+  'axe',
   'default'
 ]);
 
@@ -46,6 +48,8 @@ const ICON_PALETTES = Object.freeze({
   worker: { ring: '#f59e0b', fill: 'rgba(51, 65, 85, 0.62)', glyph: '#fef3c7' },
   hero: { ring: '#facc15', fill: 'rgba(12, 74, 110, 0.68)', glyph: '#fef08a' },
   ballista: { ring: '#fb923c', fill: 'rgba(124, 45, 18, 0.60)', glyph: '#ffedd5' },
+  shield: { ring: '#34d399', fill: 'rgba(6, 95, 70, 0.55)', glyph: '#ecfdf5' },
+  axe: { ring: '#f97316', fill: 'rgba(124, 45, 18, 0.55)', glyph: '#ffedd5' },
   default: { ring: '#94a3b8', fill: 'rgba(15, 23, 42, 0.45)', glyph: '#f8fafc' }
 });
 
@@ -59,8 +63,10 @@ export class FormationGhostPreview {
     this._flashTimer = 0;
     this._flashDuration = 0.28;
     this._unitStatsData = dataRegistry.getUnitStats();
+    this._weaponTypesData = dataRegistry.getWeaponTypesData();
     this._unsubRegistry = dataRegistry.subscribe(() => {
       this._unitStatsData = dataRegistry.getUnitStats();
+      this._weaponTypesData = dataRegistry.getWeaponTypesData();
     });
 
     this._buildMeshes();
@@ -206,6 +212,26 @@ export class FormationGhostPreview {
       ctx.lineTo(56, 60);
       ctx.lineTo(42, 46);
       ctx.closePath();
+      ctx.fill();
+    } else if (unitType === 'shield') {
+      ctx.beginPath();
+      ctx.moveTo(40, 32);
+      ctx.lineTo(88, 32);
+      ctx.lineTo(88, 66);
+      ctx.quadraticCurveTo(88, 92, 64, 102);
+      ctx.quadraticCurveTo(40, 92, 40, 66);
+      ctx.closePath();
+      ctx.fill();
+    } else if (unitType === 'axe') {
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.moveTo(44, 96);
+      ctx.lineTo(82, 32);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(64, 30);
+      ctx.quadraticCurveTo(96, 28, 88, 56);
+      ctx.quadraticCurveTo(72, 48, 64, 30);
       ctx.fill();
     } else {
       ctx.beginPath();
@@ -561,13 +587,14 @@ export class FormationGhostPreview {
       }
 
       const unitStatsData = this._unitStatsData || dataRegistry.getUnitStats();
+      const wtData = this._weaponTypesData || dataRegistry.getWeaponTypesData();
       const uStat = unitStatsData?.units?.[pl.unitType];
       const descForPl = descriptors.find((d) => (d.companyId | 0) === (pl.companyId | 0));
       const activeLoadoutIdx = (descForPl?.activeLoadoutIdx | 0) || 0;
       const isSet2 = activeLoadoutIdx === 1;
       const activeCaps = uStat ? resolveUnitActiveCapabilities(pl.unitType, activeLoadoutIdx, unitStatsData) : null;
       const weaponBasedRole = uStat
-        ? resolveAutoUnitIconKey(uStat, pl.unitType, activeCaps?.weaponTypes || null)
+        ? resolveAutoUnitIconKey(uStat, pl.unitType, activeCaps?.weaponTypes || null, wtData)
         : pl.unitType;
       const explicitPhKey = isSet2 ? uStat?.placeholderIconKeySet2 : uStat?.placeholderIconKey;
       const explicitPhUrl = isSet2 ? uStat?.placeholderIconUrlSet2 : uStat?.placeholderIconUrl;
@@ -585,8 +612,8 @@ export class FormationGhostPreview {
       const typeKey = this.iconInstancedMeshes.has(desiredKey) ? desiredKey : 'default';
       const instMesh = this.iconInstancedMeshes.get(typeKey);
       let cursor = countsByType.get(typeKey) || 0;
-      const isCav = pl.unitType === 'cavalry';
-      const scaleVal = isCav ? 1.28 : pl.unitType === 'hero' ? 1.18 : 1.0;
+      const isCav = Boolean(uStat?.isMounted || activeCaps?.isMounted || pl.unitType === 'cavalry');
+      const scaleVal = isCav ? 1.28 : (uStat?.isHero || pl.unitType === 'hero') ? 1.18 : 1.0;
 
       for (let s = 0; s < pl.unitSlotsWorldFx.length; s++) {
         if (cursor >= MAX_INSTANCES_PER_ICON_TYPE) break;

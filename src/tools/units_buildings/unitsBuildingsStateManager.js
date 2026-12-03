@@ -11,7 +11,8 @@
 import { dataRegistry, DEFAULT_BASE_CHAR_ID, resolveBaseCharId } from '../../data/dataRegistry.js';
 import { computeCapabilitiesForLoadout } from '../../sim/combatCapabilitiesRegistry.js';
 import { StudioStateManager } from '../studio/studioStateManager.js';
-import { MAIN_LOADOUT, heldItems, loadoutsOf, asLoadout, restow, weaponTypeOf } from '../studio/weaponRules.js';
+import { MAIN_LOADOUT, HAND_SOCKETS, heldItems, loadoutsOf, asLoadout, restow, weaponTypeOf, weaponTypeDefOf, resolveWeaponTypeId } from '../studio/weaponRules.js';
+import { getEquipmentCombatBase } from '../studio/clipResolver.js';
 import { downloadBytes } from '../studio/portraitRenderer.js';
 import { listStudioBaseChoices, removeUnitAcrossLabs } from '../labSync.js';
 
@@ -105,66 +106,36 @@ export function computeEligibleFormationsForUnit(
   unitStatDef,
   unitVisualDef,
   visualsData,
-  formationRules = null
+  formationRules = null,
+  weaponTypesData = null
 ) {
-  const isMounted = Boolean(
-    unitStatDef?.isMounted ||
-      (unitStatDef?.mountType && unitStatDef.mountType !== 'none') ||
-      unitStatDef?.roleType === 'cavalry' ||
-      unitVisualDef?.mountHierarchy ||
-      unitVisualDef?.locomotionAnim?.includes('gallop')
-  );
+  const wtData = weaponTypesData || visualsData?.weaponTypes || dataRegistry.getWeaponTypesData();
+  const lds = unitVisualDef ? loadoutsOf(unitVisualDef) : [{ id: MAIN_LOADOUT }];
+  const byId = new Map();
+  const order = [];
 
-  const equippedWeaponTypes = new Set();
-  if (unitVisualDef && visualsData) {
-    const lds = loadoutsOf(unitVisualDef);
-    for (const ld of lds) {
-      const asLd = asLoadout(unitVisualDef, ld.id);
-      for (const item of heldItems(visualsData, asLd)) {
-        if (item.type) equippedWeaponTypes.add(item.type);
+  for (const ld of lds) {
+    const caps = computeCapabilitiesForLoadout(
+      unitStatDef,
+      unitVisualDef,
+      visualsData,
+      ld.id,
+      formationRules,
+      wtData
+    );
+    for (const f of caps.formations) {
+      if (!byId.has(f.id)) {
+        byId.set(f.id, { ...f });
+        order.push(f.id);
+      } else {
+        const cur = byId.get(f.id);
+        cur.eligible = cur.eligible || f.eligible;
+        cur.enabled = cur.enabled || f.enabled;
       }
     }
   }
 
-  if (equippedWeaponTypes.size === 0) {
-    if (unitStatDef?.id === 'spearman') equippedWeaponTypes.add('melee_long');
-    else if (unitStatDef?.id === 'swordsman' || unitStatDef?.id === 'cavalry') {
-      equippedWeaponTypes.add('melee_short');
-      equippedWeaponTypes.add('shield');
-    } else if (unitStatDef?.isRanged && !unitStatDef?.isSiege) {
-      equippedWeaponTypes.add('bow');
-    }
-  }
-
-  const rules = formationRules || dataRegistry.getUnitStats()?.formationRules || {};
-  const result = [];
-
-  for (const [fId, rule] of Object.entries(rules)) {
-    let eligible = true;
-    if (rule.requiresMounted === true && !isMounted) eligible = false;
-    if (rule.requiresMounted === false && isMounted) eligible = false;
-    if (eligible && Array.isArray(rule.requiresWeaponTypes) && rule.requiresWeaponTypes.length > 0) {
-      const hasAny = rule.requiresWeaponTypes.some((wt) => equippedWeaponTypes.has(wt));
-      if (!hasAny) eligible = false;
-    }
-    if (unitStatDef?.isWorker || unitStatDef?.isSiege) {
-      eligible = fId === 'square';
-    }
-
-    const enabled = Array.isArray(unitStatDef?.allowedFormations)
-      ? unitStatDef.allowedFormations.includes(fId)
-      : eligible && Boolean(rule.defaultEnabled);
-
-    result.push({
-      id: fId,
-      labelEn: rule.labelEn || fId,
-      toggleLabel: rule.toggleLabel || `Square ↔ ${rule.labelEn || fId}`,
-      eligible,
-      enabled
-    });
-  }
-
-  return result;
+  return order.map((id) => byId.get(id));
 }
 
 export class UnitsBuildingsStateManager {
@@ -198,8 +169,10 @@ export class UnitsBuildingsStateManager {
     this.buildingsData = dataRegistry.getBuildings();
     this.buildingVisualsData = dataRegistry.getBuildingVisuals();
     this.unitsVisualsData = dataRegistry.getUnitsVisuals();
+    this.weaponTypesData = dataRegistry.getWeaponTypesData();
 
     const heroPrefabs = dataRegistry.getHeroesData()?.prefabs;
+    this.heroesData = dataRegistry.getHeroesData();
     if (heroPrefabs && this.unitsVisualsData?.prefabs) {
       this.unitsVisualsData.prefabs = {
         ...heroPrefabs,
@@ -551,19 +524,38 @@ export class UnitsBuildingsStateManager {
       realignWornGear(newVis, this._baseVisual(refBaseId)?.hierarchy, newVis.hierarchy);
     }
 
-    if (weaponR && weaponR !== 'none' && this.unitsVisualsData.prefabs?.[weaponR]) {
-      newVis.equipment.weapon_socket_R = { prefab: weaponR, gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] };
-    }
-    if (weaponL && weaponL !== 'none' && this.unitsVisualsData.prefabs?.[weaponL]) {
-      newVis.equipment.weapon_socket_L = { prefab: weaponL, gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] };
-    }
+    const wtData = this.weaponTypesData || dataRegistry.getWeaponTypesData();
+    const resolveEquipChoice = (choice) => {
+      if (!choice || choice === 'none') return null;
+      if (this.unitsVisualsData.prefabs?.[choice]) {
+        const pWt = weaponTypeOf(this.unitsVisualsData.prefabs[choice], wtData);
+        return { prefab: choice, ...(pWt ? { weaponType: pWt } : {}), gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] };
+      }
+      const wtId = resolveWeaponTypeId(choice, wtData);
+      if (!wtData?.types?.[wtId]) return null;
+      const firstSkin = this.getWeaponTypeSkins(wtId)[0];
+      return firstSkin
+        ? { prefab: firstSkin.id, weaponType: wtId, gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] }
+        : { weaponType: wtId };
+    };
+    const eqR = resolveEquipChoice(weaponR);
+    if (eqR) newVis.equipment.weapon_socket_R = eqR;
+    const eqL = resolveEquipChoice(weaponL);
+    if (eqL) newVis.equipment.weapon_socket_L = eqL;
 
     restow(this.unitsVisualsData, newVis);
     this.unitsVisualsData.units[cleanId] = newVis;
 
-    const wTypeR = weaponTypeOf(this.unitsVisualsData.prefabs?.[weaponR]);
-    const wTypeL = weaponTypeOf(this.unitsVisualsData.prefabs?.[weaponL]);
-    const isRangedUnit = wTypeR === 'bow' || wTypeL === 'bow' || wTypeR === 'thrown';
+    const wTypeR =
+      newVis.equipment.weapon_socket_R?.weaponType ||
+      weaponTypeOf(this.unitsVisualsData.prefabs?.[newVis.equipment.weapon_socket_R?.prefab], wtData);
+    const wTypeL =
+      newVis.equipment.weapon_socket_L?.weaponType ||
+      weaponTypeOf(this.unitsVisualsData.prefabs?.[newVis.equipment.weapon_socket_L?.prefab], wtData);
+    const isRangedUnit = Boolean(
+      weaponTypeDefOf(wTypeR, wtData)?.isRanged ||
+      weaponTypeDefOf(wTypeL, wtData)?.isRanged
+    );
     const isMounted = mountType && mountType !== 'none';
 
     const baseStat = deepClone(this.unitStatsData.units.swordsman);
@@ -807,6 +799,128 @@ export class UnitsBuildingsStateManager {
     return true;
   }
 
+  setUnitLoadoutWeaponType(unitId, loadoutId = MAIN_LOADOUT, socket = 'weapon_socket_R', typeId = 'none') {
+    const uVis = this.unitsVisualsData.units?.[unitId];
+    const uStat = this.unitStatsData.units?.[unitId];
+    if (!uVis || !uStat || !HAND_SOCKETS.includes(socket)) return false;
+
+    const wtData = this.weaponTypesData || dataRegistry.getWeaponTypesData();
+    const effLd = loadoutId || MAIN_LOADOUT;
+    let targetEq = uVis.equipment || (uVis.equipment = {});
+    if (effLd !== MAIN_LOADOUT && uVis.loadouts?.[effLd]) {
+      targetEq =
+        uVis.loadouts[effLd].equipment ||
+        (uVis.loadouts[effLd].equipment = {});
+    }
+
+    if (!typeId || typeId === 'none') {
+      delete targetEq[socket];
+    } else {
+      const resolvedType = resolveWeaponTypeId(typeId, wtData);
+      const tDef = weaponTypeDefOf(resolvedType, wtData);
+      if (!tDef) return false;
+
+      if (Number(tDef.hands) === 2) {
+        const otherSocket = HAND_SOCKETS.find((h) => h !== socket);
+        if (otherSocket) delete targetEq[otherSocket];
+      }
+
+      const existingEntry = targetEq[socket];
+      const existingPid = existingEntry?.prefab;
+      const existingPDef = existingPid ? this.unitsVisualsData.prefabs?.[existingPid] : null;
+      const existingMatches =
+        existingPDef && resolveWeaponTypeId(existingPDef.weaponType, wtData) === resolvedType;
+
+      if (existingMatches) {
+        targetEq[socket] = {
+          ...existingEntry,
+          prefab: existingPid,
+          weaponType: resolvedType
+        };
+      } else {
+        const firstSkin = this.getWeaponTypeSkins(resolvedType)[0] || null;
+        if (firstSkin) {
+          const skinDef = firstSkin.def || firstSkin.prefab;
+          const isBowL =
+            socket === 'weapon_socket_L' &&
+            (firstSkin.id === 'bow' || skinDef?.weaponType === 'bow');
+          const defaultOffset = isBowL
+            ? [0, 0.0726, -0.1077]
+            : Array.isArray(skinDef?.gripOffset)
+              ? [...skinDef.gripOffset]
+              : [0, 0, 0];
+          const defaultRot = isBowL
+            ? [1.4437, 0, 0]
+            : Array.isArray(skinDef?.gripRotation)
+              ? [...skinDef.gripRotation]
+              : [0, 0, 0];
+          targetEq[socket] = {
+            prefab: firstSkin.id,
+            weaponType: resolvedType,
+            gripOffset: defaultOffset,
+            gripRotation: defaultRot
+          };
+        } else {
+          targetEq[socket] = { weaponType: resolvedType };
+        }
+      }
+    }
+
+    restow(this.unitsVisualsData, uVis);
+
+    const dataVis = this.unitsVisualsData;
+    const resolvedCombatBase =
+      getEquipmentCombatBase(targetEq, dataVis.prefabs, unitId, wtData) || 'attack_slash';
+    const faction = uStat.race || uVis.race || 'human';
+    const customClipName = `${unitId}_${faction}_${resolvedCombatBase}`;
+    const effectiveCombatClip = dataVis.animations?.keyframes?.[customClipName]
+      ? customClipName
+      : resolvedCombatBase;
+    uVis._gearConfiguredInLab = true;
+
+    const caps = computeCapabilitiesForLoadout(
+      uStat,
+      uVis,
+      dataVis,
+      effLd,
+      this.unitStatsData.formationRules,
+      wtData
+    );
+
+    if (effLd === MAIN_LOADOUT) {
+      uVis.combatAnim = effectiveCombatClip;
+      if (uVis.skins && uVis.skins[faction]) {
+        uVis.skins[faction].combatAnim = effectiveCombatClip;
+      }
+      if (caps.isRangedLoadout) {
+        uStat.isRanged = true;
+        if ((uStat.maxAmmo | 0) <= 0) uStat.maxAmmo = 30;
+        if ((uStat.attackRangeMeters | 0) <= 5) uStat.attackRangeMeters = 90;
+        if ((uStat.rangedDamage | 0) <= 0) uStat.rangedDamage = 9;
+      } else {
+        uStat.isRanged = false;
+      }
+    } else if (uVis.loadouts?.[effLd]) {
+      uVis.loadouts[effLd].combatAnim = effectiveCombatClip;
+    }
+
+    if (uStat.loadoutCapabilities) {
+      delete uStat.loadoutCapabilities[effLd];
+    }
+    const elig = computeEligibleFormationsForUnit(
+      { ...uStat, allowedFormations: null },
+      uVis,
+      this.unitsVisualsData,
+      this.unitStatsData.formationRules,
+      wtData
+    );
+    uStat.allowedFormations = elig.filter((f) => f.eligible && f.enabled).map((f) => f.id);
+    if (!uStat.allowedFormations.includes('square')) uStat.allowedFormations.unshift('square');
+
+    this.saveAll();
+    return true;
+  }
+
   createNewBuilding({
     name = '',
     footprintLength = 8,
@@ -906,7 +1020,8 @@ export class UnitsBuildingsStateManager {
         unitStats: this.unitStatsData,
         buildings: this.buildingsData,
         buildingVisuals: this.buildingVisualsData,
-        unitsVisuals: this.unitsVisualsData
+        unitsVisuals: this.unitsVisualsData,
+        weaponTypes: this.weaponTypesData
       }, { reason: 'unitsBuildingsSaveAll' });
 
       if (!res.ok) {
@@ -1004,6 +1119,228 @@ export class UnitsBuildingsStateManager {
     } catch (err) {
       return { ok: false, error: err?.message || 'Invalid JSON' };
     }
+  }
+
+  // ---- Weapon Types & Capabilities (Stage 2) ----
+
+  getWeaponTypeSkins(typeId) {
+    const wt = this.weaponTypesData;
+    const resolvedTarget = resolveWeaponTypeId(typeId, wt) || typeId;
+    const prefabs = this.unitsVisualsData?.prefabs || {};
+    const out = [];
+    for (const [pid, pf] of Object.entries(prefabs)) {
+      if (!pf || !pf.weaponType) continue;
+      if (resolveWeaponTypeId(pf.weaponType, wt) === resolvedTarget) {
+        out.push({ id: pid, def: pf });
+      }
+    }
+    return out;
+  }
+
+  findWeaponTypeUsages(typeId) {
+    const wt = this.weaponTypesData;
+    const prefabs = this.unitsVisualsData?.prefabs || {};
+    const matchedPrefabs = new Set();
+    for (const [pid, pf] of Object.entries(prefabs)) {
+      if (pf?.weaponType && resolveWeaponTypeId(pf.weaponType, wt) === typeId) {
+        matchedPrefabs.add(pid);
+      }
+    }
+
+    const usedByUnits = [];
+    for (const [uid, uVis] of Object.entries(this.unitsVisualsData?.units || {})) {
+      if (!uVis) continue;
+      let matched = false;
+      for (const ld of loadoutsOf(uVis)) {
+        for (const sock of HAND_SOCKETS) {
+          const entry = ld.equipment?.[sock];
+          const pid = entry?.prefab;
+          if (pid && matchedPrefabs.has(pid)) matched = true;
+          if (entry?.weaponType && resolveWeaponTypeId(entry.weaponType, wt) === typeId) matched = true;
+        }
+      }
+      if (matched) usedByUnits.push(this.unitStatsData?.units?.[uid]?.name || uVis.displayName || uid);
+    }
+
+    const usedByHeroes = [];
+    for (const [hid, hDef] of Object.entries(this.heroesData?.heroes || {})) {
+      if (!hDef) continue;
+      let matched = false;
+      for (const ld of loadoutsOf(hDef)) {
+        for (const sock of HAND_SOCKETS) {
+          const pid = ld.equipment?.[sock]?.prefab;
+          if (pid && matchedPrefabs.has(pid)) matched = true;
+        }
+      }
+      if (hDef.mountedConfig?.equipment) {
+        for (const sock of HAND_SOCKETS) {
+          const pid = hDef.mountedConfig.equipment[sock]?.prefab;
+          if (pid && matchedPrefabs.has(pid)) matched = true;
+        }
+      }
+      if (matched) usedByHeroes.push(hDef.name || hDef.displayName || hid);
+    }
+
+    const fb = wt?.fallbacks || {};
+    for (const [uid, list] of Object.entries(fb.byUnitId || {})) {
+      if (Array.isArray(list) && list.some((t) => resolveWeaponTypeId(t, wt) === typeId)) {
+        const label = this.unitStatsData?.units?.[uid]?.name || uid;
+        if (!usedByUnits.includes(label)) usedByUnits.push(label);
+      }
+    }
+
+    const prefabList = Array.from(matchedPrefabs);
+    const inUse = prefabList.length > 0 || usedByUnits.length > 0 || usedByHeroes.length > 0;
+    const typeLabel = wt?.types?.[typeId]?.label || typeId;
+    const parts = [];
+    if (prefabList.length) parts.push(`skins (${prefabList.join(', ')})`);
+    if (usedByUnits.length) parts.push(`units (${usedByUnits.join(', ')})`);
+    if (usedByHeroes.length) parts.push(`heroes (${usedByHeroes.join(', ')})`);
+    const summaryText = inUse
+      ? `Cannot delete "${typeLabel}": still used by ${parts.join('; ')}.`
+      : '';
+
+    return { inUse, prefabs: prefabList, units: usedByUnits, heroes: usedByHeroes, summaryText };
+  }
+
+  createWeaponType({ label = 'New Weapon Type', hands = 1, isRanged = false } = {}) {
+    if (!this.weaponTypesData) this.weaponTypesData = dataRegistry.getWeaponTypesData();
+    const typesMap = (this.weaponTypesData.types ||= {});
+    const aliases = this.weaponTypesData.aliases || {};
+    const baseLabel = String(label || 'New Weapon Type').trim() || 'New Weapon Type';
+    const rawSlug = baseLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'weapon_type';
+    let id = rawSlug;
+    let n = 2;
+    while (typesMap[id] || aliases[id]) id = `${rawSlug}_${n++}`;
+
+    const cleanHands = Number(hands) === 2 ? 2 : 1;
+    const ranged = Boolean(isRanged);
+    typesMap[id] = {
+      id,
+      label: baseLabel,
+      hands: cleanHands,
+      isRanged: ranged,
+      grantsActions: [ranged ? 'shoot_bow' : 'attack_slash'],
+      opensFormations: ranged ? ['skirmishCircle'] : [],
+      opensModes: ranged ? ['fireAtWill', 'holdGround'] : ['holdGround'],
+      parameterGroups: [ranged ? 'ranged' : 'melee'],
+      iconKey: ranged ? 'archer' : 'swordsman',
+      stow: {
+        socket: cleanHands === 2 ? 'stow_back' : 'stow_hip_R',
+        gripOffset: [0, 0, 0],
+        gripRotation: [0, 0, 0]
+      }
+    };
+    this.saveAll();
+    return id;
+  }
+
+  renameWeaponType(typeId, newLabel) {
+    const tDef = this.weaponTypesData?.types?.[typeId];
+    if (!tDef) return false;
+    const clean = String(newLabel || '').trim();
+    if (!clean) return false;
+    tDef.label = clean;
+    this.scheduleSave();
+    return true;
+  }
+
+  deleteWeaponType(typeId) {
+    const typesMap = this.weaponTypesData?.types || {};
+    if (!typesMap[typeId]) return { ok: false, error: `Unknown weapon type "${typeId}".` };
+    if (Object.keys(typesMap).length <= 1) {
+      return { ok: false, error: 'Cannot delete the last remaining weapon type.' };
+    }
+    const usage = this.findWeaponTypeUsages(typeId);
+    if (usage.inUse) {
+      return { ok: false, error: usage.summaryText };
+    }
+    delete typesMap[typeId];
+    const aliases = this.weaponTypesData.aliases || {};
+    for (const [k, v] of Object.entries(aliases)) {
+      if (v === typeId) delete aliases[k];
+    }
+    this.saveAll();
+    return { ok: true };
+  }
+
+  toggleWeaponTypeCapability(typeId, listField, itemId) {
+    const tDef = this.weaponTypesData?.types?.[typeId];
+    if (!tDef || !itemId) return false;
+    if (!Array.isArray(tDef[listField])) tDef[listField] = [];
+    const idx = tDef[listField].indexOf(itemId);
+    if (idx >= 0) tDef[listField].splice(idx, 1);
+    else tDef[listField].push(itemId);
+    this.saveAll();
+    return true;
+  }
+
+  addWeaponCapability(kind, payload = {}) {
+    const wt = this.weaponTypesData;
+    if (!wt?.capabilities || !['actions', 'formations', 'modes'].includes(kind)) {
+      return { ok: false, error: 'Invalid capability group.' };
+    }
+    const list = (wt.capabilities[kind] ||= []);
+    const rawLabel = String(payload.label || payload.id || '').trim();
+    if (!rawLabel) return { ok: false, error: 'Enter a capability name.' };
+    const cleanId = String(payload.id || rawLabel)
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (!cleanId) return { ok: false, error: 'Capability ID must use letters or numbers.' };
+    if (list.some((x) => x.id === cleanId)) {
+      return { ok: false, error: `Capability "${cleanId}" already exists.` };
+    }
+
+    if (kind === 'actions') {
+      list.push({ id: cleanId, label: rawLabel, isAttack: Boolean(payload.isAttack) });
+    } else if (kind === 'formations') {
+      const reqMounted =
+        payload.requiresMounted === 'mounted'
+          ? true
+          : payload.requiresMounted === 'foot'
+            ? false
+            : null;
+      list.push({
+        id: cleanId,
+        labelEn: rawLabel,
+        toggleLabel: `Square ↔ ${rawLabel}`,
+        requiresMounted: reqMounted,
+        defaultEnabled: true
+      });
+    } else if (kind === 'modes') {
+      list.push({
+        id: cleanId,
+        labelEn: rawLabel,
+        shortLabel: rawLabel,
+        icon: String(payload.icon || '⚔️').trim() || '⚔️',
+        defaultEnabled: true,
+        description: rawLabel
+      });
+    }
+    this.saveAll();
+    return { ok: true, id: cleanId };
+  }
+
+  removeWeaponCapability(kind, capId) {
+    const wt = this.weaponTypesData;
+    if (!wt?.capabilities?.[kind]) return { ok: false, error: 'Unknown capability group.' };
+    if (kind === 'formations' && capId === 'square') {
+      return { ok: false, error: 'Base "square" formation cannot be removed.' };
+    }
+    const list = wt.capabilities[kind];
+    const item = list.find((x) => x.id === capId);
+    if (!item) return { ok: false, error: `Unknown capability "${capId}".` };
+    wt.capabilities[kind] = list.filter((x) => x.id !== capId);
+    const field = kind === 'actions' ? 'grantsActions' : kind === 'formations' ? 'opensFormations' : 'opensModes';
+    for (const tDef of Object.values(wt.types || {})) {
+      if (Array.isArray(tDef[field])) {
+        tDef[field] = tDef[field].filter((x) => x !== capId);
+      }
+    }
+    this.saveAll();
+    return { ok: true };
   }
 
   destroy() {

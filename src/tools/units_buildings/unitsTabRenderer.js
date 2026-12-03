@@ -24,36 +24,18 @@ import { computeCapabilitiesForLoadout } from '../../sim/combatCapabilitiesRegis
  * - Fix 11: Unit only defines `Squad Size`, `Pop Space`, and `Costs` (`Coins`, `Wood`, `Stone`, `Iron`).
  */
 
-import { MAIN_LOADOUT, loadoutsOf } from '../studio/weaponRules.js';
+import {
+  MAIN_LOADOUT,
+  loadoutsOf,
+  weaponTypeOf,
+  weaponTypeDefOf,
+  resolveWeaponTypeId,
+  weaponTypesList
+} from '../studio/weaponRules.js';
 import {
   MOUNT_TYPES,
   computeEligibleFormationsForUnit
 } from './unitsBuildingsStateManager.js';
-
-export const ALL_HAND_EQUIPMENT_OPTIONS = Object.freeze([
-  { id: 'none', label: 'None (Empty)' },
-  { id: 'sword', label: 'Sword' },
-  { id: 'spear', label: 'Spear' },
-  { id: 'pike', label: 'Long Pike' },
-  { id: 'bow', label: 'Bow' },
-  { id: 'crossbow', label: 'Crossbow' },
-  { id: 'javelin', label: 'Javelin' },
-  { id: 'worker_hammer', label: 'Builder Hammer' },
-  { id: 'ballista_crossbow', label: 'Ballista Bow' },
-  { id: 'ravan_prince_sword', label: 'Prince Sword' },
-  { id: 'king_sovereign_sword', label: 'Sovereign Sword' },
-  { id: 'sisnat_double_axe', label: 'Heavy Double Axe' },
-  { id: 'wizard_staff', label: 'Arcane Staff' },
-  { id: 'shield', label: 'Infantry Shield' },
-  { id: 'tower_shield', label: 'Tower Shield' },
-  { id: 'kite_shield', label: 'Cavalry Kite Shield' },
-  { id: 'round_buckler', label: 'Round Buckler' },
-  { id: 'royal_crest_shield', label: 'Royal Crest Shield' },
-  { id: 'wizard_tome', label: 'Spell Tome' }
-]);
-
-export const WEAPON_R_OPTIONS = ALL_HAND_EQUIPMENT_OPTIONS;
-export const WEAPON_L_OPTIONS = ALL_HAND_EQUIPMENT_OPTIONS;
 
 const SIM_TICKS_PER_SEC = 20;
 
@@ -302,9 +284,51 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
   const currentLd = lds.find((l) => l.id === activeLoadoutId) || lds[0];
   const ldEq = currentLd?.equipment || {};
 
-  // Fix 4: Weapon Sets ONLY contain Hand Weapons (`weapon_socket_R`, `weapon_socket_L`).
-  const curWeaponR = ldEq.weapon_socket_R?.prefab || 'none';
-  const curWeaponL = ldEq.weapon_socket_L?.prefab || 'none';
+  const wtData = stateManager.weaponTypesData || null;
+  const prefabs = stateManager.unitsVisualsData?.prefabs || {};
+  const resolveHandType = (entry) => {
+    if (!entry) return 'none';
+    if (entry.weaponType) {
+      const resolved = resolveWeaponTypeId(entry.weaponType, wtData);
+      if (resolved) return resolved;
+    }
+    if (entry.prefab && entry.prefab !== 'none') {
+      return weaponTypeOf(prefabs[entry.prefab], wtData) || 'none';
+    }
+    return 'none';
+  };
+
+  // Fix 4: Weapon Sets ONLY contain Hand Weapon Types (`weapon_socket_R`, `weapon_socket_L`).
+  const curTypeR = resolveHandType(ldEq.weapon_socket_R);
+  const curTypeL = resolveHandType(ldEq.weapon_socket_L);
+  const typeDefR = curTypeR !== 'none' ? weaponTypeDefOf(curTypeR, wtData) : null;
+  const typeDefL = curTypeL !== 'none' ? weaponTypeDefOf(curTypeL, wtData) : null;
+  const lockR = Boolean(typeDefL && Number(typeDefL.hands) === 2 && curTypeR === 'none');
+  const lockL = Boolean(typeDefR && Number(typeDefR.hands) === 2 && curTypeL === 'none');
+  const weaponTypeOptions = [
+    { id: 'none', label: 'None (Empty)' },
+    ...weaponTypesList(wtData).map((t) => ({
+      id: t.id,
+      label: Number(t.hands) === 2 ? `${t.label || t.id} (2H)` : (t.label || t.id)
+    }))
+  ];
+  const skinLabelForHand = (handLabel, entry, typeId) => {
+    if (typeId === 'none') return null;
+    const explicitPid = entry?.prefab;
+    if (explicitPid && prefabs[explicitPid]) {
+      return `${handLabel}: ${prefabs[explicitPid].name || explicitPid}`;
+    }
+    const skins = typeof stateManager.getWeaponTypeSkins === 'function'
+      ? stateManager.getWeaponTypeSkins(typeId)
+      : [];
+    const first = skins[0];
+    if (first) return `${handLabel}: ${first.def?.name || first.prefab?.name || first.id} (auto)`;
+    return `${handLabel}: No skin yet`;
+  };
+  const handSkinNotes = [
+    skinLabelForHand('R', ldEq.weapon_socket_R, curTypeR),
+    skinLabelForHand('L', ldEq.weapon_socket_L, curTypeL)
+  ].filter(Boolean);
 
   const curMountType = uStat.mountType || (uStat.isMounted ? 'human_horse' : 'none');
 
@@ -312,18 +336,26 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
     uStat,
     uVis,
     stateManager.unitsVisualsData,
-    currentLd.id
+    currentLd.id,
+    stateManager.unitStatsData.formationRules,
+    wtData
   );
   const toggleableFormations = activeLdCaps.formations.filter((f) => f.id !== 'square');
   const combatModesList = activeLdCaps.modes;
   const activeSetLabel = currentLd.id === MAIN_LOADOUT ? 'Set 1' : 'Set 2';
 
-  const wtSet = new Set(activeLdCaps.weaponTypes || []);
+  const paramGroupSet = new Set();
+  const openedFormationsSet = new Set();
+  for (const tId of activeLdCaps.weaponTypes || []) {
+    const tDef = weaponTypeDefOf(tId, wtData);
+    for (const pg of tDef?.parameterGroups || []) paramGroupSet.add(pg);
+    for (const fId of tDef?.opensFormations || []) openedFormationsSet.add(fId);
+  }
   const isRangedSet = Boolean(activeLdCaps.isRangedLoadout);
-  const hasShield = wtSet.has('shield');
-  const hasLong = wtSet.has('melee_long');
-  // A set with only a bow / siege weapon has no melee panel; any other set (or an unarmed one) does.
-  const showMelee = !isRangedSet || wtSet.has('melee_short') || hasLong;
+  const showRanged = isRangedSet || paramGroupSet.has('ranged');
+  const showMelee = paramGroupSet.has('melee') || (!showRanged && paramGroupSet.size === 0 && !uStat.isSiege);
+  const showBlock = paramGroupSet.has('block');
+  const showAntiCharge = openedFormationsSet.has('spearWall') || openedFormationsSet.has('pikePhalanx');
 
   const wg = uStat.workerGathering || {
     carryCapacity: 45,
@@ -384,18 +416,22 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
           </div>
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <label class="flex flex-col gap-0.5">
-            <span class="text-[10px] font-semibold text-slate-400">Right Hand</span>
-            <select data-unit-weapon="weapon_socket_R" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-semibold text-amber-200">
-              ${selectOptionsHtml(WEAPON_R_OPTIONS, curWeaponR)}
+          <label class="flex flex-col gap-0.5" data-tip="Weapon type held in the right hand. Skins are picked in the Animation Lab.">
+            <span class="text-[10px] font-semibold text-slate-400">Right Hand Type</span>
+            <select data-unit-weapon-type="weapon_socket_R" ${lockR ? 'disabled title="Locked by two-handed weapon in Left Hand"' : ''} class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-semibold text-amber-200 disabled:opacity-50">
+              ${lockR ? '<option value="none" selected>Locked (2-hand type)</option>' : selectOptionsHtml(weaponTypeOptions, curTypeR)}
             </select>
           </label>
-          <label class="flex flex-col gap-0.5">
-            <span class="text-[10px] font-semibold text-slate-400">Left Hand / Shield</span>
-            <select data-unit-weapon="weapon_socket_L" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-semibold text-amber-200">
-              ${selectOptionsHtml(WEAPON_L_OPTIONS, curWeaponL)}
+          <label class="flex flex-col gap-0.5" data-tip="Weapon or shield type held in the left hand. Locked when the right hand uses a two-handed type.">
+            <span class="text-[10px] font-semibold text-slate-400">Left Hand Type</span>
+            <select data-unit-weapon-type="weapon_socket_L" ${lockL ? 'disabled title="Locked by two-handed weapon in Right Hand"' : ''} class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-semibold text-amber-200 disabled:opacity-50">
+              ${lockL ? '<option value="none" selected>Locked (2-hand type)</option>' : selectOptionsHtml(weaponTypeOptions, curTypeL)}
             </select>
           </label>
+        </div>
+        <div class="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+          <span class="truncate">${handSkinNotes.length ? `Active skin: ${handSkinNotes.join(' · ')}` : 'No weapon type equipped'}</span>
+          <span class="text-slate-500 shrink-0">Skins in ${ANIMATION_LAB_NAME}</span>
         </div>
       </div>
 
@@ -466,10 +502,10 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
           <div class="rounded-lg border border-slate-800 bg-slate-900/90 p-1.5 flex flex-col items-center gap-1">
             <span class="text-[9.5px] font-bold text-emerald-200 text-center truncate w-full" title="Map placement &amp; flag icon for ${activeSetLabel}">🚩 Map (${activeLoadoutId === MAIN_LOADOUT ? 'Set 1' : 'Set 2'})</span>
             <div class="w-12 h-12 rounded-full border-2 border-emerald-400/80 bg-slate-950 overflow-hidden flex items-center justify-center shadow-inner">
-              ${renderUnitSlotPreviewInnerHtml({ ...uStat, _activeWeaponTypes: activeLdCaps.weaponTypes }, activeLoadoutId === MAIN_LOADOUT ? 'placeholder' : 'placeholder_set2', stateManager.unitStatsData.customPlaceholderIcons || [], uStat.id)}
+              ${renderUnitSlotPreviewInnerHtml({ ...uStat, _activeWeaponTypes: activeLdCaps.weaponTypes, _weaponTypesData: wtData }, activeLoadoutId === MAIN_LOADOUT ? 'placeholder' : 'placeholder_set2', stateManager.unitStatsData.customPlaceholderIcons || [], uStat.id)}
             </div>
             <div class="w-full">
-              ${renderVisualIconPickerGridHtml('placeholder', (activeLoadoutId === MAIN_LOADOUT ? uStat.placeholderIconKey : uStat.placeholderIconKeySet2) || 'auto', { ...uStat, _activeWeaponTypes: activeLdCaps.weaponTypes }, stateManager.unitStatsData.customPlaceholderIcons || [], uStat.id, 'data-ub-pick-icon')}
+              ${renderVisualIconPickerGridHtml('placeholder', (activeLoadoutId === MAIN_LOADOUT ? uStat.placeholderIconKey : uStat.placeholderIconKeySet2) || 'auto', { ...uStat, _activeWeaponTypes: activeLdCaps.weaponTypes, _weaponTypesData: wtData }, stateManager.unitStatsData.customPlaceholderIcons || [], uStat.id, 'data-ub-pick-icon')}
             </div>
             <select id="ub-select-placeholder-icon" class="hidden">
               ${BUILTIN_UNIT_ICON_OPTIONS.map((o) => `<option value="${o.id}" ${(uStat.placeholderIconKey || 'auto') === o.id ? 'selected' : ''}>${o.label}</option>`).join('')}
@@ -596,21 +632,21 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
         </div>
       `)}
 
-      <!-- Weapon panels exist only for what the ACTIVE weapon set holds -->
+      <!-- Weapon panels follow the active types' parameterGroups -->
       ${showMelee
         ? statSection('Melee Weapon', 'rose', `
         <div class="grid grid-cols-3 gap-2">
           ${numInput('meleeDamage', 'Damage', uStat.meleeDamage ?? 15, 1, 0, 500)}
           ${numInput('meleeAttackRangeMeters', 'Reach (m)', uStat.meleeAttackRangeMeters ?? 2.0, 0.1, 0.5, 8.0)}
-          ${!isRangedSet ? secInput('windupTicks', 'Attack Length (s)', uStat.windupTicks ?? 6) : ''}
-          ${!isRangedSet ? secInput('reloadMinTicks', 'Next Attack Min (s)', uStat.reloadMinTicks ?? 14) : ''}
-          ${!isRangedSet ? secInput('reloadMaxTicks', 'Next Attack Max (s)', uStat.reloadMaxTicks ?? 22) : ''}
+          ${!showRanged ? secInput('windupTicks', 'Attack Length (s)', uStat.windupTicks ?? 6) : ''}
+          ${!showRanged ? secInput('reloadMinTicks', 'Next Attack Min (s)', uStat.reloadMinTicks ?? 14) : ''}
+          ${!showRanged ? secInput('reloadMaxTicks', 'Next Attack Max (s)', uStat.reloadMaxTicks ?? 22) : ''}
           ${uStat.canCharge || uStat.isMounted ? numInput('chargeBonusDamage', 'Charge Bonus', uStat.chargeBonusDamage ?? 8, 2, 0, 300) : ''}
         </div>
       `)
         : ''}
 
-      ${isRangedSet
+      ${showRanged
         ? statSection('Ranged Weapon', 'sky', `
         <div class="grid grid-cols-3 gap-2">
           ${numInput('rangedDamage', 'Damage', uStat.rangedDamage ?? 0, 1, 0, 500)}
@@ -627,13 +663,13 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
       `)
         : ''}
 
-      ${hasShield || hasLong
+      ${showBlock
         ? statSection('Shield', 'emerald', `
         <div class="grid grid-cols-3 gap-2">
           ${numInput('meleeBlockRating', 'Melee Block', uStat.meleeBlockRating ?? 35, 5, 0, 100)}
           ${numInput('missileBlockRating', 'Arrow Block', uStat.missileBlockRating ?? 35, 5, 0, 100)}
           ${numInput('bracingPermille', 'Bracing (‰)', uStat.bracingPermille ?? 1000, 100, 0, 6000)}
-          ${hasLong ? numInput('antiChargePermille', 'Anti-Charge', uStat.antiChargePermille ?? 0, 100, 0, 6000) : ''}
+          ${showAntiCharge ? numInput('antiChargePermille', 'Anti-Charge', uStat.antiChargePermille ?? 0, 100, 0, 6000) : ''}
         </div>
       `)
         : ''}

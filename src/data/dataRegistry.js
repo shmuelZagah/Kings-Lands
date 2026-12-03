@@ -25,9 +25,10 @@ import { defaultUnitsVisuals } from './defaults.js';
 import { defaultUnitStats } from './defaults.js';
 import { defaultBuildingsData } from './defaults.js';
 import { defaultBuildingVisuals } from './defaults.js';
-import { defaultHeroesData, defaultEngineConfig } from './defaults.js';
+import { defaultHeroesData, defaultEngineConfig, defaultWeaponTypes } from './defaults.js';
 import { sanitizeUnitsData, registerDefaultUnitsVisuals } from '../tools/studio/clipEditing.js';
-import { restow, loadoutsOf, MAIN_LOADOUT } from '../tools/studio/weaponRules.js';
+import { restow, loadoutsOf, MAIN_LOADOUT, weaponTypeOf } from '../tools/studio/weaponRules.js';
+import { getEquipmentCombatBase } from '../tools/studio/clipResolver.js';
 import { computeCapabilitiesForLoadout } from '../sim/combatCapabilitiesRegistry.js';
 import { ensureUnitStatsForVisualUnit, removeUnitAcrossLabs } from '../tools/labSync.js';
 import { validateRegistryState } from '../tools/studio/healthCheck.js';
@@ -247,13 +248,15 @@ const BASELINE_BUILDINGS = deepClone(defaultBuildingsData);
 const BASELINE_BUILDING_VISUALS = deepClone(defaultBuildingVisuals);
 const BASELINE_HEROES = deepClone(defaultHeroesData);
 const BASELINE_BUILDING_SKINS = deepClone(BASELINE_UNITS_VISUALS.buildingSkins || {});
+const BASELINE_WEAPON_TYPES = deepClone(defaultWeaponTypes);
 
 export const FILE_VERSIONS = Object.freeze({
   unitsVisuals: `${BASELINE_UNITS_VISUALS.version ?? '1'}:${dataHash(defaultUnitsVisuals)}`,
   unitStats: `${BASELINE_UNIT_STATS.version ?? '1'}:${dataHash(defaultUnitStats)}`,
   buildings: `${BASELINE_BUILDINGS.version ?? '1'}:${dataHash(defaultBuildingsData)}`,
   buildingVisuals: `${BASELINE_BUILDING_VISUALS.version ?? '1'}:${dataHash(defaultBuildingVisuals)}`,
-  heroes: `${BASELINE_HEROES.version ?? '1'}:${dataHash(defaultHeroesData)}`
+  heroes: `${BASELINE_HEROES.version ?? '1'}:${dataHash(defaultHeroesData)}`,
+  weaponTypes: `${BASELINE_WEAPON_TYPES.version ?? '1'}:${dataHash(defaultWeaponTypes)}`
 });
 
 const LEGACY_SPELL_ID_ALIASES = Object.freeze({
@@ -288,7 +291,8 @@ normalizeAndSyncBundle(
     buildings: BASELINE_BUILDINGS,
     buildingVisuals: BASELINE_BUILDING_VISUALS,
     buildingSkins: BASELINE_BUILDING_SKINS,
-    heroes: BASELINE_HEROES
+    heroes: BASELINE_HEROES,
+    weaponTypes: BASELINE_WEAPON_TYPES
   },
   { syncUnitVisualFromStats: true }
 );
@@ -388,6 +392,8 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
   const buildings = bundle.buildings;
   const buildingVisuals = bundle.buildingVisuals;
   const heroes = bundle.heroes;
+  if (!bundle.weaponTypes) bundle.weaponTypes = deepClone(BASELINE_WEAPON_TYPES);
+  const weaponTypes = bundle.weaponTypes;
 
   if (!unitsVisuals.factions) unitsVisuals.factions = {};
   if (!unitsVisuals.teamPalettes) unitsVisuals.teamPalettes = {};
@@ -457,12 +463,13 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
       }
       const compatData = {
         ...unitsVisuals,
+        weaponTypes,
         prefabs: { ...(unitsVisuals.prefabs || {}), ...(heroes.prefabs || {}) }
       };
       restow(compatData, visDef);
       if (!uStat.loadoutCapabilities) uStat.loadoutCapabilities = {};
       for (const ld of loadoutsOf(visDef)) {
-        const caps = computeCapabilitiesForLoadout(uStat, visDef, compatData, ld.id, unitStats.formationRules || {});
+        const caps = computeCapabilitiesForLoadout(uStat, visDef, compatData, ld.id, unitStats.formationRules || {}, weaponTypes);
         uStat.loadoutCapabilities[ld.id] = {
           allowedFormations: caps.allowedFormations,
           allowedModes: caps.allowedModes
@@ -691,6 +698,21 @@ function buildOverridesPayload(bundle) {
   if (!stableEqual(h.hybridSpells, bh.hybridSpells)) hOv.hybridSpells = deepClone(h.hybridSpells);
   if (Object.keys(hOv).length) overrides.heroes = hOv;
 
+  // 7. weaponTypes overrides
+  const wt = bundle.weaponTypes;
+  const bwt = BASELINE_WEAPON_TYPES;
+  if (wt && !stableEqual(wt, bwt)) {
+    const wtOv = {};
+    const wtDiff = computeMapDiff(wt.types, bwt.types);
+    if (Object.keys(wtDiff.modified).length) wtOv.types = wtDiff.modified;
+    if (wtDiff.deleted.length) wtOv.deletedTypes = wtDiff.deleted;
+    if (!stableEqual(wt.aliases, bwt.aliases)) wtOv.aliases = deepClone(wt.aliases);
+    if (!stableEqual(wt.rules, bwt.rules)) wtOv.rules = deepClone(wt.rules);
+    if (!stableEqual(wt.fallbacks, bwt.fallbacks)) wtOv.fallbacks = deepClone(wt.fallbacks);
+    if (!stableEqual(wt.capabilities, bwt.capabilities)) wtOv.capabilities = deepClone(wt.capabilities);
+    if (Object.keys(wtOv).length) overrides.weaponTypes = wtOv;
+  }
+
   return {
     v: 1,
     fileVersions: { ...FILE_VERSIONS },
@@ -707,7 +729,8 @@ function hydrateBundleFromOverrides(pack) {
     buildings: deepClone(BASELINE_BUILDINGS),
     buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
     buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
-    heroes: deepClone(BASELINE_HEROES)
+    heroes: deepClone(BASELINE_HEROES),
+    weaponTypes: deepClone(BASELINE_WEAPON_TYPES)
   };
   const ov = pack?.overrides;
   if (!ov || typeof ov !== 'object') return bundle;
@@ -823,6 +846,19 @@ function hydrateBundleFromOverrides(pack) {
     if (hOv.hybridSpells) bundle.heroes.hybridSpells = deepClone(hOv.hybridSpells);
   }
 
+  // 7. weaponTypes
+  const wtOv = ov.weaponTypes;
+  if (wtOv && typeof wtOv === 'object') {
+    for (const delId of wtOv.deletedTypes || []) delete bundle.weaponTypes.types[delId];
+    for (const [tid, tdef] of Object.entries(wtOv.types || {})) {
+      bundle.weaponTypes.types[tid] = deepClone(tdef);
+    }
+    if (wtOv.aliases) bundle.weaponTypes.aliases = deepClone(wtOv.aliases);
+    if (wtOv.rules) bundle.weaponTypes.rules = deepClone(wtOv.rules);
+    if (wtOv.fallbacks) bundle.weaponTypes.fallbacks = deepClone(wtOv.fallbacks);
+    if (wtOv.capabilities) bundle.weaponTypes.capabilities = deepClone(wtOv.capabilities);
+  }
+
   return bundle;
 }
 
@@ -840,7 +876,8 @@ function loadFromLegacyStorageKeys() {
     buildings: deepClone(BASELINE_BUILDINGS),
     buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
     buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
-    heroes: deepClone(BASELINE_HEROES)
+    heroes: deepClone(BASELINE_HEROES),
+    weaponTypes: deepClone(BASELINE_WEAPON_TYPES)
   };
 
   // A. Studio draft (`kings_lands_studio_draft_v3` or legacy `kings_lands_studio_draft`)
@@ -1259,7 +1296,8 @@ function loadInitialBundle() {
       buildings: deepClone(BASELINE_BUILDINGS),
       buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
       buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
-      heroes: deepClone(BASELINE_HEROES)
+      heroes: deepClone(BASELINE_HEROES),
+      weaponTypes: deepClone(BASELINE_WEAPON_TYPES)
     };
   }
 
@@ -1338,7 +1376,8 @@ const ENTRY_MAPS = [
   ['buildings', 'buildings', 'building'],
   ['buildingSkins', null, 'skin'],
   ['heroes', 'heroes', 'hero'],
-  ['heroes', 'prefabs', 'heroPrefab']
+  ['heroes', 'prefabs', 'heroPrefab'],
+  ['weaponTypes', 'types', 'weaponType']
 ];
 
 /** What differs between two bundles: section names ('unitsVisuals', 'buildingSkins', ...) and per-entry keys ('unit:swordsman', 'skin:barracks', ...). */
@@ -1372,6 +1411,7 @@ function notifyPersistFailure(error) {
 function getCombinedVisualsFromBundle(b) {
   const effUnits = b.unitsVisuals;
   const hData = b.heroes;
+  const wtData = b.weaponTypes || BASELINE_WEAPON_TYPES;
   const allPrefabs = {
     ...(effUnits.prefabs || {}),
     ...(hData.prefabs || {})
@@ -1379,20 +1419,20 @@ function getCombinedVisualsFromBundle(b) {
 
   const getEquipmentWeaponMode = (eq) => {
     if (!eq) return 'melee';
-    const r = String(eq.weapon_socket_R?.prefab || '');
-    const l = String(eq.weapon_socket_L?.prefab || '');
-    return /bow|crossbow/i.test(r) || /bow|crossbow/i.test(l) ? 'ranged' : 'melee';
+    for (const entry of [eq.weapon_socket_R, eq.weapon_socket_L]) {
+      const tId = (entry?.weaponType ? resolveWeaponTypeId(entry.weaponType, wtData) : null) ||
+        (entry?.prefab ? weaponTypeOf(allPrefabs[entry.prefab], wtData) : null);
+      if (tId && wtData?.types?.[tId]?.isRanged) return 'ranged';
+    }
+    return 'melee';
   };
 
   const resolveLoadoutCombatAnim = (ownerId, race, ld, fallbackMode, allKf) => {
     if (ld?.combatAnim && allKf[ld.combatAnim]) return ld.combatAnim;
     const eq = ld?.equipment || {};
-    const pfR = allPrefabs[eq.weapon_socket_R?.prefab];
-    const pfL = allPrefabs[eq.weapon_socket_L?.prefab];
-    let eqBase = fallbackMode === 'ranged' ? 'shoot_bow' : 'attack_slash';
-    if (pfR?.weaponType === 'melee_long') eqBase = 'attack_thrust';
-    else if (pfR?.weaponType === 'thrown') eqBase = 'throw_javelin';
-    else if (pfR?.weaponType === 'bow' || pfL?.weaponType === 'bow') eqBase = 'shoot_bow';
+    const eqBase =
+      getEquipmentCombatBase(eq, allPrefabs, ownerId, wtData) ||
+      (fallbackMode === 'ranged' ? 'shoot_bow' : 'attack_slash');
     const specific = `${ownerId}_${race || 'human'}_${eqBase}`;
     if (allKf[specific]) return specific;
     const humanSpec = `${ownerId}_human_${eqBase}`;
@@ -1535,7 +1575,8 @@ function getSnapshotObject(overrides = null) {
       buildings: deepClone(overrides?.buildings || b.buildings),
       buildingVisuals: deepClone(overrides?.buildingVisuals || b.buildingVisuals),
       buildingSkins: deepClone(overrides?.buildingSkins || b.buildingSkins),
-      heroes: deepClone(overrides?.heroes || b.heroes)
+      heroes: deepClone(overrides?.heroes || b.heroes),
+      weaponTypes: deepClone(overrides?.weaponTypes || b.weaponTypes)
     }
   };
 }
@@ -2083,6 +2124,17 @@ export const dataRegistry = {
     return commitBundle(next, { reason: 'deleteHero' });
   },
 
+  // ---- Weapon Types ----
+  getWeaponTypesData() {
+    return checkout(ensureLoaded().weaponTypes);
+  },
+  saveWeaponTypesData(wtData) {
+    if (!wtData || typeof wtData !== 'object' || !wtData.types) {
+      return { ok: false, error: 'Invalid weaponTypes payload' };
+    }
+    return dataRegistry.commitWorking({ weaponTypes: wtData }, { reason: 'saveWeaponTypes' });
+  },
+
   // ---- Combined / Transactions / Snapshots / Lifecycle ----
   getCombinedVisuals() {
     return deepClone(getCombinedVisualsFromBundle(ensureLoaded()));
@@ -2143,7 +2195,8 @@ export const dataRegistry = {
       buildings: deepClone(BASELINE_BUILDINGS),
       buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
       buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
-      heroes: deepClone(BASELINE_HEROES)
+      heroes: deepClone(BASELINE_HEROES),
+      weaponTypes: deepClone(BASELINE_WEAPON_TYPES)
     };
   },
   /**
@@ -2158,13 +2211,13 @@ export const dataRegistry = {
     return _simSnapshotCache.snap;
   },
   /**
-   * Live, READ-ONLY references to the sections the sim helpers read ({ unitStats, buildings, unitsVisuals, heroes }).
+   * Live, READ-ONLY references to the sections the sim helpers read ({ unitStats, buildings, unitsVisuals, heroes, weaponTypes }).
    * No cloning: the main thread binds simConfig to this (setSimDataSource) so HUD code always sees current data.
    * Never mutate what it returns.
    */
   getSimView() {
     const b = ensureLoaded();
-    return { unitStats: b.unitStats, buildings: b.buildings, unitsVisuals: b.unitsVisuals, heroes: b.heroes };
+    return { unitStats: b.unitStats, buildings: b.buildings, unitsVisuals: b.unitsVisuals, heroes: b.heroes, weaponTypes: b.weaponTypes };
   },
   /** Shipped engine configuration (not editable in the labs). */
   getEngineConfig() {
@@ -2245,7 +2298,8 @@ export const dataRegistry = {
       buildings: buildingsCopy,
       buildingVisuals: deepClone(data.buildingVisuals || BASELINE_BUILDING_VISUALS),
       buildingSkins: deepClone(data.buildingSkins || BASELINE_BUILDING_SKINS),
-      heroes: deepClone(data.heroes)
+      heroes: deepClone(data.heroes),
+      weaponTypes: deepClone(data.weaponTypes || BASELINE_WEAPON_TYPES)
     };
     return commitBundle(next, { reason, persist });
   },
@@ -2261,7 +2315,8 @@ export const dataRegistry = {
       buildings: deepClone(BASELINE_BUILDINGS),
       buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
       buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
-      heroes: deepClone(BASELINE_HEROES)
+      heroes: deepClone(BASELINE_HEROES),
+      weaponTypes: deepClone(BASELINE_WEAPON_TYPES)
     };
     _notice = 'Defaults restored';
     return commitBundle(fresh, { reason: 'resetToDefaults', persist: false, syncFromStats: true });

@@ -20,7 +20,7 @@
  * Nothing mutates the shipped objects of src/data/defaults.js any more; they stay pristine for the registry baseline.
  * Without a snapshot (unit tests that build a GameState directly) the view starts as a copy of the shipped data.
  */
-import { defaultUnitStats, defaultBuildingsData, defaultUnitsVisuals, defaultHeroesData } from '../data/defaults.js';
+import { defaultUnitStats, defaultBuildingsData, defaultUnitsVisuals, defaultHeroesData, defaultWeaponTypes } from '../data/defaults.js';
 import { dataHash, BLOB_KEYS, BLOB_MIN } from '../data/dataHash.js';
 
 export const SIM_SNAPSHOT_SCHEMA = 1;
@@ -52,9 +52,10 @@ function clone(v, key) {
 
 export const stableHash = dataHash;
 
-/** bundle = { unitStats, buildings, unitsVisuals, heroes } (registry bundle). Returns a deep-frozen plain snapshot. */
+/** bundle = { unitStats, buildings, unitsVisuals, heroes, weaponTypes } (registry bundle). Returns a deep-frozen plain snapshot. */
 export function buildSimSnapshot(bundle, version = 0) {
   const uv = bundle.unitsVisuals || {};
+  const wt = bundle.weaponTypes || defaultWeaponTypes;
   const body = {
     unitStats: clone({ formationRules: bundle.unitStats?.formationRules, units: bundle.unitStats?.units || {} }),
     buildings: clone({
@@ -63,7 +64,8 @@ export function buildSimSnapshot(bundle, version = 0) {
       buildings: bundle.buildings?.buildings || {}
     }),
     unitsVisuals: clone({ units: uv.units || {}, prefabs: uv.prefabs || {}, actionRules: uv.actionRules }),
-    heroes: clone({ heroes: bundle.heroes?.heroes || {}, spellTrees: bundle.heroes?.spellTrees || {}, hybridSpells: bundle.heroes?.hybridSpells || {} })
+    heroes: clone({ heroes: bundle.heroes?.heroes || {}, spellTrees: bundle.heroes?.spellTrees || {}, hybridSpells: bundle.heroes?.hybridSpells || {} }),
+    weaponTypes: clone(wt)
   };
   return deepFreeze({ schema: SIM_SNAPSHOT_SCHEMA, version: version | 0, hash: stableHash(body), ...body });
 }
@@ -87,7 +89,7 @@ function syncKey(target, key, value) {
 }
 
 // ---- the sim's private view of game data ----------------------------------------------------------------------
-const view = { unitStats: null, buildings: null, unitsVisuals: null, heroes: null };
+const view = { unitStats: null, buildings: null, unitsVisuals: null, heroes: null, weaponTypes: null };
 let externalSource = null;
 
 function shippedView() {
@@ -95,7 +97,8 @@ function shippedView() {
     unitStats: clone({ formationRules: defaultUnitStats.formationRules, units: defaultUnitStats.units || {} }),
     buildings: clone({ economy: defaultBuildingsData.economy, sharedBuildingWatchtower: defaultBuildingsData.sharedBuildingWatchtower, upgrades: defaultBuildingsData.upgrades || [], buildings: defaultBuildingsData.buildings || {} }),
     unitsVisuals: clone({ units: defaultUnitsVisuals.units || {}, prefabs: defaultUnitsVisuals.prefabs || {}, actionRules: defaultUnitsVisuals.actionRules }),
-    heroes: clone({ heroes: defaultHeroesData.heroes || {}, spellTrees: defaultHeroesData.spellTrees || {}, hybridSpells: defaultHeroesData.hybridSpells || {} })
+    heroes: clone({ heroes: defaultHeroesData.heroes || {}, spellTrees: defaultHeroesData.spellTrees || {}, hybridSpells: defaultHeroesData.hybridSpells || {} }),
+    weaponTypes: clone(defaultWeaponTypes)
   };
 }
 
@@ -122,6 +125,8 @@ export const simBuildings = () => current().buildings;
 export const simUnitsVisuals = () => current().unitsVisuals;
 /** { heroes, spellTrees, hybridSpells } */
 export const simHeroes = () => current().heroes;
+/** { version, aliases, rules, fallbacks, capabilities, types } */
+export const simWeaponTypes = () => current().weaponTypes || defaultWeaponTypes;
 
 let appliedHash = null;
 export const appliedSimSnapshotHash = () => appliedHash;
@@ -131,7 +136,7 @@ export function applySimSnapshot(snapshot) {
   if (!snapshot || snapshot.schema !== SIM_SNAPSHOT_SCHEMA) throw new Error('applySimSnapshot: not a sim snapshot (schema ' + snapshot?.schema + ')');
   if (snapshot.hash === appliedHash && view.unitStats) return appliedHash;
   const v = ensureView();
-  const { unitStats, buildings, unitsVisuals, heroes } = snapshot;
+  const { unitStats, buildings, unitsVisuals, heroes, weaponTypes } = snapshot;
   syncKey(v.unitStats, 'formationRules', unitStats.formationRules);
   syncMap(v.unitStats.units, unitStats.units);
   v.buildings.economy = v.buildings.economy || {};
@@ -145,6 +150,16 @@ export function applySimSnapshot(snapshot) {
   syncMap(v.heroes.heroes, heroes.heroes);
   syncKey(v.heroes, 'spellTrees', heroes.spellTrees);
   syncKey(v.heroes, 'hybridSpells', heroes.hybridSpells);
+  if (weaponTypes) {
+    v.weaponTypes = v.weaponTypes || { types: {} };
+    syncKey(v.weaponTypes, 'version', weaponTypes.version);
+    syncKey(v.weaponTypes, 'aliases', weaponTypes.aliases);
+    syncKey(v.weaponTypes, 'rules', weaponTypes.rules);
+    syncKey(v.weaponTypes, 'fallbacks', weaponTypes.fallbacks);
+    syncKey(v.weaponTypes, 'capabilities', weaponTypes.capabilities);
+    v.weaponTypes.types = v.weaponTypes.types || {};
+    syncMap(v.weaponTypes.types, weaponTypes.types || {});
+  }
   appliedHash = snapshot.hash;
   return appliedHash;
 }

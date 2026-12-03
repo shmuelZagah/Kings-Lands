@@ -2,155 +2,94 @@
  * Kings Lands — Central Combat Capabilities, Formations & Stances Registry
  * (src/sim/combatCapabilitiesRegistry.js)
  *
- * Single source of truth connecting:
- * 1. Equipped Weapons (`Set 1` / `main` vs `Set 2` / `loadout2`) & Mount State
- * 2. Eligible & Enabled Formations per Weapon Set (`square`, `shieldWall`, `spearWall`, `pikePhalanx`, `wedge`, `skirmishCircle`)
- * 3. Eligible & Enabled Combat Modes / Stances per Weapon Set (`fireAtWill`, `holdGround`, `skirmishKite`, `chargeImpact`)
- * 4. Required Animation Clips (`walk`/`gallop`, `attack_slash`, `attack_thrust`, `shoot_bow`, `throw_javelin`, `block`, `switch_weapon`)
- * 5. In-Game HUD (`UnitTacticalOrb`, `FormationPreview3D`), Web Worker Simulation (`GameState`, `Company`, `MovementSystem`, `UnitCombatSystem`),
- *    Units & Buildings Lab (`UnitsBuildingsLabApp`), and Animation Lab (`StudioApp`).
+ * Reads weapon types, formations, and combat modes from the frozen sim snapshot (`simWeaponTypes()`)
+ * instead of hard-coded catalogs or prefab-name regexes.
  */
 
-import { simUnitStats, simUnitsVisuals } from './simConfig.js';
-import { MAIN_LOADOUT, loadoutsOf, asLoadout, heldItems, weaponTypeOf } from '../tools/studio/weaponRules.js';
+import { simUnitStats, simUnitsVisuals, simWeaponTypes } from './simConfig.js';
+import {
+  MAIN_LOADOUT,
+  HAND_SOCKETS,
+  loadoutsOf,
+  asLoadout,
+  heldItems,
+  weaponTypeOf,
+  resolveWeaponTypeId
+} from '../tools/studio/weaponRules.js';
 
-export const COMBAT_MODES_CATALOG = Object.freeze({
-  autoSwitchWeaponSet: {
-    id: 'autoSwitchWeaponSet',
-    labelEn: 'Auto-Switch Gear by Range/Ammo',
-    shortLabel: 'Auto-Switch Gear',
-    icon: '🔄',
-    requiresSecondLoadout: true,
-    requiresWeaponTypes: [],
-    defaultEnabled: true,
-    description: 'Automatically switches between Set 1 and Set 2 based on enemy melee proximity and remaining ammo.'
-  },
-  fireAtWill: {
-    id: 'fireAtWill',
-    labelEn: 'Fire at Will / By Order',
-    shortLabel: 'Fire at Will',
-    icon: '🏹',
-    requiresWeaponTypes: ['bow', 'thrown'],
-    defaultEnabled: true,
-    description: 'Allows the squad to automatically fire at enemies in range, or hold fire until ordered.'
-  },
-  holdGround: {
-    id: 'holdGround',
-    labelEn: 'Hold Ground',
-    shortLabel: 'Hold Ground',
-    icon: '🛡️',
-    requiresWeaponTypes: ['melee_short', 'melee_long', 'shield', 'bow', 'thrown'],
-    defaultEnabled: true,
-    description: 'Squad holds its defensive position instead of pursuing enemies out of formation.'
-  },
-  skirmishKite: {
-    id: 'skirmishKite',
-    labelEn: 'Skirmish Distance',
-    shortLabel: 'Skirmish',
-    icon: '🏃',
-    requiresWeaponTypes: ['bow', 'thrown'],
-    defaultEnabled: false,
-    description: 'Ranged skirmishers maintain distance when enemy melee units close in.'
-  },
-  chargeImpact: {
-    id: 'chargeImpact',
-    labelEn: 'Shock Charge',
-    shortLabel: 'Charge',
-    icon: '⚡',
-    requiresWeaponTypes: ['melee_short', 'melee_long'],
-    defaultEnabled: true,
-    description: 'Running into enemies delivers momentum charge bonus damage and knockback.'
+export function getCombatModesCatalog(weaponTypesData = simWeaponTypes()) {
+  const out = {};
+  for (const m of weaponTypesData?.capabilities?.modes || []) {
+    if (m?.id) out[m.id] = m;
   }
-});
+  return out;
+}
 
-export const FORMATION_RULES_CATALOG = Object.freeze({
-  square: {
-    id: 'square',
-    labelEn: 'Square',
-    toggleLabel: 'Square (Base)',
-    requiresMounted: null,
-    requiresWeaponTypes: [],
-    defaultEnabled: true
-  },
-  shieldWall: {
-    id: 'shieldWall',
-    labelEn: 'Shield Wall',
-    toggleLabel: 'Square ↔ Shield Wall',
-    requiresMounted: false,
-    requiresWeaponTypes: ['shield', 'melee_short'],
-    defaultEnabled: true
-  },
-  spearWall: {
-    id: 'spearWall',
-    labelEn: 'Spear Wall',
-    toggleLabel: 'Square ↔ Spear Wall',
-    requiresMounted: false,
-    requiresWeaponTypes: ['melee_long'],
-    defaultEnabled: true
-  },
-  pikePhalanx: {
-    id: 'pikePhalanx',
-    labelEn: 'Pike Phalanx',
-    toggleLabel: 'Square ↔ Pike Phalanx',
-    requiresMounted: false,
-    requiresWeaponTypes: ['melee_long'],
-    defaultEnabled: false
-  },
-  wedge: {
-    id: 'wedge',
-    labelEn: 'Wedge',
-    toggleLabel: 'Square ↔ Wedge',
-    requiresMounted: true,
-    requiresWeaponTypes: ['melee_short', 'melee_long'],
-    defaultEnabled: true
-  },
-  skirmishCircle: {
-    id: 'skirmishCircle',
-    labelEn: 'Skirmish Circle',
-    toggleLabel: 'Square ↔ Skirmish Circle',
-    requiresMounted: null,
-    requiresWeaponTypes: ['bow', 'thrown'],
-    defaultEnabled: false
+export function getFormationRulesCatalog(weaponTypesData = simWeaponTypes(), formationRulesOverride = null) {
+  const out = {};
+  for (const f of weaponTypesData?.capabilities?.formations || []) {
+    if (f?.id) out[f.id] = { ...f };
   }
-});
+  if (formationRulesOverride && typeof formationRulesOverride === 'object') {
+    for (const [fId, fRule] of Object.entries(formationRulesOverride)) {
+      if (!fRule) continue;
+      out[fId] = out[fId] ? { ...out[fId], ...fRule } : { ...fRule };
+    }
+  }
+  return out;
+}
 
 /**
- * Extracts weapon types held in a specific loadout (`'main'` or `'loadout2'`) of a unit.
+ * Extracts canonical weapon type ids held in a specific loadout (`'main'` or `'loadout2'`) of a unit.
  */
-export function getLoadoutWeaponTypes(unitStatDef, unitVisualDef, visualsData = simUnitsVisuals(), loadoutId = MAIN_LOADOUT) {
+export function getLoadoutWeaponTypes(
+  unitStatDef,
+  unitVisualDef,
+  visualsData = simUnitsVisuals(),
+  loadoutId = MAIN_LOADOUT,
+  weaponTypesData = null
+) {
+  const wtData = weaponTypesData || visualsData?.weaponTypes || simWeaponTypes();
   const types = new Set();
   const prefabs = visualsData?.prefabs || simUnitsVisuals()?.prefabs || {};
 
   if (unitVisualDef) {
     const view = asLoadout(unitVisualDef, loadoutId);
-    for (const item of heldItems({ prefabs }, view)) {
+    for (const item of heldItems({ prefabs, weaponTypes: wtData }, view)) {
       if (item.type) types.add(item.type);
-      if (item.id === 'pike') types.add('pike');
     }
     const eq = view.equipment || {};
-    for (const sock of ['weapon_socket_R', 'weapon_socket_L']) {
-      const pid = eq[sock]?.prefab;
+    for (const sock of HAND_SOCKETS) {
+      const entry = eq[sock];
+      if (entry?.weaponType) {
+        const resolved = resolveWeaponTypeId(entry.weaponType, wtData);
+        if (resolved) types.add(resolved);
+      }
+      const pid = entry?.prefab;
       if (!pid || pid === 'none') continue;
-      const pf = prefabs[pid];
-      const wt = weaponTypeOf(pf);
+      const wt = weaponTypeOf(prefabs[pid], wtData);
       if (wt) types.add(wt);
-      if (/bow|crossbow/i.test(pid)) types.add('bow');
-      else if (/javelin|throw/i.test(pid)) types.add('thrown');
-      else if (/spear|pike|halberd/i.test(pid)) types.add('melee_long');
-      else if (/shield|buckler/i.test(pid)) types.add('shield');
-      else if (/sword|axe|mace|hammer/i.test(pid)) types.add('melee_short');
     }
   }
 
   if (types.size === 0 && loadoutId === MAIN_LOADOUT) {
-    if (unitStatDef?.id === 'spearman') types.add('melee_long');
-    else if (unitStatDef?.id === 'swordsman' || unitStatDef?.id === 'cavalry') {
-      types.add('melee_short');
-      types.add('shield');
-    } else if (unitStatDef?.isRanged && !unitStatDef?.isSiege) {
-      types.add('bow');
-    } else if (unitStatDef?.isSiege || unitStatDef?.id === 'ballista') {
-      types.add('bow');
+    const fb = wtData?.fallbacks || {};
+    const byUnit = unitStatDef?.id ? fb.byUnitId?.[unitStatDef.id] : null;
+    if (Array.isArray(byUnit) && byUnit.length > 0) {
+      for (const rawT of byUnit) {
+        const resolved = resolveWeaponTypeId(rawT, wtData);
+        if (resolved) types.add(resolved);
+      }
+    } else if (unitStatDef?.isSiege) {
+      for (const rawT of fb.siege || []) {
+        const resolved = resolveWeaponTypeId(rawT, wtData);
+        if (resolved) types.add(resolved);
+      }
+    } else if (unitStatDef?.isRanged) {
+      for (const rawT of fb.rangedNonSiege || []) {
+        const resolved = resolveWeaponTypeId(rawT, wtData);
+        if (resolved) types.add(resolved);
+      }
     }
   }
 
@@ -165,9 +104,14 @@ export function computeCapabilitiesForLoadout(
   unitVisualDef = null,
   visualsData = null,
   loadoutId = MAIN_LOADOUT,
-  formationRules = null
+  formationRules = null,
+  weaponTypesData = null
 ) {
   const resolvedVisuals = visualsData || simUnitsVisuals();
+  const wtData = weaponTypesData || resolvedVisuals?.weaponTypes || simWeaponTypes();
+  const typesMap = wtData?.types || {};
+  const rulesCfg = wtData?.rules || {};
+
   const uStat = unitStatDef || {};
   const uVis = unitVisualDef || resolvedVisuals?.units?.[uStat.id] || {};
   const isMounted = Boolean(
@@ -182,8 +126,11 @@ export function computeCapabilitiesForLoadout(
   const effectiveLoadoutId =
     loadoutId && lds.some((l) => l.id === loadoutId) ? loadoutId : MAIN_LOADOUT;
 
-  const weaponTypes = getLoadoutWeaponTypes(uStat, uVis, resolvedVisuals, effectiveLoadoutId);
-  const isRangedLoadout = weaponTypes.has('bow') || weaponTypes.has('thrown') || Boolean(uStat.isSiege);
+  const weaponTypes = getLoadoutWeaponTypes(uStat, uVis, resolvedVisuals, effectiveLoadoutId, wtData);
+  const heldTypeList = Array.from(weaponTypes);
+  const isRangedLoadout =
+    Boolean(uStat.isSiege) ||
+    heldTypeList.some((t) => typesMap[t]?.isRanged === true);
 
   const savedLoadoutCaps = uStat.loadoutCapabilities?.[effectiveLoadoutId] || null;
   const savedFormations = Array.isArray(savedLoadoutCaps?.allowedFormations)
@@ -199,31 +146,42 @@ export function computeCapabilitiesForLoadout(
       : null;
 
   const resolvedFormationRules = formationRules ?? simUnitStats()?.formationRules ?? {};
-  const rulesSource = {
-    ...FORMATION_RULES_CATALOG,
-    ...resolvedFormationRules
-  };
+  const rulesSource = getFormationRulesCatalog(wtData, resolvedFormationRules);
+
+  const workerFormations = rulesCfg.workerAllowedFormations || ['square'];
+  const siegeFormations = rulesCfg.siegeAllowedFormations || ['square'];
+  const siegeForcedModes = rulesCfg.siegeForcedModes || ['fireAtWill'];
 
   const formations = [];
   for (const [fId, rule] of Object.entries(rulesSource)) {
     let eligible = true;
     if (rule.requiresMounted === true && !isMounted) eligible = false;
     if (rule.requiresMounted === false && isMounted) eligible = false;
-    if (eligible && Array.isArray(rule.requiresWeaponTypes) && rule.requiresWeaponTypes.length > 0) {
-      const hasAny = rule.requiresWeaponTypes.some((wt) => weaponTypes.has(wt));
-      if (!hasAny) eligible = false;
+
+    if (eligible && !rule.alwaysOpen) {
+      const hasWeaponOpening = heldTypeList.some((t) =>
+        Array.isArray(typesMap[t]?.opensFormations) && typesMap[t].opensFormations.includes(fId)
+      );
+      if (!hasWeaponOpening) eligible = false;
     }
-    if (uStat.isWorker || uStat.isSiege) {
-      eligible = fId === 'square';
+
+    if (uStat.isWorker) {
+      eligible = workerFormations.includes(fId);
+    } else if (uStat.isSiege) {
+      eligible = siegeFormations.includes(fId);
     }
 
     let defaultOn = eligible && Boolean(rule.defaultEnabled);
-    if (fId === 'shieldWall' && !weaponTypes.has('shield')) {
-      defaultOn = false;
+    if (defaultOn && Array.isArray(rule.defaultRequiresTypes) && rule.defaultRequiresTypes.length > 0) {
+      const hasReq = rule.defaultRequiresTypes.some((rawT) => {
+        const resolved = resolveWeaponTypeId(rawT, wtData) || rawT;
+        return weaponTypes.has(resolved);
+      });
+      if (!hasReq) defaultOn = false;
     }
 
     const enabled =
-      fId === 'square'
+      rule.alwaysOpen || fId === 'square'
         ? true
         : eligible && (savedFormations ? savedFormations.includes(fId) : defaultOn);
 
@@ -236,17 +194,20 @@ export function computeCapabilitiesForLoadout(
     });
   }
 
+  const modesCatalog = getCombatModesCatalog(wtData);
   const modes = [];
-  for (const [mId, mRule] of Object.entries(COMBAT_MODES_CATALOG)) {
+  for (const [mId, mRule] of Object.entries(modesCatalog)) {
     let eligible = true;
     if (uStat.isWorker) {
       eligible = false;
     } else if (mRule.requiresSecondLoadout) {
       eligible = hasSecondaryLoadout;
-    } else if (Array.isArray(mRule.requiresWeaponTypes) && mRule.requiresWeaponTypes.length > 0) {
-      eligible = mRule.requiresWeaponTypes.some((wt) => weaponTypes.has(wt));
+    } else if (!mRule.alwaysOpen) {
+      eligible = heldTypeList.some((t) =>
+        Array.isArray(typesMap[t]?.opensModes) && typesMap[t].opensModes.includes(mId)
+      );
     }
-    if (mId === 'fireAtWill' && uStat.isSiege) {
+    if (!uStat.isWorker && uStat.isSiege && siegeForcedModes.includes(mId)) {
       eligible = true;
     }
 
@@ -256,10 +217,10 @@ export function computeCapabilitiesForLoadout(
 
     modes.push({
       id: mId,
-      labelEn: mRule.labelEn,
-      shortLabel: mRule.shortLabel,
-      icon: mRule.icon,
-      description: mRule.description,
+      labelEn: mRule.labelEn || mId,
+      shortLabel: mRule.shortLabel || mRule.labelEn || mId,
+      icon: mRule.icon || '⚔️',
+      description: mRule.description || '',
       eligible,
       enabled
     });
@@ -275,7 +236,7 @@ export function computeCapabilitiesForLoadout(
     hasSecondaryLoadout,
     isMounted,
     isRangedLoadout,
-    weaponTypes: Array.from(weaponTypes),
+    weaponTypes: heldTypeList,
     formations,
     modes,
     allowedFormations,
@@ -296,11 +257,19 @@ export function resolveUnitActiveCapabilities(
   unitType,
   activeLoadoutIdx = 0,
   unitStatsData = simUnitStats(),
-  unitsVisualsData = simUnitsVisuals()
+  unitsVisualsData = simUnitsVisuals(),
+  weaponTypesData = simWeaponTypes()
 ) {
   const uStat = unitStatsData?.units?.[unitType] || simUnitStats()?.units?.[unitType] || simUnitStats()?.units?.swordsman;
   const uVis = unitsVisualsData?.units?.[unitType] || simUnitsVisuals()?.units?.[unitType] || null;
   const lds = uVis ? loadoutsOf(uVis) : [{ id: MAIN_LOADOUT }];
   const targetLd = activeLoadoutIdx === 1 && lds[1] ? lds[1].id : MAIN_LOADOUT;
-  return computeCapabilitiesForLoadout(uStat, uVis, unitsVisualsData, targetLd, unitStatsData?.formationRules ?? null);
+  return computeCapabilitiesForLoadout(
+    uStat,
+    uVis,
+    unitsVisualsData,
+    targetLd,
+    unitStatsData?.formationRules ?? null,
+    weaponTypesData
+  );
 }

@@ -57,6 +57,7 @@ import {
 } from '../../src/data/dataRegistry.js';
 import { modelProvider } from '../../src/render/modelProvider.js';
 import { getBaseCharacterTemplates } from '../../src/tools/units_buildings/unitsBuildingsStateManager.js';
+import { setSimDataSource } from '../../src/sim/simConfig.js';
 
 test('dataRegistry getters return deep clones and buildingSkinStore delegates cleanly without shared mutation', () => {
   globalThis.localStorage.clear();
@@ -306,4 +307,17 @@ test('modelProvider owns singleton factories, rebuilds on registry changes, and 
   assert.ok(heroGroup.userData.sockets?.torso);
 
   unsub();
+});
+
+test('dataRegistry.reloadFromStorage does not recurse when simConfig live source is bound to dataRegistry.getSimView', () => {
+  globalThis.localStorage.clear();
+  setSimDataSource(() => dataRegistry.getSimView());
+  try {
+    const snap = dataRegistry.reloadFromStorage();
+    assert.ok(snap?.data?.unitStats?.units?.swordsman);
+    const view = dataRegistry.getSimView();
+    assert.ok(Array.isArray(view.unitStats.units.swordsman.allowedFormations));
+  } finally {
+    setSimDataSource(null);
+  }
 });

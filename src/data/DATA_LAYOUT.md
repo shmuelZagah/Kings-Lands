@@ -99,4 +99,12 @@ The Fire-arrows upgrade turns EVERY ranged shot of the team into a fire arrow; i
 - `radiusMeters` is shown as **Size** in the Units lab. Editing it also scales `units.<id>.scale` in the visuals by the same ratio, so the model, its selection circle, collision and formation spacing stay in sync.
 - `splashRadiusMeters` / `splashDamagePercent` (optional): area damage around an impact. Unset = engine default (siege stones 2.15 m / 45%, everything else single target); `0` radius = single target.
 - Durations (`windupTicks` = attack length, `reloadMinTicks` / `reloadMaxTicks` = wait before the next attack) are stored as sim ticks; the lab edits them in seconds (20 ticks = 1 s).
-- Lab sections follow the active weapon set: Melee Weapon, Ranged Weapon (bow / thrown / siege) and Shield & Defence (shield or long weapon). `blacksmithBonuses` is no longer edited in the lab (upgrades now come from the buildings).
+- Lab sections follow the active types' `parameterGroups` (`melee` → Melee Weapon, `ranged` → Ranged Weapon, `block` → Shield; `Anti-Charge` appears inside Shield when any active type opens `spearWall` or `pikePhalanx`). `blacksmithBonuses` is no longer edited in the lab (upgrades now come from the buildings).
+
+## Weapon types (`shared/weaponTypes.json`)
+Weapon capabilities, formations, combat modes, animation action grants, and inspector parameter panels are driven by `shared/weaponTypes.json` (read/saved only via `dataRegistry.js`, carried in `simConfig.js`'s frozen sim snapshot, edited in the **Weapons** tab of the Units & Buildings Lab):
+- `aliases`: maps legacy prefab/type ids (`melee_short`, `melee_long`, `bow`, `thrown`, `shield`) to canonical type ids (`melee_one_hand`, `melee_long_wall`, `ranged`, `hybrid_melee_throw`, `shield`).
+- `capabilities.{actions, formations, modes, parameterGroups}`: master capability lists users can add to or remove from in the Weapons tab.
+- `types.<id>`: `{ id, label, hands (1|2), isRanged, grantsActions[], opensFormations[], opensModes[], parameterGroups[], fallbackAttackClip?, companion?, iconKey?, stow }`.
+- **Two-lab split**: Units Lab assigns a single weapon *type* per hand slot (`Right Hand Type` / `Left Hand Type`, locking the other hand on `hands: 2`); Animation Lab picks the 3D weapon *skin* (from `gear.json` prefabs matching that type) and adjusts grip/poses.
+

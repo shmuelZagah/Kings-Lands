@@ -1,4 +1,4 @@
-import { resolveUnitActiveCapabilities } from '../../sim/combatCapabilitiesRegistry.js';
+import { resolveUnitActiveCapabilities, getFormationRulesCatalog } from '../../sim/combatCapabilitiesRegistry.js';
 /**
  * Kings Lands — Phase 8: Bottom-Right Hero & Unit Tactical Control Orb + 5 Perimeter Spell Buttons
  * + Hero Weapon Switch Button & Stance-Adaptive Spells
@@ -601,6 +601,8 @@ export class UnitTacticalOrb {
         firstComp.formation ||
         FormationTypes.SQUARE;
       const isSecActive = authoritativeForm === firstSecForm;
+      const rulesCatalog = getFormationRulesCatalog();
+      const fMeta = rulesCatalog[firstSecForm];
       const iconMap = {
         wedge: isSecActive ? 'wedge' : 'square',
         spearWall: 'spearWall',
@@ -608,19 +610,12 @@ export class UnitTacticalOrb {
         pikePhalanx: 'spearWall',
         skirmishCircle: 'square'
       };
-      const iconKey = iconMap[firstSecForm] || 'square';
+      const iconKey = fMeta?.iconKey || iconMap[firstSecForm] || 'square';
       if (formToggleBtn.dataset.iconKey !== iconKey) {
         formToggleBtn.innerHTML = FORMATION_SVG_ICONS[iconKey] || FORMATION_SVG_ICONS.square;
         formToggleBtn.dataset.iconKey = iconKey;
       }
-      const labelMap = {
-        wedge: 'Wedge',
-        spearWall: 'Spear Wall',
-        shieldWall: 'Shield Wall',
-        pikePhalanx: 'Pike Phalanx',
-        skirmishCircle: 'Skirmish Circle'
-      };
-      const secLabel = labelMap[firstSecForm] || firstSecForm;
+      const secLabel = fMeta?.labelEn || firstSecForm;
       formToggleBtn.title = isSecActive
         ? `Formation: ${secLabel} (Click for Square)`
         : `Formation: Square (Click for ${secLabel})`;

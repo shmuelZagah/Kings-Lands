@@ -13,7 +13,7 @@
  *   info   worth knowing (unused clip, procedural clip without footsteps ...)
  */
 
-import { grantedActions, lockedHand, loadoutsOf, asLoadout, HAND_SOCKETS } from './weaponRules.js';
+import { grantedActions, lockedHand, loadoutsOf, asLoadout, HAND_SOCKETS, weaponTypeOf } from './weaponRules.js';
 import { validateParts } from '../../data/buildingParts.js';
 import { ACTION_CLIPS, ATTACK_CLIPS, MOVE_CLIPS, baseOfClip, getCombatBase, getLocomotionBase, isAttackClip, isMoveClip, resolveClip, stripVariantSuffix } from './clipResolver.js';
 
@@ -188,7 +188,7 @@ export function runHealthCheck(data) {
       const lu = asLoadout(u, ld.id), tag = ld.id === 'main' ? '' : ` (loadout ${ld.id})`;
       const lh = lockedHand(data, lu);
       if (lh && ld.equipment?.[lh]) add('error', `unit ${id}`, `${lh} holds an item, but the other hand has a two-handed weapon${tag}`, goto);
-      for (const sock of HAND_SOCKETS) { const pf = prefabs[ld.equipment?.[sock]?.prefab]; if (pf && !pf.weaponType) add('warn', `unit ${id}`, `${ld.equipment[sock].prefab} has no weaponType, so it opens no actions${tag}`, goto); }
+      for (const sock of HAND_SOCKETS) { const pf = prefabs[ld.equipment?.[sock]?.prefab]; if (pf && !weaponTypeOf(pf, data)) add('warn', `unit ${id}`, `${ld.equipment[sock].prefab} has no valid weaponType, so it opens no actions${tag}`, goto); }
     }
     const granted = grantedActions(data, u, ACTION_CLIPS, { allLoadouts: true }).actions;
     for (const base of granted) {
@@ -197,7 +197,7 @@ export function runHealthCheck(data) {
       if (missing.length === factionsOf(u).length) add('warn', `unit ${id}`, `gear opens "${base}" but no clip exists for it yet (draw one in the studio)`, { unit: id, base });
     }
     for (const base of ACTION_CLIPS) {
-      if (granted.includes(base) || base === getCombatBase(u)) continue;
+      if (granted.includes(base) || base === getCombatBase(u, undefined, prefabs, data.weaponTypes)) continue;
       for (const name of Object.keys(kf)) {
         if (name !== base && stripVariantSuffix(name) !== base && name.startsWith(`${id}_`) && baseOfClip(name) === base) add('warn', `clip ${name}`, `belongs to ${id}, whose gear does not open "${base}" (stray clip?)`, { clip: name, base });
       }
@@ -222,7 +222,7 @@ export function runHealthCheck(data) {
     // what every faction of this unit will actually play
     for (const fac of factionsOf(u)) {
       const g = { unit: id, faction: fac };
-      const combatBase = getCombatBase(u, fac);
+      const combatBase = getCombatBase(u, fac, prefabs, data.weaponTypes);
       const locoBase = getLocomotionBase(u, fac);
       const needs = [['attack', combatBase, kf], ['move', locoBase, proc], ['idle', 'idle', proc], ['die', 'die', kf], ['take_damage', 'take_damage', kf]];
       for (const [label, base, bucket] of needs) {
@@ -324,7 +324,7 @@ export function runHealthCheck(data) {
   const used = new Set();
   for (const [id, u] of Object.entries(units)) {
     for (const fac of factionsOf(u)) {
-      used.add(resolveClip(data, id, fac, getCombatBase(u, fac)));
+      used.add(resolveClip(data, id, fac, getCombatBase(u, fac, prefabs, data.weaponTypes)));
       used.add(resolveClip(data, id, fac, getLocomotionBase(u, fac)));
       for (const b of ['idle', 'die', 'take_damage']) used.add(resolveClip(data, id, fac, b));
     }
@@ -504,7 +504,8 @@ export function validateRegistryState(bundle = {}) {
     buildings = null,
     buildingVisuals = null,
     buildingSkins = null,
-    heroes = null
+    heroes = null,
+    weaponTypes = null
   } = bundle || {};
 
   const cross = validateCrossReferences({
@@ -520,6 +521,7 @@ export function validateRegistryState(bundle = {}) {
   if (unitsVisuals) {
     const mergedForHealth = {
       ...unitsVisuals,
+      ...(weaponTypes ? { weaponTypes } : {}),
       prefabs: {
         ...(unitsVisuals.prefabs || {}),
         ...(heroes?.prefabs || {})

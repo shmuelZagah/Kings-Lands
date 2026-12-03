@@ -5,6 +5,13 @@ import path from 'path';
 const helpersDir = path.dirname(fileURLToPath(import.meta.url));
 
 export async function resolve(specifier, context, nextResolve) {
+  const parent = context.parentURL || '';
+  if (
+    (specifier === 'three' || specifier.startsWith('three/')) &&
+    (parent.includes('/node_modules/three/') || parent.endsWith('/src/tools/import/fbxReader.js'))
+  ) {
+    return nextResolve(specifier, context);
+  }
   if (specifier === 'three') {
     return { shortCircuit: true, url: pathToFileURL(path.join(helpersDir, 'three_mock.mjs')).href };
   }

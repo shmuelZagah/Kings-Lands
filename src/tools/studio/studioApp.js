@@ -35,7 +35,7 @@ import { UnitsBuildingsStateManager } from '../units_buildings/unitsBuildingsSta
 import { buildBuildingsStudioViewData, BUILDING_STUDIO_CLIPS } from '../units_buildings/buildingStudioAdapter.js';
 import { InspectorPanel } from './inspectorPanel.js';
 import { ACTION_CLIPS, clipNameFor, getCombatBase, getLocomotionBase, resolveClip, resolveClipVariants, variantIndexOf, withVariantIndex } from './clipResolver.js';
-import { EQUIPMENT_SOCKETS, HAND_SOCKETS, STOW_SOCKETS, STOW_DEFAULTS, MAIN_LOADOUT, asLoadout, restow, equipmentOf, grantedActions, isDualWield, isTwoHanded, loadoutsOf, lockedHand, weaponTypeOf } from './weaponRules.js';
+import { EQUIPMENT_SOCKETS, HAND_SOCKETS, STOW_SOCKETS, STOW_DEFAULTS, MAIN_LOADOUT, asLoadout, restow, equipmentOf, grantedActions, isDualWield, isTwoHanded, loadoutsOf, lockedHand, weaponTypeOf, weaponTypeDefOf } from './weaponRules.js';
 import { runHealthCheck } from './healthCheck.js';
 import { createPortraitStudio, canvasToPngBytes, makeZip, downloadBytes, PORTRAIT_DEFAULTS } from './portraitRenderer.js';
 import * as KT from './keyTracks.js';
@@ -45,15 +45,7 @@ import { filterStudioEntitiesForFaction } from '../labSync.js';
 import { RIG_COLLAPSE_STORAGE_KEY, topLevelSelectedPartIds } from './buildingPartsOutliner.js';
 import { isPartEffectivelyActive } from '../../data/buildingParts.js';
 
-const ALLOWED_EQUIPMENT = {
-  weapon_socket_R: ['sword', 'ravan_prince_sword', 'king_sovereign_sword', 'sisnat_double_axe', 'spear', 'pike', 'worker_hammer', 'javelin', 'bow', 'crossbow', 'ballista_crossbow', 'wizard_staff'],
-  weapon_socket_L: ['shield', 'tower_shield', 'royal_crest_shield', 'round_buckler', 'kite_shield', 'bow', 'wizard_tome'],
-  head: ['helmet_iron', 'helmet_leather', 'hood', 'king_engraved_crown', 'sisnat_war_helm', 'wizard_hat'],
-  torso: ['cape', 'surcoat', 'sisnat_chest_armor']
-};
 const MAX_ARENA_GROUPS = 4;   // per side, so the scene stays on screen
-const HAND_WEAPONS = ['sword', 'ravan_prince_sword', 'king_sovereign_sword', 'sisnat_double_axe', 'wizard_staff', 'spear', 'pike', 'worker_hammer', 'javelin', 'bow', 'crossbow', 'ballista_crossbow'];
-const RANGED_WEAPONS = ['bow', 'crossbow', 'javelin'];
 
 const DELTA_EPS = 1e-4;
 const round4 = (v) => Math.round(v * 1e4) / 1e4 + 0;   // "+ 0" turns -0 into 0
@@ -914,8 +906,18 @@ export class StudioApp {
   _getDefaultEventSocket(type) {
     const equipment = this._eq();
     const prefabs = this.unitsData.prefabs || {};
-    const kindOf = (id) => prefabs[id]?.kind || (RANGED_WEAPONS.includes(id) ? 'ranged' : HAND_WEAPONS.includes(id) ? 'melee' : '');
-    const pick = (test) => EQUIPMENT_SOCKETS.find((s) => equipment[s]?.prefab && test(kindOf(equipment[s].prefab)));
+    const wtData = this.unitsData?.weaponTypes || dataRegistry.getWeaponTypesData();
+    const kindOf = (entry) => {
+      const id = entry?.prefab;
+      const tDef = weaponTypeDefOf(entry?.weaponType || (id ? prefabs[id]?.weaponType : null), wtData);
+      if (tDef) {
+        if (tDef.isRanged) return 'ranged';
+        if ((tDef.parameterGroups || []).includes('melee')) return 'melee';
+      }
+      return (id && prefabs[id]?.kind) || '';
+    };
+    const pick = (test) =>
+      EQUIPMENT_SOCKETS.find((s) => (equipment[s]?.prefab || equipment[s]?.weaponType) && test(kindOf(equipment[s])));
     if (type === 'release') return pick((k) => k === 'ranged') || 'weapon_socket_R';
     return pick((k) => k === 'melee' || k === 'ranged') || 'weapon_socket_R';
   }
