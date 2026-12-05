@@ -9,10 +9,19 @@
 import * as THREE from 'three';
 import { dataRegistry } from '../../data/dataRegistry.js';
 
-export const GEAR_THUMB_PX = 128;
+export const GEAR_THUMB_PX = 96;
 /** Fixed viewing angle for automatic pictures (direction from the item to the camera). */
 export const GEAR_THUMB_DIR = Object.freeze([1, 0.75, 1.15]);
 const FOV = 30;
+
+/** Small file size matters: pictures live in browser storage. WebP keeps transparency at a fraction of PNG's size. */
+export function encodeThumbnail(canvas) {
+  try {
+    const w = canvas.toDataURL('image/webp', 0.88);
+    if (typeof w === 'string' && w.startsWith('data:image/webp')) return w;
+  } catch (_) { /* fall through */ }
+  return canvas.toDataURL('image/png');
+}
 
 const isImageUrl = (u) => typeof u === 'string' && u.startsWith('data:image/');
 
@@ -103,7 +112,7 @@ export function renderGearThumbnail(group) {
   try {
     r.setClearColor?.(0x000000, 0);
     r.render(scene, camera);
-    const url = r.domElement.toDataURL('image/png');
+    const url = encodeThumbnail(r.domElement);
     return isImageUrl(url) ? url : '';
   } finally {
     scene.remove(group);

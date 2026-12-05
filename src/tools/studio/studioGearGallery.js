@@ -12,7 +12,7 @@ import { dataRegistry } from '../../data/dataRegistry.js';
 import { FACTION_TEAM_COLORS, disposeVisual } from './skinUtils.js';
 import {
   GEAR_THUMB_PX, GEAR_THUMB_DIR, readGearThumbnail, gearThumbnailSource, writeGearThumbnail, clearGearThumbnail,
-  measureObject, fitDistance, renderGearThumbnail
+  measureObject, fitDistance, renderGearThumbnail, encodeThumbnail
 } from './gearThumbnails.js';
 
 const EYE_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -168,22 +168,40 @@ export const studioGearGalleryMethods = {
     el.replaceWith(img);
   },
 
-  /** Save pictures through dataRegistry (shared gear through the units save, hero items as hero prefabs). */
+  /**
+   * Save pictures straight into dataRegistry, one prefab at a time (shared gear in the units file, hero items in the
+   * heroes file), so no other lab's save can bring the old picture back. Returns false when browser storage refused it.
+   */
   _persistGearThumbs(ids = null) {
     this._gearThumbDirty = false;
+    this.stateManager?.flush?.();            // pending Animation Lab edits go first
     const prefabs = this.unitsData?.prefabs || {};
     const heroPrefabs = dataRegistry.getHeroesData?.()?.prefabs || {};
+    const unitPrefabs = dataRegistry.getUnitsVisuals?.()?.prefabs || {};
     const list = (ids || Object.keys(prefabs).filter((id) => prefabs[id]?.thumbnailUrl)).filter((id) => prefabs[id]);
-    const heroIds = list.filter((id) => heroPrefabs[id]);
     let ok = true;
-    if (list.some((id) => !heroPrefabs[id])) ok = this.stateManager.saveDraft() !== false;
-    for (const id of heroIds) {
-      const cur = { ...heroPrefabs[id], thumbnailUrl: prefabs[id].thumbnailUrl, thumbnailSource: prefabs[id].thumbnailSource };
-      if (!cur.thumbnailUrl) { delete cur.thumbnailUrl; delete cur.thumbnailSource; }
-      const res = dataRegistry.savePrefab(id, cur, 'heroes');
-      ok = ok && res?.ok !== false;
+    for (const id of list) {
+      const local = prefabs[id];
+      const hero = heroPrefabs[id];
+      const base = hero || unitPrefabs[id] || local;
+      if (base.thumbnailUrl === local.thumbnailUrl && base.thumbnailSource === local.thumbnailSource) continue;
+      const def = { ...base };
+      if (local.thumbnailUrl) { def.thumbnailUrl = local.thumbnailUrl; def.thumbnailSource = local.thumbnailSource; }
+      else { delete def.thumbnailUrl; delete def.thumbnailSource; }
+      const res = dataRegistry.savePrefab(id, def, hero ? 'heroes' : 'units');
+      if (res?.ok === false) ok = false;
+      // keep every open copy of the data in step, so a later save from another lab cannot bring the old picture back
+      for (const view of [this.unitStateManager?.data, this._heroesStudioView, this._buildingsStudioView]) {
+        const pf = view?.prefabs?.[id];
+        if (!pf || pf === local) continue;
+        if (local.thumbnailUrl) { pf.thumbnailUrl = local.thumbnailUrl; pf.thumbnailSource = local.thumbnailSource; }
+        else { delete pf.thumbnailUrl; delete pf.thumbnailSource; }
+      }
     }
-    this._syncUnitsStateToUbLab?.();
+    if (dataRegistry.diagnostics?.()?.persist?.ok === false) {
+      this._toast?.('Browser storage is full: the picture will be lost when you reload', 5000);
+      ok = false;
+    }
     return ok;
   },
 
@@ -300,7 +318,7 @@ export const studioGearGalleryMethods = {
       out.width = GEAR_THUMB_PX; out.height = GEAR_THUMB_PX;
       const ctx = out.getContext('2d');
       ctx.drawImage(src, Math.floor((sw - side) / 2), Math.floor((sh - side) / 2), side, side, 0, 0, GEAR_THUMB_PX, GEAR_THUMB_PX);
-      const url = out.toDataURL('image/png');
+      const url = encodeThumbnail(out);
       return url && url.startsWith('data:image/') ? url : '';
     } catch (_) {
       return '';

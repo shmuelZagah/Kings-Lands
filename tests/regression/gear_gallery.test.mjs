@@ -13,6 +13,11 @@ import { renderWeaponsRightInspectorHtml } from '../../src/tools/units_buildings
 import { studioGearGalleryMethods } from '../../src/tools/studio/studioGearGallery.js';
 import { getGearThumbnail, readGearThumbnail, gearThumbnailSource } from '../../src/tools/studio/gearThumbnails.js';
 
+if (!globalThis.localStorage) {
+  const mem = {};
+  globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; }, key: (i) => Object.keys(mem)[i] ?? null, get length() { return Object.keys(mem).length; } };
+}
+
 const png = (tag) => `data:image/png;base64,${Buffer.from(tag).toString('base64')}`;
 
 function makeCtx(ids) {
@@ -109,6 +114,7 @@ describe('gear gallery', () => {
     assert.equal(getGearThumbnail('sword'), png('shot2'));
 
     // hero-only item goes through the heroes domain
+    sm.data.prefabs.wizard_staff = structuredClone(dataRegistry.getHeroesData().prefabs.wizard_staff);   // the lab's merged view
     ctx._viewAlone = { id: 'wizard_staff' };
     ctx._captureGearAlone();
     assert.equal(dataRegistry.getHeroesData().prefabs.wizard_staff.thumbnailUrl, png('shot3'));
@@ -170,5 +176,28 @@ describe('gear gallery', () => {
     const app = fs.readFileSync(new URL('../../src/tools/studio/studioApp.js', import.meta.url), 'utf8');
     assert.match(app, /id="st-gear-gallery" class="[^"]*right-\[308px\]/);
     assert.ok(!app.includes('st-gear-alone-back'));
+  });
+
+  it('a captured picture survives later saves from the other labs and a registry reload', () => {
+    dataRegistry.resetToDefaults();
+    const { ctx, sm } = makeCtx(['sword']);
+    const other = new StudioStateManager();            // another lab's copy of the data (stale)
+    const ub = new UnitsBuildingsStateManager();
+    ctx.unitStateManager = other;
+    ctx._viewAlone = { id: 'sword' };
+    ctx._setViewAloneUi = () => {};
+    ctx._gearCaptureDataUrl = () => png('keepme');
+    assert.equal(ctx._captureGearAlone().ok, true);
+
+    ub.unitsVisualsData = other.data;
+    ub.saveAll();
+    other.saveDraft();
+    sm.saveDraft();
+    assert.equal(getGearThumbnail('sword'), png('keepme'), 'other labs saving does not bring the old picture back');
+    assert.equal(other.data.prefabs.sword.thumbnailUrl, png('keepme'), 'the other lab copy was updated too');
+
+    dataRegistry.reloadFromStorage?.();
+    assert.equal(getGearThumbnail('sword'), png('keepme'), 'still there after reloading from browser storage');
+    dataRegistry.resetToDefaults();
   });
 });

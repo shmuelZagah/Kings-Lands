@@ -207,7 +207,7 @@ export class UnitsBuildingsLabApp {
           </div>
 
           <div class="flex items-center gap-1.5">
-            <button type="button" id="ub-btn-open-studio" class="rounded-lg border border-sky-400/60 bg-sky-500/15 hover:bg-sky-500/25 px-3 py-1 text-xs font-bold text-sky-300 cursor-pointer">
+            <button type="button" id="ub-btn-open-studio" class="${this.activeTab === 'weapons' ? 'hidden' : ''} rounded-lg border border-sky-400/60 bg-sky-500/15 hover:bg-sky-500/25 px-3 py-1 text-xs font-bold text-sky-300 cursor-pointer">
               🎬 ${ANIMATION_LAB_NAME}
             </button>
             <button type="button" id="ub-btn-open-heroes" class="rounded-lg border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 px-3 py-1 text-xs font-bold text-amber-300 cursor-pointer">
@@ -345,6 +345,8 @@ export class UnitsBuildingsLabApp {
   }
 
   _syncTabButtons() {
+    // Skins are arranged in the Animation Lab itself, so the jump button is not offered while editing weapon groups.
+    this.rootContainer.querySelector('#ub-btn-open-studio')?.classList.toggle('hidden', this.activeTab === 'weapons');
     const bU = this.rootContainer.querySelector('#ub-tab-units');
     const bB = this.rootContainer.querySelector('#ub-tab-buildings');
     const bW = this.rootContainer.querySelector('#ub-tab-weapons');
