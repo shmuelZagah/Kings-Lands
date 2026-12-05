@@ -1,4 +1,5 @@
 import { getBuildingAbilities, abilityMaxRadius, abilityRingColor } from '../data/buildingRules.js';
+import { computeTeamPopulation } from './popCount.js';
 import { effectPermille, UPGRADE_EFFECTS } from '../data/upgradeRules.js';
 import { applySimSnapshot, simBuildings } from './simConfig.js';
 import {
@@ -843,10 +844,8 @@ export class GameState {
     meta[6] = this.computeStateHash() | 0;
     meta[7] = measuredTpsPermille | 0;
 
-    let team1PopUsed = 0;
     for (let i = 0; i < count; i++) {
       const ent = this.entities.get(this.sortedEntityIds[i]);
-      if (ent.team === 1 && ent.hp > 0) team1PopUsed++;
       const base = i * SNAPSHOT_STRIDE;
       entityData[base + 0] = ent.id | 0;
       entityData[base + 1] = ent.x | 0;
@@ -907,7 +906,7 @@ export class GameState {
     }
 
     const ledger1 = this.economySystem.getTeamLedger(1);
-    ledger1.popUsed = team1PopUsed;
+    ledger1.popUsed = computeTeamPopulation(this, 1).used;   // by company popCost, proportional to living members, rounded up
 
     const companyStates = {};
     for (const [cid, comp] of this.companies.entries()) {

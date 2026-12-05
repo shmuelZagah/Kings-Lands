@@ -446,10 +446,8 @@ export const formationInputHandlerMethods = {
     }
 
     const effectiveOrderMode = isEnemyTarget ? 'ATTACK_MOVE' : orderMode;
-    const rawWantsRun = Boolean(
-      isDoubleRightClick ||
-        companyIds.every((cid) => this.selection.companyGaitRun.get(cid))
-    );
+    // A plain click always means walk; running needs a double click (also to keep running on the next order).
+    const rawWantsRun = Boolean(isDoubleRightClick);
 
     const anyRunLocked = companyIds.some((cid) => {
       const form =

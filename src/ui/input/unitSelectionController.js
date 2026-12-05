@@ -30,7 +30,7 @@ export class UnitSelectionController {
     this.eventBus = eventBus;
     this.worldPicker = worldPicker;
 
-    this.selectedCompanyIds = new Set([0]);
+    this.selectedCompanyIds = new Set();   // nothing selected at the start (it used to start on company 0 = the workers)
     this.companyFormations = new Map([
       [0, FormationTypes.SQUARE],
       [1, FormationTypes.SQUARE],
@@ -291,10 +291,14 @@ export class UnitSelectionController {
     if (!picked) return false;
 
     const targetClass = picked.unitTypeIdx;
-    const expectedUnitType = IndexToUnitType[targetClass] || null;
     const originX = picked.x;
     const originZ = picked.z;
     const ecoStates = this.simBridge.getEconomyState?.()?.companyStates || {};
+    // The exact unit type of the clicked company. unitTypeIdx is only a coarse class (units made in the Units Lab share a built-in class),
+    // so a custom unit must be matched by its own type or its double-click would pick the default units of that class instead.
+    const pickedCid = picked.companyId ?? 0;
+    const expectedUnitType =
+      ecoStates[pickedCid]?.unitType || this.companyUnitTypes.get(pickedCid) || IndexToUnitType[targetClass] || null;
 
     if (!additiveShift) {
       this.selectedCompanyIds.clear();

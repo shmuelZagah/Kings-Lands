@@ -1,4 +1,5 @@
 import { simBuildings } from '../simConfig.js';
+import { computeTeamPopulation } from '../popCount.js';
 import {
   FX_ONE,
   ANGLE_MASK,
@@ -162,37 +163,8 @@ export class EconomySystem {
   }
 
   computeTeamPopUsedAndReserved(gameState, teamId) {
-    const tid = teamId | 0;
-    let aliveCount = 0;
-    if (gameState?.entities && Array.isArray(gameState.sortedEntityIds)) {
-      const ids = gameState.sortedEntityIds;
-      for (let i = 0; i < ids.length; i++) {
-        const ent = gameState.entities.get(ids[i]);
-        if (ent && ent.team === tid && ent.hp > 0) {
-          aliveCount++;
-        }
-      }
-    }
-    let reservedDoorRemaining = 0;
-    const cs = gameState?.constructionSystem;
-    if (cs?.buildings && Array.isArray(cs.sortedBuildingIds)) {
-      for (let i = 0; i < cs.sortedBuildingIds.length; i++) {
-        const b = cs.buildings.get(cs.sortedBuildingIds[i]);
-        if (!b || b.team !== tid || b.isDestroyed || b.hp <= 0) continue;
-        if (Array.isArray(b.activeDoorSpawns)) {
-          for (let s = 0; s < b.activeDoorSpawns.length; s++) {
-            const st = b.activeDoorSpawns[s];
-            const rem = Math.max(0, (st.totalUnits | 0) - (st.spawnedCount | 0));
-            reservedDoorRemaining = (reservedDoorRemaining + rem) | 0;
-          }
-        }
-      }
-    }
-    return {
-      aliveCount,
-      reservedDoorRemaining,
-      totalCommitted: (aliveCount + reservedDoorRemaining) | 0
-    };
+    const { used, reservedDoorRemaining } = computeTeamPopulation(gameState, teamId);
+    return { aliveCount: used, reservedDoorRemaining, totalCommitted: (used + reservedDoorRemaining) | 0 };
   }
 
   getTeamLedger(team = 1) {

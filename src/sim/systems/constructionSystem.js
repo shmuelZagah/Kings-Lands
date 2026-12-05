@@ -24,7 +24,9 @@ import { ProductionAndRallySystem } from './productionAndRallySystem.js';
 import { BuildingCombatSystem } from './buildingCombatSystem.js';
 
 export const MAX_SLOPE_HEIGHT_DIFF_FX = 2252;
-export const CITADEL_SLOT_RING_RADIUS_FX = (10 * FX_ONE + 512) | 0;
+export const CITADEL_SLOT_RING_RADIUS_FX = (10 * FX_ONE + 512) | 0;   // default: the 8 m citadel footprint + 2.5 m
+/** Gap between the citadel's footprint and its ring of defensive slots. */
+export const CITADEL_SLOT_RING_GAP_FX = (2 * FX_ONE + 512) | 0;
 
 export class ConstructionSystem {
   constructor({ navGrid, economySystem, movementSystem }) {
@@ -94,11 +96,18 @@ export class ConstructionSystem {
     };
   }
 
+  /** The slot ring follows the citadel's footprint (buildings data), so enlarging the citadel moves the ring out with it. */
+  _citadelSlotRingRadiusFx() {
+    const r = Number(this.buildingDefs?.citadel?.footprintRadiusMeters);
+    return r > 0 ? (Math.round(r * FX_ONE) + CITADEL_SLOT_RING_GAP_FX) | 0 : CITADEL_SLOT_RING_RADIUS_FX;
+  }
+
   _spawnCitadelDefensiveSlots(team, cxFx, czFx) {
+    const ringFx = this._citadelSlotRingRadiusFx();
     for (let s = 0; s < 6; s++) {
       const angleIdx = ((s * 1024) / 6) | 0;
-      const sxFx = (cxFx + mulDiv(CITADEL_SLOT_RING_RADIUS_FX, fxCos(angleIdx), FX_ONE)) | 0;
-      const szFx = (czFx + mulDiv(CITADEL_SLOT_RING_RADIUS_FX, fxSin(angleIdx), FX_ONE)) | 0;
+      const sxFx = (cxFx + mulDiv(ringFx, fxCos(angleIdx), FX_ONE)) | 0;
+      const szFx = (czFx + mulDiv(ringFx, fxSin(angleIdx), FX_ONE)) | 0;
       this.createBuilding({
         type: 'citadel_slot',
         team,
@@ -463,7 +472,7 @@ export class ConstructionSystem {
 
   _removeCitadelBastionSlots(citadelBuilding) {
     if (!citadelBuilding || citadelBuilding.type !== 'citadel') return;
-    const maxRingDistFx = (CITADEL_SLOT_RING_RADIUS_FX + 3 * FX_ONE) | 0;
+    const maxRingDistFx = (this._citadelSlotRingRadiusFx() + 3 * FX_ONE) | 0;
     const toRemoveIds = [];
 
     for (let i = 0; i < this.sortedBuildingIds.length; i++) {
@@ -528,10 +537,11 @@ export class ConstructionSystem {
       }
     }
 
+    const ringRadiusFx = this._citadelSlotRingRadiusFx();
     let isCitadelBastion = false;
     for (let c = 0; c < citadels.length; c++) {
       const d = fxHypot((b.xFx - citadels[c].xFx) | 0, (b.zFx - citadels[c].zFx) | 0);
-      if (Math.abs(d - CITADEL_SLOT_RING_RADIUS_FX) <= 2 * FX_ONE) {
+      if (Math.abs(d - ringRadiusFx) <= 2 * FX_ONE) {
         isCitadelBastion = true;
         break;
       }
