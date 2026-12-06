@@ -416,7 +416,7 @@ export const formationInputHandlerMethods = {
       ? this.worldPicker.findBuildingNear(startPoint.x, startPoint.z, 2.6)
       : null;
 
-    if (clickedBld && clickedBld.type !== 'citadel_slot' && (clickedBld.hp ?? 1) > 0) {
+    if (clickedBld && (clickedBld.hp ?? 1) > 0) {
       if (clickedBld.team !== 1) {
         isEnemyTarget = true;
         clickedEnemyBuildingId = clickedBld.id | 0;

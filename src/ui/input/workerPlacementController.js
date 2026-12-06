@@ -1,6 +1,7 @@
 import { unmetRequirements } from '../../data/buildingRules.js';
+import { buildingMatchesAnyTag, computeSingleStretchLayoutFx, computeStretchSpanLayoutFx, resolvePieceCostAndTime } from '../../data/linearStructureRules.js';
 import * as THREE from 'three';
-import { FX_ONE, ANGLE_STEPS, ANGLE_MASK, mulDiv, fxAtan2, toFx, toFloat } from '../../core/fx.js';
+import { FX_ONE, ANGLE_STEPS, ANGLE_MASK, mulDiv, fxAtan2, fxHypot, toFx, toFloat } from '../../core/fx.js';
 import { CommandTypes } from '../../core/commandBus.js';
 import { EventTypes } from '../../core/eventBus.js';
 import { sampleTerrainHeightFx, sampleTerrainMeshHeightMeters, classifyTileTypeFx } from '../../sim/gameState.js';
@@ -49,19 +50,24 @@ export class WorkerPlacementController {
       new WorldPicker({ scene, camera, domElement, simBridge, terrainRenderer });
 
     this.buildingDefs = dataRegistry.getBuildings().buildings;
+    this.linearStructureDefs = dataRegistry.getLinearStructures()?.types || {};
     this.buildingModelFactory = modelProvider.getBuildingModelFactory();
-    this._unsubRegistry = dataRegistry.subscribe(() => {
-      this.buildingDefs = dataRegistry.getBuildings().buildings;
-      if (this.buildChainMenu) this.buildChainMenu.buildingDefs = this.buildingDefs;
-    });
 
     this.activePlacementType = null;
+    this.activeLinearStructureId = null;
     this.placementFacingDir = 256;
     this._isPlacementMouseDown = false;
     this._placementDownWorldPos = new THREE.Vector3();
     this._placementDownClientX = 0;
     this._placementDownClientY = 0;
     this._lastContextualRightClickTime = 0;
+
+    // Linear drag preview state
+    this._isLinearDragging = false;
+    this._linearStartXFx = 0;
+    this._linearStartZFx = 0;
+    this._linearStartAnchorId = null;
+    this._linearLastCheck = null;
 
     this.cursorWorldPos = new THREE.Vector3(2048, 1, 1300);
     this.isCurrentPlacementValid = false;
@@ -75,17 +81,57 @@ export class WorkerPlacementController {
     this.scene.add(this.previewHolderGroup);
     this._activePreviewActor = null;
 
+    this.linearPreviewGroup = new THREE.Group();
+    this.linearPreviewGroup.name = 'LinearStructureDragPreview';
+    this.linearPreviewGroup.visible = false;
+    this.scene.add(this.linearPreviewGroup);
+
     this.topResourceBar = new TopResourceBar();
     this.buildChainMenu = new WorkerBuildChainMenu({
       buildingDefs: this.buildingDefs,
+      linearStructureDefs: this.linearStructureDefs,
       canAffordBuildingFn: (def) => this._canAffordBuilding(def),
+      canAffordLinearStructureFn: (st) => this._canAffordLinearStructure(st),
       getEconomyFn: () => this.simBridge.getEconomyState?.() || null,
       unmetRequirementsFn: (def) => this._unmetRequirements(def),
-      onSelectBuildingType: (key) => this.startPlacementMode(key)
+      onSelectBuildingType: (key) => this.startPlacementMode(key),
+      onSelectLinearStructure: (typeId) => this.startLinearStructureMode(typeId)
     });
 
+    this._unsubRegistry = dataRegistry.subscribe(() => {
+      this.buildingDefs = dataRegistry.getBuildings().buildings;
+      this.linearStructureDefs = dataRegistry.getLinearStructures()?.types || {};
+      this.buildChainMenu?.updateDefs?.(this.buildingDefs, this.linearStructureDefs);
+    });
+
+    this._buildLinearBadgeDom();
     this._bindBusEvents();
     this._syncWorkerSelectionState();
+  }
+
+  _buildLinearBadgeDom() {
+    document.getElementById('phase5-linear-drag-badge')?.remove();
+    const el = document.createElement('div');
+    el.id = 'phase5-linear-drag-badge';
+    el.className =
+      'pointer-events-none fixed left-1/2 -translate-x-1/2 bottom-20 z-40 hidden rounded-lg border bg-slate-950/92 px-3 py-1.5 text-center text-xs shadow-2xl backdrop-blur-md';
+    document.body.appendChild(el);
+    this._linearBadgeEl = el;
+  }
+
+  _setLinearBadge(visible, text = '', valid = true, detail = '') {
+    if (!this._linearBadgeEl) return;
+    if (!visible) {
+      this._linearBadgeEl.classList.add('hidden');
+      return;
+    }
+    this._linearBadgeEl.className = `pointer-events-none fixed left-1/2 -translate-x-1/2 bottom-20 z-40 rounded-lg border ${
+      valid ? 'border-emerald-400/70 text-emerald-200' : 'border-rose-400/70 text-rose-200'
+    } bg-slate-950/92 px-3 py-1.5 text-center text-xs shadow-2xl backdrop-blur-md`;
+    this._linearBadgeEl.innerHTML = `<div class="font-extrabold tracking-wide">${text}</div>${
+      detail ? `<div class="text-[10.5px] text-slate-300 mt-0.5">${detail}</div>` : ''
+    }`;
+    this._linearBadgeEl.classList.remove('hidden');
   }
 
   _bindBusEvents() {
@@ -98,6 +144,7 @@ export class WorkerPlacementController {
 
   onWindowBlur() {
     this._isPlacementMouseDown = false;
+    this._isLinearDragging = false;
   }
 
   _facingDirToThreeYaw(facingDir) {
@@ -105,18 +152,27 @@ export class WorkerPlacementController {
   }
 
   _canAffordBuilding(def) {
-    const eco = this.simBridge.getEconomyState?.() || {
-      coins: 0,
-      wood: 0,
-      stone: 0,
-      iron: 0
-    };
+    const eco = this.simBridge.getEconomyState?.() || { coins: 0, wood: 0, stone: 0, iron: 0 };
     const c = def?.cost || {};
     return (
       eco.coins >= (c.coins || 0) &&
       eco.wood >= (c.wood || 0) &&
       eco.stone >= (c.stone || 0) &&
       eco.iron >= (c.iron || 0)
+    );
+  }
+
+  _canAffordLinearStructure(structDef) {
+    if (!structDef) return false;
+    const segDef = this.buildingDefs[structDef.segmentBuildingId];
+    if (!segDef) return false;
+    const { cost } = resolvePieceCostAndTime(structDef, segDef);
+    const eco = this.simBridge.getEconomyState?.() || { coins: 0, wood: 0, stone: 0, iron: 0 };
+    return (
+      eco.coins >= (cost.coins || 0) &&
+      eco.wood >= (cost.wood || 0) &&
+      eco.stone >= (cost.stone || 0) &&
+      eco.iron >= (cost.iron || 0)
     );
   }
 
@@ -129,6 +185,11 @@ export class WorkerPlacementController {
   startPlacementMode(buildingType) {
     const def = this.buildingDefs[buildingType];
     if (!def || !this._canAffordBuilding(def) || this._unmetRequirements(def).length) return;
+    this.activeLinearStructureId = null;
+    this._isLinearDragging = false;
+    this._clearLinearPreview();
+    this._setLinearBadge(false);
+
     this.activePlacementType = buildingType;
     this.placementFacingDir = 256;
     this._isPlacementMouseDown = false;
@@ -152,16 +213,311 @@ export class WorkerPlacementController {
     this.previewHolderGroup.add(this._activePreviewActor.group);
     this.previewHolderGroup.visible = true;
     this.buildingRadialMenu?.close();
-    this.buildChainMenu.refreshStyles(this.activePlacementType);
+    this.buildChainMenu.refreshStyles(this.activePlacementType, null);
     this.formationPreview?.syncCursorState?.();
+  }
+
+  startLinearStructureMode(typeId) {
+    const structDef = this.linearStructureDefs[typeId];
+    if (!structDef || !this._canAffordLinearStructure(structDef)) return;
+    this.activePlacementType = null;
+    this._activePreviewActor = null;
+    this.previewHolderGroup.visible = false;
+    this._isPlacementMouseDown = false;
+
+    this.activeLinearStructureId = typeId;
+    this._isLinearDragging = false;
+    this._linearStartAnchorId = null;
+    this._linearLastCheck = null;
+    this._clearLinearPreview();
+    this.buildingRadialMenu?.close();
+    this.buildChainMenu.refreshStyles(null, this.activeLinearStructureId);
+    this.formationPreview?.syncCursorState?.();
+    const startTags = (structDef.anchors?.startTags || []).join(', ');
+    this._setLinearBadge(
+      true,
+      `${structDef.label || typeId} — Drag from start anchor`,
+      true,
+      startTags ? `Start on building tagged: ${startTags}` : 'Click & drag to place'
+    );
   }
 
   cancelPlacementMode() {
     this.activePlacementType = null;
+    this.activeLinearStructureId = null;
     this._isPlacementMouseDown = false;
+    this._isLinearDragging = false;
+    this._linearStartAnchorId = null;
+    this._linearLastCheck = null;
     this.previewHolderGroup.visible = false;
-    this.buildChainMenu.refreshStyles(this.activePlacementType);
+    this._clearLinearPreview();
+    this._setLinearBadge(false);
+    this.buildChainMenu.refreshStyles(null, null);
     this.formationPreview?.syncCursorState?.();
+  }
+
+  _clearLinearPreview() {
+    while (this.linearPreviewGroup.children.length > 0) {
+      this.linearPreviewGroup.remove(this.linearPreviewGroup.children[0]);
+    }
+    this.linearPreviewGroup.visible = false;
+  }
+
+  _findTeamAnchorNearMeters(xMeters, zMeters, requiredTags = [], excludeBuildingId = null) {
+    const buildings = this.simBridge.getInterpolatedBuildings?.() || [];
+    let best = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0 || b.team !== 1) continue;
+      if (excludeBuildingId && b.id === excludeBuildingId) continue;
+      const bDef = this.buildingDefs[b.type];
+      if (requiredTags.length > 0 && !buildingMatchesAnyTag(bDef, requiredTags)) continue;
+      const snapR = Math.max(4.5, (b.footprintRadiusMeters || 3) + 2.5);
+      const d = Math.hypot(b.x - xMeters, b.z - zMeters);
+      if (d <= snapR && d < bestDist) {
+        best = b;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  _checkLinearSlotTerrainAndOverlapClient({
+    buildingId,
+    xFx,
+    zFx,
+    overridesWater = false,
+    exemptIds = null,
+    otherSlots = []
+  }) {
+    const def = this.buildingDefs[buildingId];
+    if (!def) return { valid: false, reason: `Unknown building "${buildingId}"` };
+    const xMeters = toFloat(xFx);
+    const zMeters = toFloat(zFx);
+    const r = Number(def.footprintRadiusMeters) || 3;
+    const worldSize = this.terrainRenderer?.worldSize || 4096;
+    if (xMeters < 20 || xMeters > worldSize - 20 || zMeters < 20 || zMeters > worldSize - 20) {
+      return { valid: false, reason: 'Out of bounds' };
+    }
+    if (this.worldPicker.overlapsResourceNodeClient(xMeters, zMeters, r)) {
+      return { valid: false, reason: 'Blocked by resource node' };
+    }
+
+    const rFx = Math.round(r * FX_ONE) | 0;
+    const sampleOffsets = [[0, 0], [rFx, 0], [-rFx, 0], [0, rFx], [0, -rFx]];
+    for (let i = 0; i < sampleOffsets.length; i++) {
+      const tileType = classifyTileTypeFx((xFx + sampleOffsets[i][0]) | 0, (zFx + sampleOffsets[i][1]) | 0, worldSize);
+      if (tileType === NavTileType.BLOCKED || tileType === NavTileType.MUD_WATER) {
+        if (!overridesWater) {
+          return { valid: false, reason: 'Blocked terrain or water' };
+        }
+      } else if (tileType === NavTileType.BRIDGE && !overridesWater) {
+        return { valid: false, reason: 'Cannot overlap another bridge' };
+      }
+    }
+
+    const buildings = this.simBridge.getInterpolatedBuildings?.() || [];
+    const spanNeighborRadiusSq = new Map();
+    for (let i = 0; i < otherSlots.length; i++) {
+      const os = otherSlots[i];
+      if (!os.useExistingAnchor) continue;
+      if (os.existingBuildingId) spanNeighborRadiusSq.set(os.existingBuildingId, true);
+    }
+
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0) continue;
+      if (exemptIds && exemptIds.has(b.id)) continue;
+      const bDef = this.buildingDefs[b.type];
+      const touchesNeighborSpan = Boolean(b.spanMeta) && buildingMatchesAnyTag(bDef, ['wall_anchor', 'bridge_pillar']);
+      const minSep = touchesNeighborSpan
+        ? Math.max(2.0, (r + (b.footprintRadiusMeters || 3)) * 0.45)
+        : r + (b.footprintRadiusMeters || 3) + 0.5;
+      if (Math.hypot(xMeters - b.x, zMeters - b.z) < minSep) {
+        return { valid: false, reason: `Overlaps ${b.name}` };
+      }
+    }
+
+    return { valid: true, reason: 'OK' };
+  }
+
+  _evaluateAndRenderLinearDragPreview(structDef, endXFx, endZFx) {
+    this._clearLinearPreview();
+    const startTags = structDef.anchors?.startTags || [];
+    const endTags = structDef.anchors?.endTags || [];
+
+    const startBld = this._linearStartAnchorId
+      ? (this.simBridge.getInterpolatedBuildings?.() || []).find((b) => b.id === this._linearStartAnchorId && b.hp > 0)
+      : null;
+    const endBld = this._findTeamAnchorNearMeters(
+      toFloat(endXFx),
+      toFloat(endZFx),
+      endTags,
+      startBld?.id ?? null
+    );
+
+    const sx = startBld ? toFx(startBld.x) : this._linearStartXFx;
+    const sz = startBld ? toFx(startBld.z) : this._linearStartZFx;
+    const ex = endBld ? toFx(endBld.x) : (endXFx | 0);
+    const ez = endBld ? toFx(endBld.z) : (endZFx | 0);
+    const distFx = fxHypot((ex - sx) | 0, (ez - sz) | 0);
+
+    let valid = true;
+    let reason = 'OK';
+    let slots = [];
+    let clamped = false;
+    let stretchMeters = null;
+
+    if (distFx < 3 * FX_ONE) {
+      valid = false;
+      reason = 'Drag distance too short';
+    } else if (startTags.length > 0 && !startBld) {
+      valid = false;
+      reason = `Must start on: ${startTags.join(', ')}`;
+    } else if (structDef.mode === 'single') {
+      if (endTags.length > 0 && !endBld) {
+        valid = false;
+        reason = `Requires end anchor: ${endTags.join(', ')}`;
+      }
+      const layout = computeSingleStretchLayoutFx({
+        startXFx: sx,
+        startZFx: sz,
+        endXFx: ex,
+        endZFx: ez,
+        structDef
+      });
+      clamped = Boolean(layout.clamped);
+      stretchMeters = layout.stretchLengthMeters;
+      slots = layout.slots.map((s) => ({ ...s }));
+    } else {
+      const defAnchorId = structDef.anchors?.defaultAnchorBuildingId;
+      const defAnchorDef = defAnchorId ? this.buildingDefs[defAnchorId] : null;
+      if (!endBld && endTags.length > 0 && (!defAnchorDef || !buildingMatchesAnyTag(defAnchorDef, endTags))) {
+        valid = false;
+        reason = `Must end on: ${endTags.join(', ')}`;
+      }
+      const layout = computeStretchSpanLayoutFx({
+        startXFx: sx,
+        startZFx: sz,
+        endXFx: ex,
+        endZFx: ez,
+        structDef,
+        buildingsMap: this.buildingDefs,
+        startAnchorBuildingId: startBld?.type || null,
+        endAnchorBuildingId: endBld?.type || null,
+        placeStartAnchor: !startBld,
+        placeEndAnchor: !endBld
+      });
+      slots = layout.slots.map((s) => ({
+        ...s,
+        existingBuildingId: s.anchorRole === 'start' ? startBld?.id : s.anchorRole === 'end' ? endBld?.id : undefined
+      }));
+    }
+
+    const overridesWater = Boolean(structDef.walkable?.overridesBlockers?.includes('water'));
+    const exemptIds = new Set();
+    if (startBld) exemptIds.add(startBld.id);
+    if (endBld) exemptIds.add(endBld.id);
+
+    const totalCost = { coins: 0, wood: 0, stone: 0, iron: 0 };
+    if (slots.length > 0) {
+      for (let i = 0; i < slots.length; i++) {
+        const s = slots[i];
+        if (s.useExistingAnchor) continue;
+        const pieceDef = this.buildingDefs[s.buildingId];
+        if (!pieceDef) {
+          valid = false;
+          reason = `Unknown piece "${s.buildingId}"`;
+          continue;
+        }
+        if (valid) {
+          const check = this._checkLinearSlotTerrainAndOverlapClient({
+            buildingId: s.buildingId,
+            xFx: s.xFx,
+            zFx: s.zFx,
+            overridesWater: Boolean(overridesWater && !s.isAnchor),
+            exemptIds,
+            otherSlots: slots
+          });
+          if (!check.valid) {
+            valid = false;
+            reason = check.reason;
+          }
+        }
+        const useStructOverride = s.buildingId === structDef.segmentBuildingId;
+        const resolved = resolvePieceCostAndTime(useStructOverride ? structDef : null, pieceDef);
+        totalCost.coins += resolved.cost.coins | 0;
+        totalCost.wood += resolved.cost.wood | 0;
+        totalCost.stone += resolved.cost.stone | 0;
+        totalCost.iron += resolved.cost.iron | 0;
+      }
+    }
+
+    const eco = this.simBridge.getEconomyState?.() || { coins: 0, wood: 0, stone: 0, iron: 0 };
+    if (
+      valid &&
+      (eco.coins < totalCost.coins || eco.wood < totalCost.wood || eco.stone < totalCost.stone || eco.iron < totalCost.iron)
+    ) {
+      valid = false;
+      reason = 'Insufficient resources';
+    }
+
+    // Render translucent ghosts along span
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i];
+      if (s.useExistingAnchor) continue;
+      const bDef = this.buildingDefs[s.buildingId];
+      if (!bDef) continue;
+      const px = toFloat(s.xFx);
+      const pz = toFloat(s.zFx);
+      const py = sampleTerrainMeshHeightMeters(px, pz, true, this.terrainRenderer?.worldSize || 4096);
+      const actor = this.buildingModelFactory.createBuildingActor(
+        {
+          type: s.buildingId,
+          team: 1,
+          facingDir: s.facingDir,
+          footprintRadiusMeters: bDef.footprintRadiusMeters || 3,
+          footprintLength: bDef.footprintLength,
+          stretchLengthMeters: s.stretchLengthMeters ?? null,
+          isCompleted: true
+        },
+        { isGhost: true, skipParts: true }
+      );
+      if (actor.ghostMat) {
+        actor.ghostMat.color.setHex(valid ? 0x22c55e : 0xef4444);
+      }
+      actor.group.position.set(px, py, pz);
+      actor.group.rotation.y = this._facingDirToThreeYaw(s.facingDir);
+      this.linearPreviewGroup.add(actor.group);
+    }
+    this.linearPreviewGroup.visible = slots.some((s) => !s.useExistingAnchor);
+
+    const lenMeters = Math.round(toFloat(distFx) * 10) / 10;
+    const costStr = [
+      totalCost.coins > 0 ? `${totalCost.coins}C` : '',
+      totalCost.wood > 0 ? `${totalCost.wood}W` : '',
+      totalCost.stone > 0 ? `${totalCost.stone}S` : '',
+      totalCost.iron > 0 ? `${totalCost.iron}I` : ''
+    ].filter(Boolean).join(' ') || 'Free';
+    const pieceCount = slots.filter((s) => !s.useExistingAnchor).length;
+    const title = structDef.mode === 'single' && stretchMeters
+      ? `${structDef.label}: ${stretchMeters}m${clamped ? ' (Clamped to maxLength)' : ''}`
+      : `${structDef.label}: ${lenMeters}m (${pieceCount} pieces)`;
+    const detail = valid ? `${costStr} • Release to build` : reason;
+    this._setLinearBadge(true, title, valid, detail);
+
+    this._linearLastCheck = {
+      valid,
+      reason,
+      startXFx: sx,
+      startZFx: sz,
+      endXFx: ex,
+      endZFx: ez,
+      startAnchorBuildingId: startBld?.id ?? null,
+      endAnchorBuildingId: endBld?.id ?? null
+    };
+    return this._linearLastCheck;
   }
 
   _validatePlacementClient(type, xMeters, zMeters) {
@@ -233,7 +589,7 @@ export class WorkerPlacementController {
     const buildings = this.simBridge.getInterpolatedBuildings?.() || [];
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (b.type !== 'citadel_slot' && b.hp <= 0) continue;
+      if (b.hp <= 0) continue;
       const minSep = r + (b.footprintRadiusMeters || 5) + 2;
       if (Math.hypot(xMeters - b.x, zMeters - b.z) < minSep) {
         this.lastInvalidReason = 'Overlaps another building';
@@ -257,10 +613,10 @@ export class WorkerPlacementController {
 
     if (workerIds.length > 0) {
       this.buildChainMenu.setVisible(true);
-      this.buildChainMenu.refreshStyles(this.activePlacementType);
+      this.buildChainMenu.refreshStyles(this.activePlacementType, this.activeLinearStructureId);
     } else {
       this.buildChainMenu.setVisible(false);
-      if (this.activePlacementType) {
+      if (this.activePlacementType || this.activeLinearStructureId) {
         this.cancelPlacementMode();
       }
     }
@@ -304,8 +660,47 @@ export class WorkerPlacementController {
     }
   }
 
+  _commitLinearPlacement(shiftKey) {
+    const check = this._linearLastCheck;
+    if (!this.activeLinearStructureId || !check || !check.valid) return;
+    const workerCompanyIds =
+      this._selectedWorkerCompanyIds.length > 0
+        ? this._selectedWorkerCompanyIds
+        : this.formationPreview?.getSelectedWorkerCompanyIds() || [0];
+
+    this.commandBus.issue(CommandTypes.PLACE_LINEAR_STRUCTURE, {
+      team: 1,
+      typeId: this.activeLinearStructureId,
+      startXFx: check.startXFx,
+      startZFx: check.startZFx,
+      endXFx: check.endXFx,
+      endZFx: check.endZFx,
+      startAnchorBuildingId: check.startAnchorBuildingId,
+      endAnchorBuildingId: check.endAnchorBuildingId,
+      placeEndAnchorIfMissing: true,
+      workerCompanyIds,
+      queue: Boolean(shiftKey)
+    });
+
+    this.formationPreview?.notifyWorkerBuildOrder?.(
+      workerCompanyIds,
+      toFloat(check.endXFx),
+      toFloat(check.endZFx),
+      Boolean(shiftKey)
+    );
+    if (this.synthAudio) this.synthAudio.playHornAlert();
+
+    if (!shiftKey) {
+      this.cancelPlacementMode();
+    } else {
+      this._isLinearDragging = false;
+      this._clearLinearPreview();
+      this._linearLastCheck = null;
+    }
+  }
+
   onKeyDown(e) {
-    if (e.code === 'Escape' && this.activePlacementType) {
+    if (e.code === 'Escape' && (this.activePlacementType || this.activeLinearStructureId)) {
       this.cancelPlacementMode();
       return true;
     }
@@ -325,12 +720,34 @@ export class WorkerPlacementController {
     const hit = this.worldPicker.raycastTerrain(e);
     if (!hit) {
       this.hoveredBuildingId = null;
+      this.hoveredSlotRef = null;
       return false;
     }
 
     const hoveredBld = this.worldPicker.findBuildingNear(hit.x, hit.z, 0.5);
-    this.hoveredBuildingId =
-      hoveredBld && hoveredBld.type !== 'citadel_slot' ? hoveredBld.id : null;
+    this.hoveredBuildingId = hoveredBld ? hoveredBld.id : null;
+    this.hoveredSlotRef = !hoveredBld && !this.activePlacementType && !this.activeLinearStructureId
+      ? (this.worldPicker.findEmptySlotNear?.(hit.x, hit.z, 1, 2.9) || null)
+      : null;
+
+    if (this.activeLinearStructureId) {
+      const structDef = this.linearStructureDefs[this.activeLinearStructureId];
+      if (!structDef) return false;
+      if (this._isLinearDragging) {
+        this._evaluateAndRenderLinearDragPreview(structDef, toFx(hit.x), toFx(hit.z));
+        return true;
+      }
+      const startTags = structDef.anchors?.startTags || [];
+      const snapAnchor = this._findTeamAnchorNearMeters(hit.x, hit.z, startTags);
+      if (startTags.length > 0) {
+        if (snapAnchor) {
+          this._setLinearBadge(true, `${structDef.label} — Anchor: ${snapAnchor.name}`, true, 'Click & drag to stretch span');
+        } else {
+          this._setLinearBadge(true, `${structDef.label}`, false, `Hover & drag from a building tagged: ${startTags.join(', ')}`);
+        }
+      }
+      return false;
+    }
 
     if (!this.activePlacementType) return false;
 
@@ -369,6 +786,12 @@ export class WorkerPlacementController {
   }
 
   onMouseUp(e) {
+    if (e.button === 0 && this._isLinearDragging && this.activeLinearStructureId) {
+      e.preventDefault();
+      this._isLinearDragging = false;
+      this._commitLinearPlacement(Boolean(e.shiftKey));
+      return true;
+    }
     if (e.button === 0 && this._isPlacementMouseDown && this.activePlacementType) {
       e.preventDefault();
       this._isPlacementMouseDown = false;
@@ -379,7 +802,7 @@ export class WorkerPlacementController {
   }
 
   onDblClick(e) {
-    if (e.button !== 0 || this.activePlacementType) return false;
+    if (e.button !== 0 || this.activePlacementType || this.activeLinearStructureId) return false;
     const directUnit = this.worldPicker.findNearestUnitOnScreen(e.clientX, e.clientY, 1, 24);
     if (directUnit) return false;
 
@@ -390,7 +813,7 @@ export class WorkerPlacementController {
     if (
       clickedBld &&
       clickedBld.team === 1 &&
-      (clickedBld.type === 'citadel_slot' || clickedBld.hp > 0)
+      clickedBld.hp > 0
     ) {
       this.formationPreview?.clearSelection?.();
       this.buildingRadialMenu?.selectBuildingsOfSameTypeNear(
@@ -412,6 +835,32 @@ export class WorkerPlacementController {
   onMouseDown(e) {
     if (this.formationPreview?.isRightDragging && e.button === 0) {
       return false;
+    }
+
+    if (this.activeLinearStructureId) {
+      if (e.button === 2) {
+        e.preventDefault();
+        this.cancelPlacementMode();
+        return true;
+      }
+      if (e.button === 0 && !e.altKey) {
+        e.preventDefault();
+        const structDef = this.linearStructureDefs[this.activeLinearStructureId];
+        const hit = this.worldPicker.raycastTerrain(e);
+        if (!structDef || !hit) return true;
+        const startTags = structDef.anchors?.startTags || [];
+        const startAnchor = this._findTeamAnchorNearMeters(hit.x, hit.z, startTags);
+        if (startTags.length > 0 && !startAnchor) {
+          this._setLinearBadge(true, `${structDef.label} — Invalid Start`, false, `Must start from: ${startTags.join(', ')}`);
+          return true;
+        }
+        this._isLinearDragging = true;
+        this._linearStartAnchorId = startAnchor?.id ?? null;
+        this._linearStartXFx = startAnchor ? toFx(startAnchor.x) : toFx(hit.x);
+        this._linearStartZFx = startAnchor ? toFx(startAnchor.z) : toFx(hit.z);
+        this._evaluateAndRenderLinearDragPreview(structDef, toFx(hit.x), toFx(hit.z));
+        return true;
+      }
     }
 
     if (this.activePlacementType) {
@@ -465,11 +914,7 @@ export class WorkerPlacementController {
       const hit = this.worldPicker.raycastTerrain(e);
       if (hit) {
         const clickedBld = this.worldPicker.findBuildingNear(hit.x, hit.z, 0.5);
-        if (
-          clickedBld &&
-          clickedBld.team === 1 &&
-          (clickedBld.type === 'citadel_slot' || clickedBld.hp > 0)
-        ) {
+        if (clickedBld && clickedBld.team === 1 && clickedBld.hp > 0) {
           this.formationPreview?.clearSelection?.();
           if (e.ctrlKey || e.metaKey) {
             this.buildingRadialMenu?.selectBuildingsOfSameTypeNear(
@@ -487,6 +932,20 @@ export class WorkerPlacementController {
             for (let i = 0; i < ids.length; i++) {
               this.onFlashBuilding(ids[i], 'select');
             }
+          }
+          if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+          return true;
+        }
+        const clickedSlot = this.worldPicker.findEmptySlotNear?.(hit.x, hit.z, 1, 2.9);
+        if (clickedSlot) {
+          this.formationPreview?.clearSelection?.();
+          this.buildingRadialMenu?.openSlotForHost?.(
+            clickedSlot.hostBuilding.id,
+            clickedSlot.slotDef.id,
+            clickedSlot.slotIndex
+          );
+          if (this.onFlashBuilding) {
+            this.onFlashBuilding(clickedSlot.hostBuilding.id, 'select');
           }
           if (this.synthAudio) this.synthAudio.playFocusWhoosh();
           return true;
@@ -538,14 +997,13 @@ export class WorkerPlacementController {
           }
         }
 
-        // Allow setting Rally Point on any rally-capable buildings (both completed and under construction!)
         const rallyableBlds = selectedBlds.filter(
           (b) =>
             b.team === 1 &&
             !b.isPassiveAoE &&
-            b.type !== 'citadel_slot' &&
             b.type !== 'ballista_tower' &&
-            b.type !== 'house'
+            b.type !== 'house' &&
+            !this.buildingDefs[b.type]?.structurePiece
         );
 
         if (rallyableBlds.length > 0) {
@@ -650,7 +1108,6 @@ export class WorkerPlacementController {
 
         if (
           workerCompanyIds.length > 0 &&
-          clickedBld.type !== 'citadel_slot' &&
           (!clickedBld.isCompleted || clickedBld.hp < clickedBld.maxHp)
         ) {
           e.preventDefault();
@@ -694,8 +1151,6 @@ export class WorkerPlacementController {
           handledContextualBldOrder = true;
         }
 
-        // Allow garrisoning both completed towers AND uncompleted towers!
-        // (If the tower is still under construction, non-worker companies march to it and wait until built)
         const garrisonCandidates = clickedBld.isCompleted
           ? selectedCompanyIds
           : nonWorkerCompanyIds;
@@ -742,7 +1197,7 @@ export class WorkerPlacementController {
       this.topResourceBar.update(eco);
     }
     if (this._selectedWorkerCompanyIds.length > 0) {
-      this.buildChainMenu.refreshStyles(this.activePlacementType);
+      this.buildChainMenu.refreshStyles(this.activePlacementType, this.activeLinearStructureId);
     }
   }
 }

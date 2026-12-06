@@ -30,7 +30,11 @@ export const WORKER_FATIGUE_THRESHOLD_PERMILLE = 300;
  * Hooks the movement system fills in every tick, so formation slots can respect things the company does not know about.
  * clampOutsideBuildings(xFx, zFx, marginFx) -> {xFx, zFx}: pushes a point out of every building's no-walk ring.
  */
-export const SlotConstraints = { clampOutsideBuildings: null };
+export const SlotConstraints = {
+  clampOutsideBuildings: null,
+  structureNavGraph: null,
+  constructionSystem: null
+};
 
 export const CompanyOrderType = Object.freeze({
   IDLE: 0,
@@ -154,6 +158,9 @@ export class Company {
       this.formation === FormationTypes.PIKE_PHALANX;
 
     this.orderType = CompanyOrderType.IDLE;
+    this.anchorNavLayer = 'ground';
+    this.targetNavLayer = 'ground';
+    this._routeNavVer = 0;
     this.pathWaypoints = null;
     this.pathIndex = 0;
 
@@ -428,7 +435,8 @@ export class Company {
       targetEnemyBuildingId:
         orderDescriptor.targetEnemyBuildingId !== undefined
           ? orderDescriptor.targetEnemyBuildingId | 0
-          : -1
+          : -1,
+      targetNavLayer: orderDescriptor.targetNavLayer || null
     };
 
     if (normalizedOrder.orderType !== CompanyOrderType.PATROL && this.clearPatrolIfActive()) {
@@ -545,7 +553,32 @@ export class Company {
       this.facingDir = this.desiredFacingDir;
     }
 
+    const sng = SlotConstraints.structureNavGraph;
+    const cs = SlotConstraints.constructionSystem;
+    if (sng && cs) {
+      sng.ensureUpToDate(cs);
+    }
+
+    let compStartLayer = this.anchorNavLayer === 'wallTop' ? 'wallTop' : 'ground';
+    if (compStartLayer !== 'wallTop' && entitiesMap) {
+      for (let m = 0; m < this.memberIds.length; m++) {
+        const mem = entitiesMap.get(this.memberIds[m]);
+        if (mem && mem.hp > 0 && mem.navLayer === 'wallTop') {
+          compStartLayer = 'wallTop';
+          break;
+        }
+      }
+    }
+
+    let compGoalLayer = orderDescriptor.targetNavLayer === 'wallTop' ? 'wallTop' : 'ground';
+    if (compGoalLayer !== 'wallTop' && sng && sng.sortedNodeIds.length > 0) {
+      if (sng.findWallTopNodeAtWorldFx(this.targetXFx, this.targetZFx)) {
+        compGoalLayer = 'wallTop';
+      }
+    }
+
     if (
+      compGoalLayer !== 'wallTop' &&
       SlotConstraints.clampOutsideBuildings &&
       (this.orderType === CompanyOrderType.MOVE || this.orderType === CompanyOrderType.ATTACK_MOVE) &&
       !(orderDescriptor.dropoffBuildingId | 0) &&
@@ -629,17 +662,51 @@ export class Company {
       this.patrolClosedLoop = false;
     }
 
-    this.pathWaypoints = astar.findPath(
-      this.anchorXFx,
-      this.anchorZFx,
-      this.targetXFx,
-      this.targetZFx,
-      { isCavalry: this.isCavalry, radiusFx: ((unitRadiusFxOf(this.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
-    );
-    if (this.pathWaypoints && this.pathWaypoints.unreachable && this.pathWaypoints.length > 0) {   // target out of reach for this body size: go to the closest reachable spot
-      const end = this.pathWaypoints[this.pathWaypoints.length - 1];
-      this.targetXFx = end.xFx | 0;
-      this.targetZFx = end.zFx | 0;
+    if (sng && (compStartLayer === 'wallTop' || compGoalLayer === 'wallTop')) {
+      const route = sng.planLayerRoute({
+        startXFx: this.anchorXFx,
+        startZFx: this.anchorZFx,
+        startLayer: compStartLayer,
+        goalXFx: this.targetXFx,
+        goalZFx: this.targetZFx,
+        goalLayer: compGoalLayer,
+        team: this.team,
+        astar,
+        navGrid,
+        radiusFx: ((unitRadiusFxOf(this.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0,
+        isCavalry: this.isCavalry
+      });
+      this.anchorNavLayer = compStartLayer;
+      if (route && route.ok && Array.isArray(route.waypoints) && route.waypoints.length > 0) {
+        this.targetNavLayer = compGoalLayer;
+        this.pathWaypoints = route.waypoints;
+        const end = route.waypoints[route.waypoints.length - 1];
+        this.targetXFx = end.xFx | 0;
+        this.targetZFx = end.zFx | 0;
+      } else {
+        this.targetNavLayer = compStartLayer;
+        this.pathWaypoints = [{ xFx: this.anchorXFx, zFx: this.anchorZFx, navLayer: compStartLayer }];
+        this.pathWaypoints.unreachable = true;
+        this.targetXFx = this.anchorXFx;
+        this.targetZFx = this.anchorZFx;
+      }
+      this._routeNavVer = cs ? (cs.structureNavVersion | 0) : 0;
+    } else {
+      this.anchorNavLayer = 'ground';
+      this.targetNavLayer = 'ground';
+      this._routeNavVer = cs ? (cs.structureNavVersion | 0) : 0;
+      this.pathWaypoints = astar.findPath(
+        this.anchorXFx,
+        this.anchorZFx,
+        this.targetXFx,
+        this.targetZFx,
+        { isCavalry: this.isCavalry, radiusFx: ((unitRadiusFxOf(this.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
+      );
+      if (this.pathWaypoints && this.pathWaypoints.unreachable && this.pathWaypoints.length > 0) {   // target out of reach for this body size: go to the closest reachable spot
+        const end = this.pathWaypoints[this.pathWaypoints.length - 1];
+        this.targetXFx = end.xFx | 0;
+        this.targetZFx = end.zFx | 0;
+      }
     }
     this.fullRouteWaypoints = this.pathWaypoints ? this.pathWaypoints.slice() : null;
     this.pathIndex = 0;
@@ -649,6 +716,7 @@ export class Company {
       if (ent) {
         ent.pathWaypoints = null;
         ent.pathIndex = 0;
+        ent._routeNavVer = this._routeNavVer | 0;
         ent.settled = 0;
         ent.waitTicks = 0;
         ent.stuckTicks = 0;
@@ -787,15 +855,19 @@ export class Company {
     }
     const baseLayout = this._cachedBaseLayout;
 
-    const corridor = isStationary
-      ? { squeezePermille: 1000, centerShiftRightFx: 0, maxRightFx: 0x7fffffff, maxLeftFx: 0x7fffffff }
-      : measureChokepointCorridorFx(
-          navGrid,
-          this.anchorXFx,
-          this.anchorZFx,
-          this.facingDir,
-          baseLayout.nominalWidthFx
-        );
+    const onWallTop = this.anchorNavLayer === 'wallTop' || (this.targetNavLayer === 'wallTop' && isStationary);
+    const sng = onWallTop ? SlotConstraints.structureNavGraph : null;
+    const corridor = onWallTop
+      ? { squeezePermille: 350, centerShiftRightFx: 0, maxRightFx: 1024, maxLeftFx: 1024 }
+      : isStationary
+        ? { squeezePermille: 1000, centerShiftRightFx: 0, maxRightFx: 0x7fffffff, maxLeftFx: 0x7fffffff }
+        : measureChokepointCorridorFx(
+            navGrid,
+            this.anchorXFx,
+            this.anchorZFx,
+            this.facingDir,
+            baseLayout.nominalWidthFx
+          );
     const targetSqueeze = corridor.squeezePermille;
 
     if (this.squeezePermille < targetSqueeze) {
@@ -819,7 +891,7 @@ export class Company {
     this.frontRowCount = activeLayout.frontRowCount;
     this.lastLocalSlots = activeLayout.slots;
 
-    const worldKey = `${baseKey}:${this.squeezePermille}:${corridor.centerShiftRightFx}:${this.anchorXFx}:${this.anchorZFx}:${this.facingDir}:${count}`;
+    const worldKey = `${baseKey}:${onWallTop ? 1 : 0}:${this.squeezePermille}:${corridor.centerShiftRightFx}:${this.anchorXFx}:${this.anchorZFx}:${this.facingDir}:${count}`;
     let worldSlots = this._cachedWorldSlots;
     if (this._cachedWorldKey !== worldKey || !worldSlots || worldSlots.length !== count) {
       this._cachedWorldKey = worldKey;
@@ -858,20 +930,26 @@ export class Company {
         let slotXFx = fxClamp(worldPos.xFx, worldMinFx, worldMaxFx);
         let slotZFx = fxClamp(worldPos.zFx, worldMinFx, worldMaxFx);
 
-        if (!navGrid.isWalkableWorldFx(slotXFx, slotZFx)) {
-          const walkable = navGrid.findNearestWalkableTile(
-            navGrid.worldFxToTileX(slotXFx),
-            navGrid.worldFxToTileZ(slotZFx),
-            8
-          );
-          slotXFx = navGrid.tileToWorldCenterFxX(walkable.tx);
-          slotZFx = navGrid.tileToWorldCenterFxZ(walkable.tz);
-        }
+        if (onWallTop && sng) {
+          const clampedTop = sng.clampPointToWallTopFx(slotXFx, slotZFx, this.anchorXFx, this.anchorZFx);
+          slotXFx = clampedTop.xFx;
+          slotZFx = clampedTop.zFx;
+        } else {
+          if (!navGrid.isWalkableWorldFx(slotXFx, slotZFx)) {
+            const walkable = navGrid.findNearestWalkableTile(
+              navGrid.worldFxToTileX(slotXFx),
+              navGrid.worldFxToTileZ(slotZFx),
+              8
+            );
+            slotXFx = navGrid.tileToWorldCenterFxX(walkable.tx);
+            slotZFx = navGrid.tileToWorldCenterFxZ(walkable.tz);
+          }
 
-        if (SlotConstraints.clampOutsideBuildings) {
-          const c = SlotConstraints.clampOutsideBuildings(slotXFx, slotZFx, 1536, this.doorPassBuildingId | 0 || -1);
-          slotXFx = c.xFx;
-          slotZFx = c.zFx;
+          if (SlotConstraints.clampOutsideBuildings) {
+            const c = SlotConstraints.clampOutsideBuildings(slotXFx, slotZFx, 1536, this.doorPassBuildingId | 0 || -1, 'ground');
+            slotXFx = c.xFx;
+            slotZFx = c.zFx;
+          }
         }
 
         // Prevent multiple slots that were pushed off a tree/obstacle tile from collapsing onto the
@@ -1011,13 +1089,18 @@ export class Company {
       }
       const avgX = (sumX / sampleCount) | 0;
       const avgZ = (sumZ / sampleCount) | 0;
-      const walkable = navGrid.findNearestWalkableTile(
-        navGrid.worldFxToTileX(avgX),
-        navGrid.worldFxToTileZ(avgZ),
-        8
-      );
-      this.anchorXFx = navGrid.tileToWorldCenterFxX(walkable.tx);
-      this.anchorZFx = navGrid.tileToWorldCenterFxZ(walkable.tz);
+      if (this.anchorNavLayer === 'wallTop' && SlotConstraints.structureNavGraph?.isPointOnWallTopFx(avgX, avgZ)) {
+        this.anchorXFx = avgX;
+        this.anchorZFx = avgZ;
+      } else {
+        const walkable = navGrid.findNearestWalkableTile(
+          navGrid.worldFxToTileX(avgX),
+          navGrid.worldFxToTileZ(avgZ),
+          8
+        );
+        this.anchorXFx = navGrid.tileToWorldCenterFxX(walkable.tx);
+        this.anchorZFx = navGrid.tileToWorldCenterFxZ(walkable.tz);
+      }
     }
 
     this.targetXFx = this.anchorXFx;

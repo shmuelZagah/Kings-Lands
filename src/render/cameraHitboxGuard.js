@@ -28,7 +28,7 @@ export class CameraHitboxGuard {
 
   _mapField() {
     const map = getActiveCustomMapState();
-    if (map !== this._mapRef || (map && this._propColliders !== map.propColliders)) {
+    if (!this._field || map !== this._mapRef || (map && this._propColliders !== map.propColliders)) {
       this._mapRef = map;
       this._propColliders = map?.propColliders;
       this._field = buildMapObstacleField(map, (x, z) => sampleTerrainHeightFx(x, z, true, this.worldSizeMeters));
@@ -64,7 +64,7 @@ export class CameraHitboxGuard {
       }
     }
     for (const b of buildings || []) {
-      if (!b || b.hp <= 0 || b.type === 'citadel_slot') continue;
+      if (!b || b.hp <= 0) continue;
       if (Math.abs(b.x - x) > 60 + clearM || Math.abs(b.z - z) > 60 + clearM) continue;
       const fps = this._buildingFootprints(b);
       if (fps) for (const fp of fps) if (footprintContainsPointFx(fp, xFx, yFx, zFx, marginFx)) return true;

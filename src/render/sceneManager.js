@@ -14,6 +14,8 @@ import { BuildingRadialMenu } from '../ui/hud/buildingRadialMenu.js';
 import { WorkerPlacementController } from '../ui/input/workerPlacementController.js';
 import { DevConsole } from '../ui/hud/devConsole.js';
 import { MinimapHud, SquadCommandBar, VictoryScreenModal } from '../ui/hud/rtsCursorManager.js';
+import { dataRegistry } from '../data/dataRegistry.js';
+import { getCircleSlots, resolveSlotPositionMeters } from '../data/slotRules.js';
 
 export class SceneManager {
   constructor({ container, config, simBridge, commandBus, eventBus, synthAudio }) {
@@ -111,6 +113,12 @@ export class SceneManager {
     this._rallyFlagPool = [];
     this._rallyLinePool = [];
     this._lastRallyMultiKey = '';
+
+    this.slotPadsGroup = new THREE.Group();
+    this.slotPadsGroup.name = 'HostSlotPadsGroup';
+    this.scene.add(this.slotPadsGroup);
+    this._slotPadPool = [];
+    this._lastSlotPadsKey = '';
 
     this.worldEffects = new WorldEffectsRenderer({
       scene: this.scene,
@@ -339,7 +347,6 @@ export class SceneManager {
         b &&
         b.team === 1 &&
         !b.isPassiveAoE &&
-        b.type !== 'citadel_slot' &&
         b.type !== 'ballista_tower' &&
         b.type !== 'house' &&
         typeof b.rallyX === 'number' &&
@@ -448,15 +455,20 @@ export class SceneManager {
 
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (b.type !== 'citadel_slot' && b.hp <= 0) continue;
+      if (b.hp <= 0) continue;
       activeBldIds.add(b.id);
 
-      if (b.id === hoveredId && b.type !== 'citadel_slot' && b.maxHp > 0) {
+      if (b.id === hoveredId && b.maxHp > 0) {
         hoveredBuildingObj = b;
       }
 
       let actor = this.buildingActors.get(b.id);
-      if (actor && actor.type !== b.type) {
+      if (
+        actor &&
+        (actor.type !== b.type ||
+          (actor.skinId ?? null) !== (b.skinId ?? null) ||
+          (actor.stretchLengthMeters ?? null) !== (b.stretchLengthMeters ?? null))
+      ) {
         this.buildingsGroup.remove(actor.group);
         this.buildingActors.delete(b.id);
         actor = null;
@@ -465,8 +477,11 @@ export class SceneManager {
       const groundY = this._sampleGroundHeightFast(b.x, b.z);
 
       if (!actor) {
-        actor = this.buildingModelFactory.createBuildingActor({ ...b, y: groundY }, { isGhost: false });
-        if (!b.isCompleted && b.type !== 'citadel_slot') {
+        actor = this.buildingModelFactory.createBuildingActor(
+          { ...b, y: groundY },
+          { isGhost: false, skinId: b.skinId ?? null }
+        );
+        if (!b.isCompleted) {
           actor.flashTimer = 0.85;
         }
         this.buildingActors.set(b.id, actor);
@@ -521,7 +536,7 @@ export class SceneManager {
         actor.flashRingMat.opacity = 0;
       }
 
-      actor.scaffoldGroup.visible = !b.isCompleted && b.type !== 'citadel_slot';
+      actor.scaffoldGroup.visible = !b.isCompleted;
       if (actor.progressBarFill && !b.isCompleted) {
         actor.progressBarFill.scale.set(Math.max(0.05, progress), 1, 1);
       }
@@ -529,7 +544,7 @@ export class SceneManager {
       if (actor.hpBarGroup && actor.hpBarFill) {
         const isHovered = b.id === hoveredId;
         const isDamaged = b.isCompleted && b.hp < b.maxHp;
-        const showHpBar = (isHovered || isDamaged) && b.maxHp > 0 && b.type !== 'citadel_slot';
+        const showHpBar = (isHovered || isDamaged) && b.maxHp > 0;
         actor.hpBarGroup.visible = showHpBar;
         if (showHpBar) {
           const hpRatio = Math.max(0.04, b.hp / Math.max(1, b.maxHp));
@@ -548,6 +563,7 @@ export class SceneManager {
       }
     }
 
+    this._updateSlotPadsRender(buildings, selectedBldIds);
     this.worldEffects.updateHoverBuildingBadge(hoveredBuildingObj);
 
     const selectedBld = selectedBlds.length === 1 ? selectedBlds[0] : null;
@@ -583,6 +599,89 @@ export class SceneManager {
     }
 
     this._updateMultiBuildingRallyVisuals(selectedBlds);
+  }
+
+  _getOrCreateSlotPadAt(index) {
+    while (this._slotPadPool.length <= index) {
+      const grp = new THREE.Group();
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.14 });
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.7, 0.22, 20), baseMat);
+      base.position.y = 0.11;
+      base.receiveShadow = true;
+      grp.add(base);
+
+      const rimMat = new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false
+      });
+      const rim = new THREE.Mesh(new THREE.RingGeometry(2.45, 2.75, 24), rimMat);
+      rim.rotation.x = -Math.PI * 0.5;
+      rim.position.y = 0.24;
+      grp.add(rim);
+
+      grp.visible = false;
+      this.slotPadsGroup.add(grp);
+      this._slotPadPool.push({ group: grp, rimMat });
+    }
+    return this._slotPadPool[index];
+  }
+
+  _updateSlotPadsRender(buildings, selectedBldIds) {
+    const bDefs = dataRegistry.getBuildings()?.buildings || {};
+    const occupiedKeys = new Set();
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (b && b.hp > 0 && b.slotMeta) {
+        occupiedKeys.add(`${b.slotMeta.hostBuildingId}:${b.slotMeta.slotId}:${b.slotMeta.slotIndex}`);
+      }
+    }
+
+    const hoveredSlot = this.workerPlacementController?.hoveredSlotRef || null;
+    const activeSlotRef = this.buildingRadialMenu?.isSlotsViewOpen ? this.buildingRadialMenu.selectedSlotRef : null;
+    const pads = [];
+
+    for (let i = 0; i < buildings.length; i++) {
+      const host = buildings[i];
+      if (!host || host.hp <= 0 || !host.isCompleted) continue;
+      if (this.worldPicker && !this.worldPicker.isBuildingVisibleInFow(host)) continue;
+      const slots = getCircleSlots(bDefs[host.type]);
+      if (slots.length === 0) continue;
+
+      const hostSelected = selectedBldIds.has(host.id);
+      for (let s = 0; s < slots.length; s++) {
+        const slot = slots[s];
+        const count = Math.max(1, (slot.count | 0) || 1);
+        for (let idx = 0; idx < count; idx++) {
+          if (occupiedKeys.has(`${host.id}:${slot.id}:${idx}`)) continue;
+          const pos = resolveSlotPositionMeters(host.x, host.z, host.facingDir ?? 256, slot, idx);
+          const isFocused = Boolean(
+            (hoveredSlot && hoveredSlot.hostBuilding?.id === host.id && hoveredSlot.slotDef?.id === slot.id && hoveredSlot.slotIndex === idx) ||
+            (hostSelected && activeSlotRef && activeSlotRef.slotId === slot.id && activeSlotRef.slotIndex === idx)
+          );
+          pads.push({ x: pos.x, z: pos.z, highlight: isFocused || (hostSelected && host.team === 1) });
+        }
+      }
+    }
+
+    const key = pads.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)},${p.highlight ? 1 : 0}`).join('|');
+    if (this._lastSlotPadsKey === key) return;
+    this._lastSlotPadsKey = key;
+
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i];
+      const entry = this._getOrCreateSlotPadAt(i);
+      const gy = this._sampleGroundHeightFast(p.x, p.z);
+      entry.group.position.set(p.x, gy, p.z);
+      entry.rimMat.color.setHex(p.highlight ? 0x2dd4bf : 0xf59e0b);
+      entry.rimMat.opacity = p.highlight ? 0.9 : 0.42;
+      entry.group.visible = true;
+    }
+    for (let i = pads.length; i < this._slotPadPool.length; i++) {
+      this._slotPadPool[i].group.visible = false;
+    }
   }
 
   _syncViewportSize() {

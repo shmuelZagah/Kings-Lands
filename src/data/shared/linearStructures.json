@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "types": {
+    "fence": {
+      "id": "fence",
+      "label": "Timber Fence",
+      "mode": "stretch",
+      "stretchToFit": false,
+      "segmentBuildingId": "fence_segment",
+      "segmentLength": 5,
+      "hpScope": "perSegment",
+      "anchors": {
+        "startTags": ["wall_anchor"],
+        "endTags": ["wall_anchor"],
+        "maxSpan": 20,
+        "defaultAnchorBuildingId": "guard_tower"
+      },
+      "collapseWhen": "never",
+      "walkable": null,
+      "whoCanBuild": "worker"
+    },
+    "walkable_wall": {
+      "id": "walkable_wall",
+      "label": "Walkable Stone Wall",
+      "mode": "stretch",
+      "stretchToFit": false,
+      "segmentBuildingId": "wall_segment",
+      "segmentLength": 5,
+      "hpScope": "perSegment",
+      "anchors": {
+        "startTags": ["wall_anchor"],
+        "endTags": ["wall_anchor"],
+        "maxSpan": 25,
+        "defaultAnchorBuildingId": "wall_tower"
+      },
+      "collapseWhen": "never",
+      "walkable": {
+        "layer": "wallTop",
+        "overridesBlockers": [],
+        "accessTags": ["wall_access"],
+        "freeEntryAtEnds": false
+      },
+      "whoCanBuild": "worker"
+    },
+    "stone_bridge": {
+      "id": "stone_bridge",
+      "label": "Stone Bridge",
+      "mode": "single",
+      "stretchToFit": true,
+      "maxLength": 56,
+      "segmentBuildingId": "bridge_segment",
+      "segmentLength": 10,
+      "hpScope": "perSegment",
+      "anchors": {
+        "startTags": ["bridge_pillar"],
+        "endTags": ["bridge_pillar"],
+        "maxSpan": 56,
+        "defaultAnchorBuildingId": "bridge_pillar"
+      },
+      "collapseWhen": "allAnchors",
+      "walkable": {
+        "layer": "ground",
+        "overridesBlockers": ["water"],
+        "accessTags": [],
+        "freeEntryAtEnds": true
+      },
+      "whoCanBuild": "worker"
+    }
+  }
+}

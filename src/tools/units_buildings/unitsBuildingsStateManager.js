@@ -170,6 +170,7 @@ export class UnitsBuildingsStateManager {
     this.buildingVisualsData = dataRegistry.getBuildingVisuals();
     this.unitsVisualsData = dataRegistry.getUnitsVisuals();
     this.weaponTypesData = dataRegistry.getWeaponTypesData();
+    this.linearStructuresData = dataRegistry.getLinearStructures();
 
     const heroPrefabs = dataRegistry.getHeroesData()?.prefabs;
     this.heroesData = dataRegistry.getHeroesData();
@@ -1021,7 +1022,8 @@ export class UnitsBuildingsStateManager {
         buildings: this.buildingsData,
         buildingVisuals: this.buildingVisualsData,
         unitsVisuals: this.unitsVisualsData,
-        weaponTypes: this.weaponTypesData
+        weaponTypes: this.weaponTypesData,
+        linearStructures: this.linearStructuresData
       }, { reason: 'unitsBuildingsSaveAll' });
 
       if (!res.ok) {
@@ -1070,6 +1072,7 @@ export class UnitsBuildingsStateManager {
       unitStats: this.unitStatsData,
       buildings: this.buildingsData,
       buildingVisuals: this.buildingVisualsData,
+      linearStructures: this.linearStructuresData,
       unitEquipment: Object.fromEntries(
         Object.entries(this.unitsVisualsData.units || {}).map(([k, u]) => [
           k,
@@ -1094,10 +1097,12 @@ export class UnitsBuildingsStateManager {
       const prevB = deepClone(this.buildingsData);
       const prevBV = deepClone(this.buildingVisualsData);
       const prevUV = deepClone(this.unitsVisualsData);
+      const prevLS = deepClone(this.linearStructuresData);
 
       if (parsed.unitStats?.units) this.unitStatsData = parsed.unitStats;
       if (parsed.buildings?.buildings) this.buildingsData = parsed.buildings;
       if (parsed.buildingVisuals?.animations) this.buildingVisualsData = parsed.buildingVisuals;
+      if (parsed.linearStructures?.types) this.linearStructuresData = parsed.linearStructures;
       if (parsed.unitEquipment) {
         for (const [uid, eqObj] of Object.entries(parsed.unitEquipment)) {
           if (this.unitsVisualsData.units[uid]) {
@@ -1113,6 +1118,7 @@ export class UnitsBuildingsStateManager {
         this.buildingsData = prevB;
         this.buildingVisualsData = prevBV;
         this.unitsVisualsData = prevUV;
+        this.linearStructuresData = prevLS;
         return { ok: false, error: res?.error || 'Validation failed' };
       }
       return { ok: true };
@@ -1312,6 +1318,110 @@ export class UnitsBuildingsStateManager {
     } finally {
       this._isSavingAll = false;
     }
+  }
+
+  // ---- Linear Structures ----
+
+  createLinearStructureType({ label = 'New Structure' } = {}) {
+    if (!this.linearStructuresData) this.linearStructuresData = dataRegistry.getLinearStructures();
+    const typesMap = (this.linearStructuresData.types ||= {});
+    const bMap = this.buildingsData?.buildings || {};
+    const bIds = Object.keys(bMap);
+    const defaultSeg = bMap.wall_segment ? 'wall_segment' : (bMap.fence_segment ? 'fence_segment' : (bIds[0] || ''));
+    const defaultAnc = bMap.wall_tower ? 'wall_tower' : (bMap.guard_tower ? 'guard_tower' : (bIds[0] || ''));
+    const baseLabel = String(label || 'New Structure').trim() || 'New Structure';
+    const rawSlug = baseLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'structure';
+    let id = rawSlug;
+    let n = 2;
+    while (typesMap[id]) id = `${rawSlug}_${n++}`;
+
+    typesMap[id] = {
+      id,
+      label: baseLabel,
+      mode: 'stretch',
+      stretchToFit: false,
+      segmentBuildingId: defaultSeg,
+      segmentLength: 5,
+      hpScope: 'perSegment',
+      anchors: {
+        startTags: ['wall_anchor'],
+        endTags: ['wall_anchor'],
+        maxSpan: 25,
+        defaultAnchorBuildingId: defaultAnc
+      },
+      collapseWhen: 'never',
+      walkable: null,
+      whoCanBuild: 'worker'
+    };
+    const res = this.saveAll();
+    if (!res?.ok) {
+      delete typesMap[id];
+      return null;
+    }
+    return id;
+  }
+
+  renameLinearStructureId(oldId, newIdRaw) {
+    const typesMap = this.linearStructuresData?.types;
+    if (!typesMap || !typesMap[oldId]) return { ok: false, error: `Unknown structure "${oldId}".` };
+    const nextId = String(newIdRaw || '').trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+    if (!nextId) return { ok: false, error: 'Structure ID cannot be empty.' };
+    if (nextId === oldId) return { ok: true, id: oldId };
+    if (typesMap[nextId]) return { ok: false, error: `Structure ID "${nextId}" already exists.` };
+    const prevSnapshot = deepClone(typesMap);
+    const moved = { ...deepClone(typesMap[oldId]), id: nextId };
+    delete typesMap[oldId];
+    typesMap[nextId] = moved;
+    const res = this.saveAll();
+    if (!res?.ok) {
+      this.linearStructuresData.types = prevSnapshot;
+      return { ok: false, error: res?.error || 'Rename failed' };
+    }
+    return { ok: true, id: nextId };
+  }
+
+  findLinearStructureUsages(typeId) {
+    const usages = [];
+    const target = String(typeId || '').trim();
+    if (!target) return usages;
+    for (const [bid, bDef] of Object.entries(this.buildingsData?.buildings || {})) {
+      if (!bDef) continue;
+      if (bDef.linearStructureId === target) {
+        usages.push(`Building "${bDef.name || bid}"`);
+      }
+      if (Array.isArray(bDef.slots)) {
+        for (const s of bDef.slots) {
+          if (s?.linearStructureId === target || (Array.isArray(s?.allowed) && s.allowed.some((a) => a?.linearStructureId === target))) {
+            usages.push(`Slot "${s.label || s.id}" on "${bDef.name || bid}"`);
+          }
+        }
+      }
+    }
+    return usages;
+  }
+
+  deleteLinearStructureType(typeId) {
+    const typesMap = this.linearStructuresData?.types || {};
+    const target = typesMap[typeId];
+    if (!target) return { ok: false, error: `Unknown linear structure "${typeId}".` };
+    if (Object.keys(typesMap).length <= 1) {
+      return { ok: false, error: 'Cannot delete the last remaining linear structure type.' };
+    }
+    const usages = this.findLinearStructureUsages(typeId);
+    if (usages.length > 0) {
+      return {
+        ok: false,
+        error: `Cannot delete "${target.label || typeId}": still used by ${usages.join(', ')}.`
+      };
+    }
+    const backup = deepClone(target);
+    delete typesMap[typeId];
+    const res = this.saveAll();
+    if (!res?.ok) {
+      typesMap[typeId] = backup;
+      return { ok: false, error: res?.error || 'Delete rejected' };
+    }
+    return { ok: true };
   }
 
   destroy() {

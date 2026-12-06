@@ -11,6 +11,8 @@ import * as THREE from 'three';
 import { toFx, toFloat } from '../../core/fx.js';
 import { sampleTerrainHeightFx } from '../../sim/gameState.js';
 import { FowState, FOW_GRID_SIZE } from '../../sim/systems/moraleStaminaSystem.js';
+import { dataRegistry } from '../../data/dataRegistry.js';
+import { getCircleSlots, resolveSlotPositionMeters } from '../../data/slotRules.js';
 
 export class WorldPicker {
   constructor({ scene, camera, domElement, simBridge, terrainRenderer }) {
@@ -224,13 +226,48 @@ export class WorldPicker {
     const buildings = this.simBridge.getInterpolatedBuildings?.() || [];
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (b.type !== 'citadel_slot' && b.hp <= 0) continue;
+      if (b.hp <= 0) continue;
       if (!this.isBuildingVisibleInFow(b)) continue;
       if (Math.hypot(xMeters - b.x, zMeters - b.z) <= (b.footprintRadiusMeters || 5) + marginMeters) {
         return b;
       }
     }
     return null;
+  }
+
+  findEmptySlotNear(xMeters, zMeters, team = 1, maxDistMeters = 2.9) {
+    const buildings = this.simBridge.getInterpolatedBuildings?.() || [];
+    const bDefs = dataRegistry.getBuildings()?.buildings || {};
+    const occupied = new Set();
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (b && b.hp > 0 && b.slotMeta) {
+        occupied.add(`${b.slotMeta.hostBuildingId}:${b.slotMeta.slotId}:${b.slotMeta.slotIndex}`);
+      }
+    }
+
+    let best = null;
+    let bestDist = maxDistMeters;
+    for (let i = 0; i < buildings.length; i++) {
+      const host = buildings[i];
+      if (!host || host.hp <= 0 || !host.isCompleted) continue;
+      if (team !== null && team !== undefined && host.team !== team) continue;
+      const slots = getCircleSlots(bDefs[host.type]);
+      for (let s = 0; s < slots.length; s++) {
+        const slot = slots[s];
+        const count = Math.max(1, (slot.count | 0) || 1);
+        for (let idx = 0; idx < count; idx++) {
+          if (occupied.has(`${host.id}:${slot.id}:${idx}`)) continue;
+          const pos = resolveSlotPositionMeters(host.x, host.z, host.facingDir ?? 256, slot, idx);
+          const d = Math.hypot(xMeters - pos.x, zMeters - pos.z);
+          if (d <= bestDist) {
+            bestDist = d;
+            best = { hostBuilding: host, slotDef: slot, slotIndex: idx, x: pos.x, z: pos.z };
+          }
+        }
+      }
+    }
+    return best;
   }
 
   isEnemyVisibleInFow(ent) {

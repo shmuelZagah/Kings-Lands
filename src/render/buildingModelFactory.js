@@ -478,6 +478,12 @@ export class BuildingModelFactory {
     const sampledPose = activeBldClip ? sampleClipPose(activeBldClip, normT) : null;
 
     if (actor.bodyGroup) {
+      if (typeof bldState.stretchLengthMeters === 'number' && bldState.stretchLengthMeters > 0) {
+        actor.stretchLengthMeters = bldState.stretchLengthMeters;
+      }
+      const zStretch = actor.stretchLengthMeters
+        ? actor.stretchLengthMeters / Math.max(1, actor.baseFootprintLength || Number(bDef?.footprintLength) || 10)
+        : 1;
       // Rig-mode edits from the Studio (pelvis + torso `studioRig` relative to default [0, 0.12, 0]): rest transform of the whole body.
       const rigP = bDef?.studioRig?.pelvis;
       const rigT = bDef?.studioRig?.torso;
@@ -486,7 +492,7 @@ export class BuildingModelFactory {
       actor.bodyGroup.scale.set(
         scaleXZ * (rigPS[0] ?? 1) * (rigTS[0] ?? 1),
         scaleY * (rigPS[1] ?? 1) * (rigTS[1] ?? 1),
-        scaleXZ * (rigPS[2] ?? 1) * (rigTS[2] ?? 1)
+        scaleXZ * (rigPS[2] ?? 1) * (rigTS[2] ?? 1) * zStretch
       );
       if (actor.partsRoot) {   // parts keep their proportions while the body rises (the body is squashed in Y by the build progress)
         actor.partsRoot.scale.set(1, 1 / Math.max(0.05, scaleY), 1);
@@ -648,16 +654,6 @@ export class BuildingModelFactory {
     const group = new THREE.Group();
     group.name = `Building_${type}`;
 
-    if (type === 'citadel_slot') {
-      const slotPad = new THREE.Mesh(
-        new THREE.CylinderGeometry(r * 0.92, r * 0.98, 0.24, 20),
-        mats.darkStone
-      );
-      slotPad.position.y = 0.12;
-      slotPad.receiveShadow = !isGhost;
-      group.add(slotPad);
-    }
-
     const doorSign = 1;
     const bodyGroup = new THREE.Group();
     const skin = this.getActiveSkin(type, options.skinId || options.skin || null);       // imported GLB skin replaces the procedural architecture
@@ -737,12 +733,20 @@ export class BuildingModelFactory {
     group.add(flashRingGroup);
 
     const bDef = this._getBuildingsData()?.buildings?.[type] || null;
+    const baseFootprintLength = Number(bld.footprintLength ?? bDef?.footprintLength) || r * 2;
+    const stretchLengthMeters =
+      typeof bld.stretchLengthMeters === 'number' && bld.stretchLengthMeters > 0
+        ? bld.stretchLengthMeters
+        : null;
+    if (stretchLengthMeters) {
+      bodyGroup.scale.z = stretchLengthMeters / Math.max(1, baseFootprintLength);
+    }
     const initLevel = Math.max(1, (bld.level | 0) || 1);
     const scaffoldGroup = new THREE.Group();
     let progressBarFill = null;
     const h = type === 'citadel' ? 8.5 : 5.2;
 
-    if (!isGhost && type !== 'citadel_slot') {
+    if (!isGhost) {
       const polesGroup = new THREE.Group();
       const corners = [
         [-r * 0.65, -r * 0.55],
@@ -777,12 +781,12 @@ export class BuildingModelFactory {
       scaffoldGroup.add(progressBarFill);
     }
 
-    scaffoldGroup.visible = !isGhost && !bld.isCompleted && type !== 'citadel_slot';
+    scaffoldGroup.visible = !isGhost && !bld.isCompleted;
     group.add(scaffoldGroup);
 
     const hpBarGroup = new THREE.Group();
     let hpBarFill = null;
-    if (!isGhost && type !== 'citadel_slot') {
+    if (!isGhost) {
       const hpBarWidth = Math.max(4.8, r * 1.15);
       const hpBg = new THREE.Mesh(
         new THREE.BoxGeometry(hpBarWidth, 0.46, 0.26),
@@ -823,6 +827,9 @@ export class BuildingModelFactory {
       selectFlashTimer: 0,
       standardMats: mats.standardMats,
       type,
+      skinId: options.skinId || options.skin || null,
+      stretchLengthMeters,
+      baseFootprintLength,
       ghostMat: mats.ghostMat || null
     };
   }

@@ -35,7 +35,7 @@ function bldNumInput(field, label, value, step = 1, min = 0, max = 99999) {
 
 export function getOrderedBuildingsList(buildingsData) {
   const bMap = buildingsData?.buildings || {};
-  return Object.values(bMap).filter((b) => b && b.id !== 'citadel_slot');
+  return Object.values(bMap).filter(Boolean);
 }
 
 export function getFirstBuildingId(buildingsData) {
@@ -60,7 +60,15 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId) {
     watchtower: '🗼',
     ballista_tower: '🏹',
     infirmary: '💚',
-    banner_house: '🚩'
+    banner_house: '🚩',
+    guard_tower: '🛡️',
+    fence_segment: '🚧',
+    wall_tower: '🏰',
+    wall_segment: '🧱',
+    wall_gate: '⛩️',
+    stairs_tower: '🪜',
+    bridge_pillar: '🗿',
+    bridge_segment: '🌉'
   };
 
   const categories = stateManager.buildingsData?.buildingCategories || [];
@@ -93,7 +101,10 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId) {
             class="flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer"
           >
             <div class="flex-1 min-w-0 text-left">
-              <div class="text-xs truncate">${b.name || b.id}</div>
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-xs truncate">${b.name || b.id}</span>
+                ${b.structurePiece ? '<span class="shrink-0 rounded border border-sky-400/50 bg-sky-500/20 px-1 py-0.2 text-[9px] font-bold text-sky-300">Piece</span>' : ''}
+              </div>
               <div class="text-[10px] text-slate-400 mono truncate">${b.id}</div>
             </div>
             <span class="text-sm shrink-0">${icons[b.id] || '🏛️'}</span>
@@ -156,12 +167,18 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
     <div class="flex flex-col gap-3 p-3 text-left" dir="ltr">
       <!-- Construction, HP, Costs & Resource Drop-off -->
       <div class="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 flex flex-col gap-2">
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
           <span class="text-xs font-black text-amber-400">Construction & Stats</span>
-          <label class="flex items-center gap-1.5 cursor-pointer">
-            <input type="checkbox" data-bld-bool="isResourceDropoff" ${bDef.isResourceDropoff ? 'checked' : ''} class="accent-amber-400" />
-            <span class="text-[10px] font-bold text-slate-300">Resource Drop-off</span>
-          </label>
+          <div class="flex items-center gap-3">
+            <label class="flex items-center gap-1.5 cursor-pointer whitespace-nowrap" data-tip="Marks this building as a structure/slot piece (hidden from normal worker build menu, still editable in Animation Lab).">
+              <input type="checkbox" data-bld-bool="structurePiece" ${bDef.structurePiece ? 'checked' : ''} class="accent-sky-400" />
+              <span class="text-[10px] font-bold text-sky-300">Structure Piece</span>
+            </label>
+            <label class="flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+              <input type="checkbox" data-bld-bool="isResourceDropoff" ${bDef.isResourceDropoff ? 'checked' : ''} class="accent-amber-400" />
+              <span class="text-[10px] font-bold text-slate-300">Resource Drop-off</span>
+            </label>
+          </div>
         </div>
         <label class="flex flex-col gap-0.5">
           <span class="text-[10px] font-semibold text-slate-400">Building Name</span>
@@ -182,6 +199,75 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
           ${bldNumInput('cost.wood', '🪵 Wood', bDef.cost?.wood ?? 100, 10, 0, 10000)}
           ${bldNumInput('cost.stone', '🪨 Stone', bDef.cost?.stone ?? 0, 10, 0, 10000)}
           ${bldNumInput('cost.iron', '⛓️ Iron', bDef.cost?.iron ?? 0, 10, 0, 10000)}
+        </div>
+        <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800/80" data-tip="Tags matched by linear structures and add-on slots.">
+          <span class="text-[10px] font-semibold text-slate-400">Tags</span>
+          <div class="flex flex-wrap gap-1">
+            ${
+              Array.isArray(bDef.tags) && bDef.tags.length > 0
+                ? bDef.tags
+                    .map(
+                      (t) => `<span class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 mono">${String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))}<button type="button" data-bld-del-tag="${String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))}" class="text-rose-400 hover:text-rose-200 cursor-pointer font-black leading-none">×</button></span>`
+                    )
+                    .join('')
+                : '<span class="text-[10px] text-slate-500">No tags</span>'
+            }
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input type="text" id="ub-bld-new-tag-input" placeholder="e.g. wall_anchor" class="flex-1 rounded bg-slate-900 border border-slate-700 focus:border-amber-400 px-2 py-1 text-xs font-bold text-slate-100 mono outline-none" />
+            <button type="button" id="ub-btn-add-bld-tag" class="rounded bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-xs font-black text-slate-950 cursor-pointer">+ Add</button>
+          </div>
+        </div>
+        <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800/80" data-tip="Local [x, z] ground-to-structure climb entry/exit pairs for walkable structure layers.">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-semibold text-slate-400">Access Points</span>
+            <button type="button" id="ub-btn-add-bld-ap" class="rounded bg-sky-600 hover:bg-sky-500 px-2 py-0.5 text-[10px] font-black text-slate-950 cursor-pointer">+ Add</button>
+          </div>
+          ${
+            Array.isArray(bDef.accessPoints) && bDef.accessPoints.length > 0
+              ? `<div class="flex flex-col gap-1.5">
+                  ${bDef.accessPoints
+                    .map((ap, apIdx) => {
+                      const g = Array.isArray(ap?.ground) ? ap.ground : [0, 0];
+                      const t = Array.isArray(ap?.top) ? ap.top : [0, 0];
+                      const layer = ap?.layer === 'ground' ? 'ground' : 'wallTop';
+                      return `
+                        <div class="rounded-lg border border-slate-800 bg-slate-900/85 p-1.5 flex flex-col gap-1">
+                          <div class="flex items-center justify-between gap-1.5">
+                            <span class="text-[10px] font-bold text-sky-300">Point #${apIdx + 1}</span>
+                            <div class="flex items-center gap-1.5">
+                              <select data-bld-ap-layer="${apIdx}" class="rounded bg-slate-950 border border-slate-700 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">
+                                <option value="wallTop" ${layer === 'wallTop' ? 'selected' : ''}>wallTop</option>
+                                <option value="ground" ${layer === 'ground' ? 'selected' : ''}>ground</option>
+                              </select>
+                              <button type="button" data-bld-del-ap="${apIdx}" class="rounded bg-rose-950/80 hover:bg-rose-800 px-1.5 py-0.5 text-[10px] font-bold text-rose-300 cursor-pointer">×</button>
+                            </div>
+                          </div>
+                          <div class="grid grid-cols-4 gap-1">
+                            <label class="flex flex-col gap-0.5">
+                              <span class="text-[9px] text-slate-400">Ground X</span>
+                              <input type="number" step="0.5" data-bld-ap-num="${apIdx}:ground:0" value="${Number(g[0]) || 0}" class="w-full rounded bg-slate-950 border border-slate-700 px-1.5 py-0.5 text-[10px] font-bold text-slate-100 mono" />
+                            </label>
+                            <label class="flex flex-col gap-0.5">
+                              <span class="text-[9px] text-slate-400">Ground Z</span>
+                              <input type="number" step="0.5" data-bld-ap-num="${apIdx}:ground:1" value="${Number(g[1]) || 0}" class="w-full rounded bg-slate-950 border border-slate-700 px-1.5 py-0.5 text-[10px] font-bold text-slate-100 mono" />
+                            </label>
+                            <label class="flex flex-col gap-0.5">
+                              <span class="text-[9px] text-slate-400">Top X</span>
+                              <input type="number" step="0.5" data-bld-ap-num="${apIdx}:top:0" value="${Number(t[0]) || 0}" class="w-full rounded bg-slate-950 border border-slate-700 px-1.5 py-0.5 text-[10px] font-bold text-slate-100 mono" />
+                            </label>
+                            <label class="flex flex-col gap-0.5">
+                              <span class="text-[9px] text-slate-400">Top Z</span>
+                              <input type="number" step="0.5" data-bld-ap-num="${apIdx}:top:1" value="${Number(t[1]) || 0}" class="w-full rounded bg-slate-950 border border-slate-700 px-1.5 py-0.5 text-[10px] font-bold text-slate-100 mono" />
+                            </label>
+                          </div>
+                        </div>
+                      `;
+                    })
+                    .join('')}
+                </div>`
+              : '<span class="text-[10px] text-slate-500">No access points</span>'
+          }
         </div>
         <button type="button" data-bld-hitbox title="Hitbox: the collision boxes of this building (units cannot walk through them)" class="mt-1 rounded border border-slate-600 bg-slate-900 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700 cursor-pointer">▣ Hitbox${Array.isArray(bDef.colliders) && bDef.colliders.length ? ` (${bDef.colliders.length})` : ''}</button>
       </div>

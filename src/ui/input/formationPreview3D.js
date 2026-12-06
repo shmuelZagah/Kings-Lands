@@ -572,7 +572,7 @@ export class FormationPreview3D {
         finalZ = enemyEnt.z;
       } else if (pending.targetMode === "unit_or_building") {
         const bld = this.worldPicker.findBuildingNear(wx, wz, 3.8);
-        if (bld && bld.team !== 1 && bld.type !== "citadel_slot" && (bld.hp ?? 1) > 0) {
+        if (bld && bld.team !== 1 && (bld.hp ?? 1) > 0) {
           targetBuildingId = bld.id | 0;
           finalX = bld.x;
           finalZ = bld.z;

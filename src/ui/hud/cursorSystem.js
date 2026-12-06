@@ -735,7 +735,7 @@ export class RtsCursorManager {
         if (tHit) {
           // 2. Building under cursor: valid ONLY if enemy building AND spellTargetMode === 'unit_or_building'; otherwise INVALID!
           const bld = this.worldPicker.findBuildingNear(tHit.x, tHit.z, 3.2);
-          if (bld && bld.type !== "citadel_slot" && (bld.hp ?? 1) > 0) {
+          if (bld && (bld.hp ?? 1) > 0) {
             this.hoveredBuildingId = bld.id;
             const isEnemySpellBld = this.simBridge?.isEnemyOfPlayer ? this.simBridge.isEnemyOfPlayer(bld.team) : bld.team !== 1;
             if (isEnemySpellBld && spellTargetMode === "unit_or_building") {
@@ -836,7 +836,7 @@ export class RtsCursorManager {
 
     if (terrainHit) {
       const hoveredBld = this.worldPicker.findBuildingNear(terrainHit.x, terrainHit.z, 0.85);
-      if (hoveredBld && hoveredBld.type !== "citadel_slot" && (hoveredBld.hp ?? 1) > 0) {
+      if (hoveredBld && (hoveredBld.hp ?? 1) > 0) {
         this.hoveredBuildingId = hoveredBld.id;
 
         const isEnemyBld = this.simBridge?.isEnemyOfPlayer ? this.simBridge.isEnemyOfPlayer(hoveredBld.team) : hoveredBld.team !== 1;

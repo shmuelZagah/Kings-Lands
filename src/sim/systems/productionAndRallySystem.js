@@ -50,7 +50,6 @@ export class ProductionAndRallySystem {
         !other ||
         other.id === b.id ||
         other.isDestroyed ||
-        other.type === 'citadel_slot' ||
         other.hp <= 0
       ) {
         continue;
@@ -265,28 +264,6 @@ export class ProductionAndRallySystem {
     const reqLevel = (opt.unlockLevel | 0) || 1;
     if ((b.level || 1) < reqLevel) return false;
 
-    if (opt.kind === 'slot_upgrade' && opt.targetBuildingType) {
-      const targetDef = this.cs.buildingDefs[opt.targetBuildingType];
-      if (!targetDef) return false;
-      if (!this.cs.economySystem.spendResources(team, opt.cost, 'building')) {
-        return false;
-      }
-      const buildTicks = Math.max(200, (opt.trainTicks | 0) || 900);
-      b.type = targetDef.id;
-      b.name = targetDef.name;
-      b.footprintRadiusMeters = Number(targetDef.footprintRadiusMeters) || 3;
-      b.maxHp = targetDef.maxHp | 0;
-      b.hp = Math.max(100, (targetDef.maxHp >> 2) | 0);
-      b.isCompleted = false;
-      b.isAutoConstructingSlot = true;
-      b.workDonePermille = 0;
-      b.totalWorkPermille = (buildTicks * PERMILLE_ONE) | 0;
-      b.hasWatchtower = this.cs._hasActiveFirePoint(b);
-      b.maxGarrison = (targetDef.maxGarrison | 0) || 0;
-      b.productionQueue.length = 0;
-      return true;
-    }
-
     const resolvedUnitType = opt.kind === 'unit' ? (opt.unitType || opt.id || 'swordsman') : null;
     const uStatForCost = resolvedUnitType ? simUnitStats()?.units?.[resolvedUnitType] : null;
     const effectiveCost = (opt.kind === 'unit' && uStatForCost?.cost) ? uStatForCost.cost : (opt.cost || { coins: 0, wood: 0, stone: 0, iron: 0 });
@@ -407,7 +384,7 @@ export class ProductionAndRallySystem {
     const bIds = this.cs.sortedBuildingIds;
     for (let i = 0; i < bIds.length; i++) {
       const b = this.cs.buildings.get(bIds[i]);
-      if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0) continue;
+      if (!b || b.isDestroyed || b.hp <= 0) continue;
       if (
         Math.abs(b.xFx - baseXFx) <= maxSearchRadFx &&
         Math.abs(b.zFx - baseZFx) <= maxSearchRadFx

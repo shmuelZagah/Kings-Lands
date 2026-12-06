@@ -366,7 +366,6 @@ export class MinimapHud {
             (b) =>
               b.team === this.playerTeam &&
               !b.isPassiveAoE &&
-              b.type !== 'citadel_slot' &&
               b.type !== 'ballista_tower' &&
               b.type !== 'house'
           );
@@ -530,7 +529,7 @@ export class MinimapHud {
     const buildings = this.simBridge.getInterpolatedBuildings?.() || [];
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (!b || b.type === 'citadel_slot' || b.hp <= 0) continue;
+      if (!b || b.hp <= 0) continue;
       const cellState = getCellStateAtMeters(b.x, b.z);
       const isAlliedB = this.simBridge.isAlliedWithPlayer
         ? this.simBridge.isAlliedWithPlayer(b.team)
@@ -568,7 +567,6 @@ export class MinimapHud {
           b &&
           b.team === this.playerTeam &&
           !b.isPassiveAoE &&
-          b.type !== 'citadel_slot' &&
           b.type !== 'ballista_tower' &&
           b.type !== 'house' &&
           typeof b.rallyX === 'number' &&

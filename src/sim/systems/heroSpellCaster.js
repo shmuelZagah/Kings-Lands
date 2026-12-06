@@ -247,7 +247,7 @@ export const heroSpellCasterMethods = {
     const bId = targetOpts?.targetBuildingId ?? -1;
     if (bId > 0) {
       const b = gameState.constructionSystem?.buildings?.get(bId | 0);
-      if (b && !b.isDestroyed && b.hp > 0 && b.team !== comp.team && b.type !== 'citadel_slot') {
+      if (b && !b.isDestroyed && b.hp > 0 && b.team !== comp.team) {
         return b;
       }
     }
@@ -1299,7 +1299,7 @@ export const heroSpellCasterMethods = {
           const blds = gs.constructionSystem?.buildings;
           if (blds) {
             for (const b of blds.values()) {
-              if (!b || b.team === comp.team || b.isDestroyed || b.hp <= 0 || b.type === 'citadel_slot') continue;
+              if (!b || b.team === comp.team || b.isDestroyed || b.hp <= 0) continue;
               const d = fxHypot((b.xFx - impactXFx) | 0, (b.zFx - impactZFx) | 0);
               if (d <= blastRadFx + Math.round((b.footprintRadiusMeters || 4) * FX_ONE)) {
                 b.hp = Math.max(0, (b.hp - Math.round(dmg * 1.4)) | 0);

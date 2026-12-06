@@ -4,9 +4,10 @@
  */
 import * as THREE from 'three';
 import { CommandTypes } from '../../core/commandBus.js';
-import { OPTION_SVG_ICONS, buildOrbDecorationsSvg } from './hudIcons.js';
-import { getBuildingAbilities, abilityValue, abilityRadius } from '../../data/buildingRules.js';
-import { getOrRenderHeroPortraitUrl } from '../../tools/heroes/heroStateManager.js';
+import { BUILDING_SVG_ICONS, OPTION_SVG_ICONS, buildOrbDecorationsSvg } from './hudIcons.js';
+import { getBuildingAbilities, abilityValue, abilityRadius, unmetRequirements } from '../../data/buildingRules.js';
+import { resolveContiguousSpanSegmentWindow } from '../../data/linearStructureRules.js';
+import { isIconData } from '../../data/iconData.js';
 
 
 export const buildingRadialRendererMethods = {
@@ -396,6 +397,7 @@ export const buildingRadialRendererMethods = {
     const showProgress = Boolean(item.isActiveProduction && item.count > 0);
     const iconSvg = this._getIconSvgForItem(item);
     btn.title = `${item.name} (${item.costText})`;
+    btn.setAttribute('aria-label', btn.title);
 
     btn.innerHTML = `
       <svg class="pointer-events-none absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 46 46">
@@ -438,6 +440,7 @@ export const buildingRadialRendererMethods = {
 
       if (e.button === 0) {
         if (item.isHeroesMenuBtn) {
+          this.tooltipEl?.classList.add('hidden');
           this.isHeroSubmenuOpen = true;
           this._animateNextRender = true;
           this._lastRenderedKey = '';
@@ -446,6 +449,7 @@ export const buildingRadialRendererMethods = {
           return;
         }
         if (item.isGarrisonDoorBtn) {
+          this.tooltipEl?.classList.add('hidden');
           this.isGarrisonViewOpen = true;
           this._animateNextRender = true;
           this._lastRenderedKey = '';
@@ -453,8 +457,21 @@ export const buildingRadialRendererMethods = {
           if (this.synthAudio) this.synthAudio.playFocusWhoosh();
           return;
         }
+        if (item.isSlotsMenuBtn) {
+          this.tooltipEl?.classList.add('hidden');
+          this.isSlotsViewOpen = true;
+          this.selectedSlotRef = null;
+          this._animateNextRender = true;
+          this._lastRenderedKey = '';
+          this.update();
+          if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+          return;
+        }
         if (item.isBackBtn) {
+          this.tooltipEl?.classList.add('hidden');
           this.isHeroSubmenuOpen = false;
+          this.isSlotsViewOpen = false;
+          this.selectedSlotRef = null;
           this._animateNextRender = true;
           this._lastRenderedKey = '';
           this.update();
@@ -499,4 +516,492 @@ export const buildingRadialRendererMethods = {
     btn.addEventListener('contextmenu', (e) => e.preventDefault());
     return btn;
   },
+
+  _renderHostSlotsState(hostBld, hostDef, circleSlots, allBuildings, eco, withBackToHost = false) {
+    this.nodesContainerEl.innerHTML = '';
+
+    const occupants = new Map();
+    for (let i = 0; i < allBuildings.length; i++) {
+      const ob = allBuildings[i];
+      if (ob && ob.hp > 0 && ob.slotMeta && ob.slotMeta.hostBuildingId === hostBld.id) {
+        occupants.set(`${ob.slotMeta.slotId}:${ob.slotMeta.slotIndex}`, ob);
+      }
+    }
+
+    const activeSlot = this.selectedSlotRef
+      ? circleSlots.find((s) => s.id === this.selectedSlotRef.slotId)
+      : null;
+
+    if (activeSlot && this.selectedSlotRef.slotIndex >= 0 && this.selectedSlotRef.slotIndex < (activeSlot.count | 0)) {
+      const sIdx = this.selectedSlotRef.slotIndex;
+      const currentOcc = occupants.get(`${activeSlot.id}:${sIdx}`) || null;
+      const entries = (activeSlot.allowed || []).filter((e) => Boolean(this.buildingDefs[e.buildingId]));
+      const totalButtons = entries.length + 1;
+      const offsets = this._computeTightClusterOffsets(totalButtons);
+
+      const makeBack = (cx, cy, insideOrb) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        if (!insideOrb) {
+          btn.style.left = `${Math.round(cx - 23)}px`;
+          btn.style.top = `${Math.round(cy - 23)}px`;
+        }
+        const posCls = insideOrb ? 'relative' : 'absolute';
+        btn.className = `pointer-events-auto ${posCls} w-[44px] h-[44px] rounded-full border-2 border-amber-400/90 bg-slate-950/95 hover:border-teal-300 hover:scale-110 flex items-center justify-center shadow-xl transition cursor-pointer`;
+        btn.innerHTML = OPTION_SVG_ICONS.back_arrow;
+        btn.title = 'Back to Slots';
+        btn.setAttribute('aria-label', btn.title);
+        btn.addEventListener('mousedown', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          if (e.button !== 0) return;
+          this.tooltipEl?.classList.add('hidden');
+          this.selectedSlotRef = null;
+          this._animateNextRender = true;
+          this._lastRenderedKey = '';
+          this.update();
+          if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+        });
+        return btn;
+      };
+
+      const makeAddonBtn = (entry, cx, cy, insideOrb) => {
+        const tDef = this.buildingDefs[entry.buildingId];
+        const missing = unmetRequirements(tDef, allBuildings, hostBld.team, this.buildingDefs);
+        const canAfford = this._canAffordCost(tDef.cost, eco);
+        const usable = missing.length === 0 && canAfford;
+        const buildSec = Math.round((tDef.buildTimeTicks || 900) / 20);
+
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.slotAddonBuilding = entry.buildingId;
+        if (!insideOrb) {
+          btn.style.left = `${Math.round(cx - 23)}px`;
+          btn.style.top = `${Math.round(cy - 23)}px`;
+        }
+        const posCls = insideOrb ? 'relative' : 'absolute';
+        btn.className = usable
+          ? `pointer-events-auto ${posCls} w-[46px] h-[46px] rounded-full border-2 border-amber-400/90 bg-slate-950/95 hover:border-teal-300 hover:scale-110 flex items-center justify-center overflow-hidden shadow-[0_4px_14px_rgba(0,0,0,0.85)] transition cursor-pointer`
+          : `pointer-events-auto ${posCls} w-[46px] h-[46px] rounded-full border-2 border-slate-700 bg-slate-900/80 opacity-45 grayscale flex items-center justify-center overflow-hidden shadow-inner cursor-not-allowed`;
+
+        const iconHtml = isIconData(tDef.icon)
+          ? `<img src="${tDef.icon}" alt="" draggable="false" class="pointer-events-none h-full w-full object-cover" />`
+          : (BUILDING_SVG_ICONS[entry.buildingId] || OPTION_SVG_ICONS[entry.buildingId] || BUILDING_SVG_ICONS.watchtower);
+        btn.innerHTML = `<div class="pointer-events-none flex items-center justify-center w-full h-full">${iconHtml}</div>`;
+        btn.title = currentOcc
+          ? `${tDef.name} (Replaces ${currentOcc.name}, No refund)`
+          : `${tDef.name} (${this._formatCostText(tDef.cost)})`;
+        btn.setAttribute('aria-label', btn.title);
+
+        if (!insideOrb) {
+          btn.addEventListener('mouseenter', () => {
+            const missingTxt = missing
+              .map((r) => `${this.buildingDefs[r.building]?.name || r.building} Lv.${r.level}`)
+              .join(', ');
+            this.tooltipEl.innerHTML = `
+              <div class="text-[11px] font-extrabold text-amber-300 uppercase">${tDef.name}</div>
+              <div class="text-[10px] font-semibold mono mt-0.5">${this._costHtml(tDef.cost, eco, false, buildSec)}</div>
+              ${currentOcc ? `<div class="text-[9.5px] font-bold text-amber-300 mt-0.5">Replaces ${currentOcc.name} (No refund)</div>` : ''}
+              ${missingTxt ? `<div class="text-[9.5px] font-bold text-rose-400 mt-0.5">Needs: ${missingTxt}</div>` : ''}
+            `;
+            this.tooltipEl.classList.remove('hidden');
+          });
+          btn.addEventListener('mouseleave', () => this.tooltipEl.classList.add('hidden'));
+        }
+
+        btn.addEventListener('mousedown', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          if (e.button !== 0 || !usable) return;
+          this.commandBus.issue(CommandTypes.BUILD_IN_SLOT, {
+            team: hostBld.team,
+            hostBuildingId: hostBld.id,
+            slotId: activeSlot.id,
+            slotIndex: sIdx,
+            buildingType: entry.buildingId,
+            autoPickWorker: true
+          });
+          this.tooltipEl.classList.add('hidden');
+          this.selectedSlotRef = null;
+          this.isSlotsViewOpen = !withBackToHost;
+          this._lastRenderedKey = '';
+          if (this.synthAudio) this.synthAudio.playHornAlert();
+          this.update();
+        });
+        btn.addEventListener('contextmenu', (e) => e.preventDefault());
+        return btn;
+      };
+
+      for (let i = 0; i < entries.length; i++) {
+        const b = makeAddonBtn(entries[i], offsets[i].x, offsets[i].y, false);
+        this._applySpiralPopAnimation(b, offsets[i].x, offsets[i].y, i);
+        this.nodesContainerEl.appendChild(b);
+      }
+      const backBtn = makeBack(offsets[entries.length].x, offsets[entries.length].y, false);
+      this._applySpiralPopAnimation(backBtn, offsets[entries.length].x, offsets[entries.length].y, entries.length);
+      this.nodesContainerEl.appendChild(backBtn);
+
+      const slotTitle = activeSlot.label || activeSlot.id;
+      this.orbPanelEl.innerHTML = `
+        ${buildOrbDecorationsSvg()}
+        <div class="pointer-events-none absolute top-[12px] inset-x-0 z-10 flex flex-col items-center justify-center">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 text-center px-6 truncate max-w-[195px]">
+            ${slotTitle} #${sIdx + 1}
+          </div>
+          <div class="mono text-[9px] font-bold ${currentOcc ? 'text-amber-200' : 'text-teal-300'}">
+            ${currentOcc ? `Replace ${currentOcc.name} (No refund)` : 'Empty Slot — Choose Add-on'}
+          </div>
+          ${this._buildOrbHpSectionHtml(hostBld)}
+        </div>
+        <div id="orb-slot-addons" class="absolute top-[84px] inset-x-4 bottom-[20px] z-20 flex flex-wrap items-center justify-center gap-2 px-3"></div>
+      `;
+      const orbNodes = this.orbPanelEl.querySelector('#orb-slot-addons');
+      if (orbNodes) {
+        for (let i = 0; i < entries.length; i++) {
+          orbNodes.appendChild(makeAddonBtn(entries[i], 0, 0, true));
+        }
+        orbNodes.appendChild(makeBack(0, 0, true));
+      }
+      return;
+    }
+
+    // Slot selector view across all circle slots on this host building
+    const flattened = [];
+    for (let s = 0; s < circleSlots.length; s++) {
+      const slot = circleSlots[s];
+      const count = Math.max(1, (slot.count | 0) || 1);
+      for (let idx = 0; idx < count; idx++) {
+        flattened.push({
+          slotDef: slot,
+          slotIndex: idx,
+          num: flattened.length + 1,
+          occ: occupants.get(`${slot.id}:${idx}`) || null
+        });
+      }
+    }
+
+    const totalItems = flattened.length + (withBackToHost ? 1 : 0);
+    const offsets = this._computeTightClusterOffsets(totalItems);
+
+    const makeSlotPosBtn = (item, cx, cy, insideOrb) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.hostSlotPick = `${item.slotDef.id}:${item.slotIndex}`;
+      if (!insideOrb) {
+        btn.style.left = `${Math.round(cx - 21)}px`;
+        btn.style.top = `${Math.round(cy - 21)}px`;
+      }
+      const posCls = insideOrb ? 'relative' : 'absolute';
+      const occ = item.occ;
+      const occDef = occ ? this.buildingDefs[occ.type] : null;
+      btn.className = occ
+        ? `pointer-events-auto ${posCls} w-[42px] h-[42px] rounded-full border-2 border-teal-400 bg-slate-900/95 hover:border-amber-300 hover:scale-110 flex items-center justify-center shadow-[0_0_12px_rgba(45,212,191,0.4)] transition cursor-pointer`
+        : `pointer-events-auto ${posCls} w-[42px] h-[42px] rounded-full border-2 border-dashed border-amber-400/75 bg-slate-950/90 hover:border-teal-300 hover:scale-110 flex items-center justify-center shadow-lg transition cursor-pointer`;
+
+      const innerIcon = occ
+        ? (isIconData(occDef?.icon)
+            ? `<img src="${occDef.icon}" alt="" draggable="false" class="pointer-events-none h-full w-full rounded-full object-cover" />`
+            : (BUILDING_SVG_ICONS[occ.type] || BUILDING_SVG_ICONS.watchtower))
+        : OPTION_SVG_ICONS.empty_slot;
+      btn.innerHTML = `
+        <div class="pointer-events-none relative z-10 flex items-center justify-center w-full h-full">${innerIcon}</div>
+        <span class="pointer-events-none absolute -top-1 -right-1 z-20 px-1 rounded-full ${occ ? 'bg-teal-400' : 'bg-amber-400'} text-slate-950 font-extrabold text-[8.5px] border border-slate-950">#${item.num}</span>
+      `;
+      const slotLabel = item.slotDef.label || item.slotDef.id;
+      btn.title = occ
+        ? `${slotLabel} #${item.slotIndex + 1}: ${occ.name} (Click to replace)`
+        : `${slotLabel} #${item.slotIndex + 1}: Empty (Click to build)`;
+      btn.setAttribute('aria-label', btn.title);
+
+      if (!insideOrb) {
+        btn.addEventListener('mouseenter', () => {
+          this.tooltipEl.innerHTML = `
+            <div class="text-[11px] font-extrabold text-amber-300 uppercase">${slotLabel} #${item.slotIndex + 1}</div>
+            <div class="text-[9.5px] ${occ ? 'text-teal-300' : 'text-slate-300'} mt-0.5">${occ ? `${occ.name} — Click to replace` : 'Empty slot — Click to build'}</div>
+          `;
+          this.tooltipEl.classList.remove('hidden');
+        });
+        btn.addEventListener('mouseleave', () => this.tooltipEl.classList.add('hidden'));
+      }
+
+      btn.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (e.button !== 0) return;
+        this.tooltipEl?.classList.add('hidden');
+        this.selectedSlotRef = { slotId: item.slotDef.id, slotIndex: item.slotIndex };
+        this._animateNextRender = true;
+        this._lastRenderedKey = '';
+        this.update();
+        if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+      });
+      return btn;
+    };
+
+    const makeHostBackBtn = (cx, cy, insideOrb) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      if (!insideOrb) {
+        btn.style.left = `${Math.round(cx - 21)}px`;
+        btn.style.top = `${Math.round(cy - 21)}px`;
+      }
+      const posCls = insideOrb ? 'relative' : 'absolute';
+      btn.className = `pointer-events-auto ${posCls} w-[42px] h-[42px] rounded-full border-2 border-amber-400/90 bg-slate-950/95 hover:border-teal-300 hover:scale-110 flex items-center justify-center shadow-xl transition cursor-pointer`;
+      btn.innerHTML = OPTION_SVG_ICONS.back_arrow;
+      btn.title = 'Back';
+      btn.setAttribute('aria-label', btn.title);
+      btn.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (e.button !== 0) return;
+        this.tooltipEl?.classList.add('hidden');
+        this.isSlotsViewOpen = false;
+        this.selectedSlotRef = null;
+        this._animateNextRender = true;
+        this._lastRenderedKey = '';
+        this.update();
+        if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+      });
+      return btn;
+    };
+
+    for (let i = 0; i < flattened.length; i++) {
+      const b = makeSlotPosBtn(flattened[i], offsets[i].x, offsets[i].y, false);
+      this._applySpiralPopAnimation(b, offsets[i].x, offsets[i].y, i);
+      this.nodesContainerEl.appendChild(b);
+    }
+    if (withBackToHost) {
+      const bBack = makeHostBackBtn(offsets[flattened.length].x, offsets[flattened.length].y, false);
+      this._applySpiralPopAnimation(bBack, offsets[flattened.length].x, offsets[flattened.length].y, flattened.length);
+      this.nodesContainerEl.appendChild(bBack);
+    }
+
+    this.orbPanelEl.innerHTML = `
+      ${buildOrbDecorationsSvg()}
+      <div class="pointer-events-none absolute top-[12px] inset-x-0 z-10 flex flex-col items-center justify-center">
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 text-center px-6 truncate max-w-[195px]">
+          ${hostBld.name} Add-ons
+        </div>
+        <div class="mono text-[9px] font-bold text-teal-300">
+          Slots: ${occupants.size} / ${flattened.length}
+        </div>
+        ${this._buildOrbHpSectionHtml(hostBld)}
+      </div>
+      <div id="orb-host-slots" class="absolute top-[84px] inset-x-4 bottom-[20px] z-20 flex flex-wrap items-center justify-center gap-2 px-3"></div>
+    `;
+    const orbNodes = this.orbPanelEl.querySelector('#orb-host-slots');
+    if (orbNodes) {
+      for (let i = 0; i < flattened.length; i++) {
+        orbNodes.appendChild(makeSlotPosBtn(flattened[i], 0, 0, true));
+      }
+      if (withBackToHost) {
+        orbNodes.appendChild(makeHostBackBtn(0, 0, true));
+      }
+    }
+  },
+
+  _renderOnSpanSlotsState(
+    hostBld,
+    _hostDef,
+    onSpanSlots,
+    owningSpan,
+    missingSpanSlots,
+    allBuildings,
+    activeBldMap,
+    eco,
+    withBackToHost = false
+  ) {
+    this.nodesContainerEl.innerHTML = '';
+
+    const actions = [];
+    for (let s = 0; s < onSpanSlots.length; s++) {
+      const slot = onSpanSlots[s];
+      const occSegs = Math.max(1, (slot.occupiesSegments | 0) || 1);
+      const win = owningSpan
+        ? resolveContiguousSpanSegmentWindow(
+            owningSpan,
+            hostBld.spanMeta?.slotIndex | 0,
+            occSegs,
+            activeBldMap,
+            owningSpan.segmentLength || 5
+          )
+        : { ok: false, reason: 'No active span' };
+      for (const entry of slot.allowed || []) {
+        const tDef = this.buildingDefs[entry.buildingId];
+        if (!tDef) continue;
+        const missingReqs = unmetRequirements(tDef, allBuildings, hostBld.team, this.buildingDefs);
+        const canAfford = this._canAffordCost(tDef.cost, eco);
+        const usable = Boolean(win.ok && missingReqs.length === 0 && canAfford);
+        actions.push({
+          kind: 'convert',
+          slot,
+          entry,
+          tDef,
+          occSegs,
+          win,
+          missingReqs,
+          usable
+        });
+      }
+    }
+
+    for (let m = 0; m < (missingSpanSlots || []).length; m++) {
+      const ms = missingSpanSlots[m];
+      const mDef = this.buildingDefs[ms.buildingId];
+      if (!mDef) continue;
+      const canAfford = this._canAffordCost(mDef.cost, eco);
+      actions.push({
+        kind: 'rebuild',
+        missingSlot: ms,
+        tDef: mDef,
+        usable: canAfford
+      });
+    }
+
+    const totalItems = actions.length + (withBackToHost ? 1 : 0);
+    const offsets = this._computeTightClusterOffsets(totalItems);
+
+    const makeActionBtn = (act, cx, cy, insideOrb) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      if (act.kind === 'convert') {
+        btn.dataset.onSpanConvert = `${act.slot.id}:${act.entry.buildingId}`;
+      } else {
+        btn.dataset.rebuildSpanGap = `${act.missingSlot.spanId}:${act.missingSlot.slotIndex}`;
+      }
+      if (!insideOrb) {
+        btn.style.left = `${Math.round(cx - 23)}px`;
+        btn.style.top = `${Math.round(cy - 23)}px`;
+      }
+      const posCls = insideOrb ? 'relative' : 'absolute';
+      const borderCol = act.kind === 'rebuild' ? 'border-emerald-400/90' : 'border-amber-400/90';
+      btn.className = act.usable
+        ? `pointer-events-auto ${posCls} w-[46px] h-[46px] rounded-full border-2 ${borderCol} bg-slate-950/95 hover:border-teal-300 hover:scale-110 flex items-center justify-center overflow-hidden shadow-[0_4px_14px_rgba(0,0,0,0.85)] transition cursor-pointer`
+        : `pointer-events-auto ${posCls} w-[46px] h-[46px] rounded-full border-2 border-slate-700 bg-slate-900/80 opacity-45 grayscale flex items-center justify-center overflow-hidden shadow-inner cursor-not-allowed`;
+
+      const iconHtml = isIconData(act.tDef.icon)
+        ? `<img src="${act.tDef.icon}" alt="" draggable="false" class="pointer-events-none h-full w-full object-cover" />`
+        : (BUILDING_SVG_ICONS[act.tDef.id] || OPTION_SVG_ICONS[act.tDef.id] || BUILDING_SVG_ICONS.wall_segment);
+      btn.innerHTML = `<div class="pointer-events-none flex items-center justify-center w-full h-full">${iconHtml}</div>`;
+
+      const buildSec = Math.round((act.tDef.buildTimeTicks || 600) / 20);
+      if (act.kind === 'convert') {
+        btn.title = `Convert ${act.occSegs} seg(s) → ${act.tDef.name} (No refund)`;
+      } else {
+        btn.title = `Rebuild Gap #${act.missingSlot.slotIndex + 1} (${act.tDef.name})`;
+      }
+      btn.setAttribute('aria-label', btn.title);
+
+      if (!insideOrb) {
+        btn.addEventListener('mouseenter', () => {
+          const missReqTxt = (act.missingReqs || [])
+            .map((r) => `${this.buildingDefs[r.building]?.name || r.building} Lv.${r.level}`)
+            .join(', ');
+          const extraLine = act.kind === 'convert'
+            ? (!act.win.ok
+                ? `<div class="text-[9.5px] font-bold text-rose-400 mt-0.5">${act.win.reason}</div>`
+                : `<div class="text-[9.5px] font-bold text-amber-300 mt-0.5">Replaces ${act.occSegs} segment(s) • No refund</div>`)
+            : `<div class="text-[9.5px] font-bold text-emerald-300 mt-0.5">Rebuild missing slot #${act.missingSlot.slotIndex + 1}</div>`;
+          this.tooltipEl.innerHTML = `
+            <div class="text-[11px] font-extrabold text-amber-300 uppercase">${act.kind === 'rebuild' ? `Rebuild ${act.tDef.name}` : act.tDef.name}</div>
+            <div class="text-[10px] font-semibold mono mt-0.5">${this._costHtml(act.tDef.cost, eco, false, buildSec)}</div>
+            ${extraLine}
+            ${missReqTxt ? `<div class="text-[9.5px] font-bold text-rose-400 mt-0.5">Needs: ${missReqTxt}</div>` : ''}
+          `;
+          this.tooltipEl.classList.remove('hidden');
+        });
+        btn.addEventListener('mouseleave', () => this.tooltipEl.classList.add('hidden'));
+      }
+
+      btn.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (e.button !== 0 || !act.usable) return;
+        if (act.kind === 'convert') {
+          this.commandBus.issue(CommandTypes.BUILD_IN_SLOT, {
+            team: hostBld.team,
+            hostBuildingId: hostBld.id,
+            slotId: act.slot.id,
+            slotIndex: hostBld.spanMeta?.slotIndex | 0,
+            buildingType: act.entry.buildingId,
+            autoPickWorker: true
+          });
+        } else {
+          this.commandBus.issue(CommandTypes.REBUILD_SPAN_GAP, {
+            team: hostBld.team,
+            spanId: act.missingSlot.spanId,
+            slotIndex: act.missingSlot.slotIndex,
+            autoPickWorker: true
+          });
+        }
+        this.tooltipEl.classList.add('hidden');
+        this.isSlotsViewOpen = false;
+        this._lastRenderedKey = '';
+        if (this.synthAudio) this.synthAudio.playHornAlert();
+        this.update();
+      });
+      btn.addEventListener('contextmenu', (e) => e.preventDefault());
+      return btn;
+    };
+
+    const makeBackBtn = (cx, cy, insideOrb) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      if (!insideOrb) {
+        btn.style.left = `${Math.round(cx - 21)}px`;
+        btn.style.top = `${Math.round(cy - 21)}px`;
+      }
+      const posCls = insideOrb ? 'relative' : 'absolute';
+      btn.className = `pointer-events-auto ${posCls} w-[42px] h-[42px] rounded-full border-2 border-amber-400/90 bg-slate-950/95 hover:border-teal-300 hover:scale-110 flex items-center justify-center shadow-xl transition cursor-pointer`;
+      btn.innerHTML = OPTION_SVG_ICONS.back_arrow;
+      btn.title = 'Back';
+      btn.setAttribute('aria-label', btn.title);
+      btn.addEventListener('mousedown', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (e.button !== 0) return;
+        this.tooltipEl?.classList.add('hidden');
+        this.isSlotsViewOpen = false;
+        this._animateNextRender = true;
+        this._lastRenderedKey = '';
+        this.update();
+        if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+      });
+      return btn;
+    };
+
+    for (let i = 0; i < actions.length; i++) {
+      const b = makeActionBtn(actions[i], offsets[i].x, offsets[i].y, false);
+      this._applySpiralPopAnimation(b, offsets[i].x, offsets[i].y, i);
+      this.nodesContainerEl.appendChild(b);
+    }
+    if (withBackToHost) {
+      const bBack = makeBackBtn(offsets[actions.length].x, offsets[actions.length].y, false);
+      this._applySpiralPopAnimation(bBack, offsets[actions.length].x, offsets[actions.length].y, actions.length);
+      this.nodesContainerEl.appendChild(bBack);
+    }
+
+    this.orbPanelEl.innerHTML = `
+      ${buildOrbDecorationsSvg()}
+      <div class="pointer-events-none absolute top-[12px] inset-x-0 z-10 flex flex-col items-center justify-center">
+        <div class="text-[11px] font-extrabold uppercase tracking-wider text-amber-300 text-center px-6 truncate max-w-[195px]">
+          ${hostBld.name}
+        </div>
+        <div class="mono text-[9px] font-bold text-teal-300">
+          ${owningSpan?.label || 'Linear Span'}${(missingSpanSlots || []).length ? ` • ${missingSpanSlots.length} gap(s)` : ''}
+        </div>
+        ${this._buildOrbHpSectionHtml(hostBld)}
+      </div>
+      <div id="orb-onspan-actions" class="absolute top-[84px] inset-x-4 bottom-[20px] z-20 flex flex-wrap items-center justify-center gap-2 px-3"></div>
+    `;
+    const orbNodes = this.orbPanelEl.querySelector('#orb-onspan-actions');
+    if (orbNodes) {
+      for (let i = 0; i < actions.length; i++) {
+        orbNodes.appendChild(makeActionBtn(actions[i], 0, 0, true));
+      }
+      if (withBackToHost) {
+        orbNodes.appendChild(makeBackBtn(0, 0, true));
+      }
+    }
+  }
 };

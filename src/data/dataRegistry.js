@@ -25,7 +25,8 @@ import { defaultUnitsVisuals } from './defaults.js';
 import { defaultUnitStats } from './defaults.js';
 import { defaultBuildingsData } from './defaults.js';
 import { defaultBuildingVisuals } from './defaults.js';
-import { defaultHeroesData, defaultEngineConfig, defaultWeaponTypes } from './defaults.js';
+import { defaultHeroesData, defaultEngineConfig, defaultWeaponTypes, defaultLinearStructures } from './defaults.js';
+import { normalizeAccessPoints, normalizeLinearStructuresData, findBuildingUsages } from './linearStructureRules.js';
 import { sanitizeUnitsData, registerDefaultUnitsVisuals } from '../tools/studio/clipEditing.js';
 import { restow, loadoutsOf, MAIN_LOADOUT, weaponTypeOf } from '../tools/studio/weaponRules.js';
 import { getEquipmentCombatBase } from '../tools/studio/clipResolver.js';
@@ -249,6 +250,7 @@ const BASELINE_BUILDING_VISUALS = deepClone(defaultBuildingVisuals);
 const BASELINE_HEROES = deepClone(defaultHeroesData);
 const BASELINE_BUILDING_SKINS = deepClone(BASELINE_UNITS_VISUALS.buildingSkins || {});
 const BASELINE_WEAPON_TYPES = deepClone(defaultWeaponTypes);
+const BASELINE_LINEAR_STRUCTURES = normalizeLinearStructuresData(deepClone(defaultLinearStructures));
 
 export const FILE_VERSIONS = Object.freeze({
   unitsVisuals: `${BASELINE_UNITS_VISUALS.version ?? '1'}:${dataHash(defaultUnitsVisuals)}`,
@@ -256,7 +258,8 @@ export const FILE_VERSIONS = Object.freeze({
   buildings: `${BASELINE_BUILDINGS.version ?? '1'}:${dataHash(defaultBuildingsData)}`,
   buildingVisuals: `${BASELINE_BUILDING_VISUALS.version ?? '1'}:${dataHash(defaultBuildingVisuals)}`,
   heroes: `${BASELINE_HEROES.version ?? '1'}:${dataHash(defaultHeroesData)}`,
-  weaponTypes: `${BASELINE_WEAPON_TYPES.version ?? '1'}:${dataHash(defaultWeaponTypes)}`
+  weaponTypes: `${BASELINE_WEAPON_TYPES.version ?? '1'}:${dataHash(defaultWeaponTypes)}`,
+  linearStructures: `${BASELINE_LINEAR_STRUCTURES.version ?? '1'}:${dataHash(defaultLinearStructures)}`
 });
 
 const LEGACY_SPELL_ID_ALIASES = Object.freeze({
@@ -292,7 +295,8 @@ normalizeAndSyncBundle(
     buildingVisuals: BASELINE_BUILDING_VISUALS,
     buildingSkins: BASELINE_BUILDING_SKINS,
     heroes: BASELINE_HEROES,
-    weaponTypes: BASELINE_WEAPON_TYPES
+    weaponTypes: BASELINE_WEAPON_TYPES,
+    linearStructures: BASELINE_LINEAR_STRUCTURES
   },
   { syncUnitVisualFromStats: true }
 );
@@ -394,6 +398,8 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
   const heroes = bundle.heroes;
   if (!bundle.weaponTypes) bundle.weaponTypes = deepClone(BASELINE_WEAPON_TYPES);
   const weaponTypes = bundle.weaponTypes;
+  if (!bundle.linearStructures) bundle.linearStructures = deepClone(BASELINE_LINEAR_STRUCTURES);
+  bundle.linearStructures = normalizeLinearStructuresData(bundle.linearStructures);
 
   if (!unitsVisuals.factions) unitsVisuals.factions = {};
   if (!unitsVisuals.teamPalettes) unitsVisuals.teamPalettes = {};
@@ -486,6 +492,27 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
 
   for (const bDef of Object.values(buildings.buildings)) {
     if (!bDef || typeof bDef !== 'object') continue;
+    if (Array.isArray(bDef.tags)) {
+      const cleanedTags = [];
+      const seenT = new Set();
+      for (const rawT of bDef.tags) {
+        const t = typeof rawT === 'string' ? rawT.trim() : '';
+        if (t && !seenT.has(t)) {
+          seenT.add(t);
+          cleanedTags.push(t);
+        }
+      }
+      if (cleanedTags.length) bDef.tags = cleanedTags;
+      else delete bDef.tags;
+    }
+    if (bDef.structurePiece === false) delete bDef.structurePiece;
+    if (Array.isArray(bDef.slots) && bDef.slots.length === 0) {
+      delete bDef.slots;
+    }
+    if (Array.isArray(bDef.accessPoints)) {
+      if (bDef.accessPoints.length === 0) delete bDef.accessPoints;
+      else bDef.accessPoints = normalizeAccessPoints(bDef.accessPoints);
+    }
     if (!Array.isArray(bDef.options)) continue;
     for (const opt of bDef.options) {
       if (opt && opt.kind === 'unit') {
@@ -713,6 +740,18 @@ function buildOverridesPayload(bundle) {
     if (Object.keys(wtOv).length) overrides.weaponTypes = wtOv;
   }
 
+  // 8. linearStructures overrides
+  const ls = bundle.linearStructures;
+  const bls = BASELINE_LINEAR_STRUCTURES;
+  if (ls && !stableEqual(ls, bls)) {
+    const lsOv = {};
+    const lsDiff = computeMapDiff(ls.types, bls.types);
+    if (Object.keys(lsDiff.modified).length) lsOv.types = lsDiff.modified;
+    if (lsDiff.deleted.length) lsOv.deletedTypes = lsDiff.deleted;
+    if (ls.version !== bls.version) lsOv.version = ls.version;
+    if (Object.keys(lsOv).length) overrides.linearStructures = lsOv;
+  }
+
   return {
     v: 1,
     fileVersions: { ...FILE_VERSIONS },
@@ -730,7 +769,8 @@ function hydrateBundleFromOverrides(pack) {
     buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
     buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
     heroes: deepClone(BASELINE_HEROES),
-    weaponTypes: deepClone(BASELINE_WEAPON_TYPES)
+    weaponTypes: deepClone(BASELINE_WEAPON_TYPES),
+    linearStructures: deepClone(BASELINE_LINEAR_STRUCTURES)
   };
   const ov = pack?.overrides;
   if (!ov || typeof ov !== 'object') return bundle;
@@ -859,6 +899,16 @@ function hydrateBundleFromOverrides(pack) {
     if (wtOv.capabilities) bundle.weaponTypes.capabilities = deepClone(wtOv.capabilities);
   }
 
+  // 8. linearStructures
+  const lsOv = ov.linearStructures;
+  if (lsOv && typeof lsOv === 'object') {
+    for (const delId of lsOv.deletedTypes || []) delete bundle.linearStructures.types[delId];
+    for (const [lid, ldef] of Object.entries(lsOv.types || {})) {
+      bundle.linearStructures.types[lid] = deepClone(ldef);
+    }
+    if (lsOv.version !== undefined) bundle.linearStructures.version = lsOv.version;
+  }
+
   return bundle;
 }
 
@@ -877,7 +927,8 @@ function loadFromLegacyStorageKeys() {
     buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
     buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
     heroes: deepClone(BASELINE_HEROES),
-    weaponTypes: deepClone(BASELINE_WEAPON_TYPES)
+    weaponTypes: deepClone(BASELINE_WEAPON_TYPES),
+    linearStructures: deepClone(BASELINE_LINEAR_STRUCTURES)
   };
 
   // A. Studio draft (`kings_lands_studio_draft_v3` or legacy `kings_lands_studio_draft`)
@@ -1297,7 +1348,8 @@ function loadInitialBundle() {
       buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
       buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
       heroes: deepClone(BASELINE_HEROES),
-      weaponTypes: deepClone(BASELINE_WEAPON_TYPES)
+      weaponTypes: deepClone(BASELINE_WEAPON_TYPES),
+      linearStructures: deepClone(BASELINE_LINEAR_STRUCTURES)
     };
   }
 
@@ -1377,7 +1429,8 @@ const ENTRY_MAPS = [
   ['buildingSkins', null, 'skin'],
   ['heroes', 'heroes', 'hero'],
   ['heroes', 'prefabs', 'heroPrefab'],
-  ['weaponTypes', 'types', 'weaponType']
+  ['weaponTypes', 'types', 'weaponType'],
+  ['linearStructures', 'types', 'linearStructure']
 ];
 
 /** What differs between two bundles: section names ('unitsVisuals', 'buildingSkins', ...) and per-entry keys ('unit:swordsman', 'skin:barracks', ...). */
@@ -1576,7 +1629,8 @@ function getSnapshotObject(overrides = null) {
       buildingVisuals: deepClone(overrides?.buildingVisuals || b.buildingVisuals),
       buildingSkins: deepClone(overrides?.buildingSkins || b.buildingSkins),
       heroes: deepClone(overrides?.heroes || b.heroes),
-      weaponTypes: deepClone(overrides?.weaponTypes || b.weaponTypes)
+      weaponTypes: deepClone(overrides?.weaponTypes || b.weaponTypes),
+      linearStructures: deepClone(overrides?.linearStructures || b.linearStructures)
     }
   };
 }
@@ -2074,6 +2128,16 @@ export const dataRegistry = {
   deleteBuilding(id) {
     if (!id) return { ok: false, error: 'Building id is required' };
     const next = deepClone(ensureLoaded());
+    if (Object.keys(next.buildings.buildings || {}).length <= 1) {
+      return { ok: false, error: 'Cannot delete the last remaining building.' };
+    }
+    const usages = findBuildingUsages(id, next.buildings.buildings, next.linearStructures);
+    if (usages.length > 0) {
+      return {
+        ok: false,
+        error: `Cannot delete "${id}": still referenced by ${usages.slice(0, 3).join(', ')}${usages.length > 3 ? ` (+${usages.length - 3} more)` : ''}.`
+      };
+    }
     delete next.buildings.buildings?.[id];
     delete next.buildingSkins?.[id];
     return commitBundle(next, { reason: 'deleteBuilding' });
@@ -2133,6 +2197,38 @@ export const dataRegistry = {
       return { ok: false, error: 'Invalid weaponTypes payload' };
     }
     return dataRegistry.commitWorking({ weaponTypes: wtData }, { reason: 'saveWeaponTypes' });
+  },
+
+  // ---- Linear Structures ----
+  getLinearStructures() {
+    return checkout(ensureLoaded().linearStructures);
+  },
+  getLinearStructure(id) {
+    if (!id) return null;
+    const entry = ensureLoaded().linearStructures?.types?.[id];
+    return entry ? deepClone(entry) : null;
+  },
+  saveLinearStructures(lsData) {
+    if (!lsData || typeof lsData !== 'object' || typeof lsData.types !== 'object') {
+      return { ok: false, error: 'Invalid linearStructures payload' };
+    }
+    return dataRegistry.commitWorking({ linearStructures: lsData }, { reason: 'saveLinearStructures' });
+  },
+  saveLinearStructure(id, def) {
+    if (!id || !def) return { ok: false, error: 'Linear structure id and definition are required' };
+    const next = deepClone(ensureLoaded());
+    next.linearStructures = next.linearStructures || { version: 1, types: {} };
+    next.linearStructures.types[id] = { ...deepClone(def), id };
+    return commitBundle(next, { reason: 'saveLinearStructure' });
+  },
+  deleteLinearStructure(id) {
+    if (!id) return { ok: false, error: 'Linear structure id is required' };
+    const next = deepClone(ensureLoaded());
+    if (!next.linearStructures?.types?.[id]) {
+      return { ok: false, error: `Unknown linear structure "${id}"` };
+    }
+    delete next.linearStructures.types[id];
+    return commitBundle(next, { reason: 'deleteLinearStructure' });
   },
 
   // ---- Combined / Transactions / Snapshots / Lifecycle ----
@@ -2196,7 +2292,8 @@ export const dataRegistry = {
       buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
       buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
       heroes: deepClone(BASELINE_HEROES),
-      weaponTypes: deepClone(BASELINE_WEAPON_TYPES)
+      weaponTypes: deepClone(BASELINE_WEAPON_TYPES),
+      linearStructures: deepClone(BASELINE_LINEAR_STRUCTURES)
     };
   },
   /**
@@ -2211,13 +2308,20 @@ export const dataRegistry = {
     return _simSnapshotCache.snap;
   },
   /**
-   * Live, READ-ONLY references to the sections the sim helpers read ({ unitStats, buildings, unitsVisuals, heroes, weaponTypes }).
+   * Live, READ-ONLY references to the sections the sim helpers read ({ unitStats, buildings, unitsVisuals, heroes, weaponTypes, linearStructures }).
    * No cloning: the main thread binds simConfig to this (setSimDataSource) so HUD code always sees current data.
    * Never mutate what it returns.
    */
   getSimView() {
     const b = ensureLoaded();
-    return { unitStats: b.unitStats, buildings: b.buildings, unitsVisuals: b.unitsVisuals, heroes: b.heroes, weaponTypes: b.weaponTypes };
+    return {
+      unitStats: b.unitStats,
+      buildings: b.buildings,
+      unitsVisuals: b.unitsVisuals,
+      heroes: b.heroes,
+      weaponTypes: b.weaponTypes,
+      linearStructures: b.linearStructures
+    };
   },
   /** Shipped engine configuration (not editable in the labs). */
   getEngineConfig() {
@@ -2299,7 +2403,8 @@ export const dataRegistry = {
       buildingVisuals: deepClone(data.buildingVisuals || BASELINE_BUILDING_VISUALS),
       buildingSkins: deepClone(data.buildingSkins || BASELINE_BUILDING_SKINS),
       heroes: deepClone(data.heroes),
-      weaponTypes: deepClone(data.weaponTypes || BASELINE_WEAPON_TYPES)
+      weaponTypes: deepClone(data.weaponTypes || BASELINE_WEAPON_TYPES),
+      linearStructures: deepClone(data.linearStructures || BASELINE_LINEAR_STRUCTURES)
     };
     return commitBundle(next, { reason, persist });
   },
@@ -2316,7 +2421,8 @@ export const dataRegistry = {
       buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
       buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
       heroes: deepClone(BASELINE_HEROES),
-      weaponTypes: deepClone(BASELINE_WEAPON_TYPES)
+      weaponTypes: deepClone(BASELINE_WEAPON_TYPES),
+      linearStructures: deepClone(BASELINE_LINEAR_STRUCTURES)
     };
     _notice = 'Defaults restored';
     return commitBundle(fresh, { reason: 'resetToDefaults', persist: false, syncFromStats: true });

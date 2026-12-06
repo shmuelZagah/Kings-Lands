@@ -113,7 +113,7 @@ export function applyStudioRig(unit, rig) {
 
 /**
  * Builds a Studio-compatible `unitsData` object where each building in `buildingsData.buildings`
- * (excluding `citadel_slot`) is represented as an articulated 3D hierarchy for `ModelFactory` & `Animator3D`.
+ * (including `structurePiece` buildings) is represented as an articulated 3D hierarchy for `ModelFactory` & `Animator3D`.
  */
 export function buildBuildingsStudioViewData(
   buildingsData = null,
@@ -125,7 +125,7 @@ export function buildBuildingsStudioViewData(
   const bMap = effBuildingsData?.buildings || {};
 
   for (const [bId, bDef] of Object.entries(bMap)) {
-    if (bId === 'citadel_slot') continue;
+    if (!bDef) continue;
     const r = Math.min(3.2, Math.max(1.6, (Number(bDef.footprintRadiusMeters) || 5) * 0.35));
     const isTower = bId === 'watchtower' || bId === 'ballista_tower';
     const isBallistaTower = bId === 'ballista_tower';

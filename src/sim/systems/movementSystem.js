@@ -214,19 +214,26 @@ export const UnitPhysicsProfile = Object.freeze({
 });
 
 export class MovementSystem {
-  constructor({ navGrid, spatialHash, astar, flowFieldManager, moraleStaminaSystem = null }) {
+  constructor({ navGrid, spatialHash, astar, flowFieldManager, moraleStaminaSystem = null, structureNavGraph = null }) {
     this.navGrid = navGrid;
     this.spatialHash = spatialHash;
     this.astar = astar;
     this.flowFieldManager = flowFieldManager;
     this.moraleStaminaSystem = moraleStaminaSystem;
+    this.structureNavGraph = structureNavGraph;
     this._nextAltGroupId = 1;
     this.combatSystem = new UnitCombatSystem(spatialHash, navGrid);
     this.collisionSystem = new UnitCollisionSystem(
       spatialHash,
       navGrid,
-      (unitTypeIdx) => this.getPhysicsProfile(unitTypeIdx)
+      (unitTypeIdx) => this.getPhysicsProfile(unitTypeIdx),
+      this.structureNavGraph
     );
+  }
+
+  setStructureNavGraph(graph) {
+    this.structureNavGraph = graph || null;
+    this.collisionSystem?.setStructureNavGraph?.(this.structureNavGraph);
   }
 
   getPhysicsProfile(unitTypeIdxOrObj, unitTypeKey = null, activeLoadoutIdx = 0) {
@@ -303,6 +310,12 @@ export class MovementSystem {
       ? options.patrolWaypoints
       : null;
     const gameState = options.gameState || null;
+    const sng = this.structureNavGraph || gameState?.structureNavGraph || null;
+    if (sng) {
+      if (gameState?.constructionSystem) sng.ensureUpToDate(gameState.constructionSystem);
+      SlotConstraints.structureNavGraph = sng;
+      SlotConstraints.constructionSystem = gameState?.constructionSystem || null;
+    }
     const targetEnemyCompanyId =
       options.targetEnemyCompanyId !== undefined && options.targetEnemyCompanyId !== null
         ? options.targetEnemyCompanyId | 0
@@ -453,7 +466,8 @@ export class MovementSystem {
           patrolWaypoints: companyPatrolWaypoints,
           forceQueue: hasPendingBuildOrGather,
           targetEnemyCompanyId,
-          targetEnemyBuildingId
+          targetEnemyBuildingId,
+          targetNavLayer: options.targetNavLayer || null
         },
         appendQueue,
         this.astar,
@@ -464,45 +478,71 @@ export class MovementSystem {
   }
 
   assignUnitAStarRoute(ent, targetXFx, targetZFx, comp = null, forceBypassBudget = false) {
-    // 1. Fast O(1) Company Route Inheritance: if the unit can see any waypoint of its company's centered path,
-    // inherit the remaining company corridor waypoints (through the bridge/gate center) with zero A* cost!
-    const compRoute = !ent.hasCombatTarget ? (comp?.fullRouteWaypoints || comp?.pathWaypoints) : null;
+    const sng = this.structureNavGraph || SlotConstraints.structureNavGraph || null;
+    if (sng && SlotConstraints.constructionSystem) {
+      sng.ensureUpToDate(SlotConstraints.constructionSystem);
+    }
+
+    const startLayer = ent.navLayer === 'wallTop' ? 'wallTop' : 'ground';
+    const goalLayer = comp?.targetNavLayer === 'wallTop'
+      ? 'wallTop'
+      : sng && sng.sortedNodeIds.length > 0 && sng.findWallTopNodeAtWorldFx(targetXFx, targetZFx)
+        ? 'wallTop'
+        : 'ground';
+    const involvesWallTop = Boolean(startLayer === 'wallTop' || goalLayer === 'wallTop');
+
+    // 1. Fast O(1) Company Route Inheritance (ground-only routes; multi-layer routes must climb/descend via accessPoints)
+    const compRoute = !ent.hasCombatTarget && !involvesWallTop ? (comp?.fullRouteWaypoints || comp?.pathWaypoints) : null;
     if (Array.isArray(compRoute) && compRoute.length > 0) {
-      const entGoalDist = fxHypot((targetXFx - ent.x) | 0, (targetZFx - ent.z) | 0);
-      const minIdx = Math.max(0, (comp?.pathIndex | 0) - 1);
-      for (let k = compRoute.length - 1; k >= minIdx; k--) {
-        const wp = compRoute[k];
-        const wpGoalDist = fxHypot((targetXFx - wp.xFx) | 0, (targetZFx - wp.zFx) | 0);
-        if (wpGoalDist + 512 >= entGoalDist) continue;
-        if (this.astar.hasClearLineWorldFx(ent.x, ent.z, wp.xFx, wp.zFx)) {
-          const inherited = compRoute.slice(k).map((p) => ({ xFx: p.xFx | 0, zFx: p.zFx | 0 }));
-          inherited.push({ xFx: targetXFx | 0, zFx: targetZFx | 0 });
-          ent.pathWaypoints = inherited;
-          ent.pathIndex = 0;
-          ent.isMoving = true;
-          return true;
+      const compHasLayerCross = compRoute.some((w) => w.navLayer === 'wallTop' || w.transitionToLayer);
+      if (!compHasLayerCross) {
+        const entGoalDist = fxHypot((targetXFx - ent.x) | 0, (targetZFx - ent.z) | 0);
+        const minIdx = Math.max(0, (comp?.pathIndex | 0) - 1);
+        for (let k = compRoute.length - 1; k >= minIdx; k--) {
+          const wp = compRoute[k];
+          const wpGoalDist = fxHypot((targetXFx - wp.xFx) | 0, (targetZFx - wp.zFx) | 0);
+          if (wpGoalDist + 512 >= entGoalDist) continue;
+          if (this.astar.hasClearLineWorldFx(ent.x, ent.z, wp.xFx, wp.zFx)) {
+            const inherited = compRoute.slice(k).map((p) => ({ xFx: p.xFx | 0, zFx: p.zFx | 0, navLayer: p.navLayer || 'ground' }));
+            inherited.push({ xFx: targetXFx | 0, zFx: targetZFx | 0, navLayer: 'ground' });
+            ent.pathWaypoints = inherited;
+            ent.pathIndex = 0;
+            ent._routeNavVer = sng ? (sng._builtVersion | 0) : 0;
+            ent.isMoving = true;
+            return true;
+          }
         }
       }
     }
 
-    // 2. Shared Regional Path Cache (8m x 8m buckets): if another unit in the same 2x2 tile area
-    // already computed a path to the same 2x2 goal area this tick, reuse it in O(1) time!
+    // 2. Shared Regional Path Cache (8m x 8m buckets)
     const stx = this.navGrid.worldFxToTileX(ent.x) >> 1;
     const stz = this.navGrid.worldFxToTileZ(ent.z) >> 1;
     const gtx = this.navGrid.worldFxToTileX(targetXFx) >> 1;
     const gtz = this.navGrid.worldFxToTileZ(targetZFx) >> 1;
     const prof = this.getPhysicsProfile(ent);
-    const planRadiusFx = ((prof.radiusFx | 0) + GROUND_PLAN_EXTRA_FX) | 0;   // hitbox gaps narrower than the body are closed for this walker
-    const cacheKey = `${stx}:${stz}:${gtx}:${gtz}:${prof.isCavalry ? 1 : 0}:${planRadiusFx}`;
+    const planRadiusFx = ((prof.radiusFx | 0) + GROUND_PLAN_EXTRA_FX) | 0;
+    const navVer = sng ? (sng._builtVersion | 0) : 0;
+    const cacheKey = `${stx}:${stz}:${gtx}:${gtz}:${prof.isCavalry ? 1 : 0}:${planRadiusFx}:${startLayer}:${goalLayer}:${navVer}:${ent.team | 0}`;
 
     if (this._tickRouteCache && this._tickRouteCache.has(cacheKey)) {
       const cached = this._tickRouteCache.get(cacheKey);
-      const cloned = cached.unreachable ? cached.slice() : cached.slice(0, Math.max(0, cached.length - 1));
-      if (cached.unreachable) cloned.unreachable = true;
-      else cloned.push({ xFx: targetXFx | 0, zFx: targetZFx | 0 });
+      const cloned = cached.unreachable
+        ? cached.map((w) => ({ ...w }))
+        : cached.slice(0, Math.max(0, cached.length - 1)).map((w) => ({ ...w }));
+      if (cached.unreachable) {
+        cloned.unreachable = true;
+      } else {
+        const lastCached = cached[cached.length - 1];
+        const finalGoal = goalLayer === 'wallTop' && sng
+          ? sng.clampPointToWallTopFx(targetXFx, targetZFx, lastCached?.xFx ?? ent.x, lastCached?.zFx ?? ent.z)
+          : { xFx: targetXFx | 0, zFx: targetZFx | 0 };
+        cloned.push({ xFx: finalGoal.xFx, zFx: finalGoal.zFx, navLayer: goalLayer });
+      }
       ent.routeUnreachable = cached.unreachable ? 1 : 0;
       ent.pathWaypoints = cloned;
       ent.pathIndex = 0;
+      ent._routeNavVer = navVer;
       ent.isMoving = true;
       return true;
     }
@@ -510,17 +550,45 @@ export class MovementSystem {
     if (!forceBypassBudget && (this._unitAStarBudget | 0) <= 0) return false;
     this._unitAStarBudget = (this._unitAStarBudget - 1) | 0;
 
-    const waypoints = this.astar.findPath(ent.x, ent.z, targetXFx, targetZFx, {
-      isCavalry: prof.isCavalry,
-      radiusFx: planRadiusFx,
-      maxIterations: 16384
-    });
+    let waypoints;
+    if (involvesWallTop && sng) {
+      const route = sng.planLayerRoute({
+        startXFx: ent.x,
+        startZFx: ent.z,
+        startLayer,
+        goalXFx: targetXFx,
+        goalZFx: targetZFx,
+        goalLayer,
+        team: ent.team,
+        astar: this.astar,
+        navGrid: this.navGrid,
+        radiusFx: planRadiusFx,
+        isCavalry: prof.isCavalry,
+        maxIterations: 16384
+      });
+      waypoints = route.waypoints || [{ xFx: ent.x, zFx: ent.z, navLayer: startLayer }];
+      if (!route.ok || route.unreachable) {
+        waypoints.unreachable = true;
+        if (involvesWallTop) {
+          ent.targetX = ent.x;
+          ent.targetZ = ent.z;
+        }
+      }
+    } else {
+      waypoints = this.astar.findPath(ent.x, ent.z, targetXFx, targetZFx, {
+        isCavalry: prof.isCavalry,
+        radiusFx: planRadiusFx,
+        maxIterations: 16384
+      });
+    }
+
     if (this._tickRouteCache && waypoints && waypoints.length > 0) {
       this._tickRouteCache.set(cacheKey, waypoints);
     }
     ent.routeUnreachable = waypoints && waypoints.unreachable ? 1 : 0;
     ent.pathWaypoints = waypoints;
     ent.pathIndex = 0;
+    ent._routeNavVer = navVer;
     ent.isMoving = true;
     return true;
   }
@@ -705,6 +773,13 @@ export class MovementSystem {
     const companies = gameState.companies;
     const entitiesMap = gameState.entities;
     if (!companies) return;
+
+    const sng = this.structureNavGraph || gameState.structureNavGraph || null;
+    if (sng && gameState.constructionSystem) {
+      sng.ensureUpToDate(gameState.constructionSystem);
+    }
+    SlotConstraints.structureNavGraph = sng;
+    SlotConstraints.constructionSystem = gameState.constructionSystem || null;
 
     const companyIds = Array.from(companies.keys()).sort((a, b) => a - b);
 
@@ -943,27 +1018,84 @@ export class MovementSystem {
         }
       }
 
+      const curNavVer = gameState.constructionSystem ? (gameState.constructionSystem.structureNavVersion | 0) : 0;
+      const compUsesWallTop = Boolean(
+        comp.anchorNavLayer === 'wallTop' ||
+        comp.targetNavLayer === 'wallTop' ||
+        (Array.isArray(comp.pathWaypoints) && comp.pathWaypoints.some((w) => w.navLayer === 'wallTop' || w.transitionToLayer))
+      );
+      if (compUsesWallTop && (comp._routeNavVer | 0) !== curNavVer && sng) {
+        const replanned = sng.planLayerRoute({
+          startXFx: comp.anchorXFx,
+          startZFx: comp.anchorZFx,
+          startLayer: comp.anchorNavLayer === 'wallTop' ? 'wallTop' : 'ground',
+          goalXFx: comp.targetXFx,
+          goalZFx: comp.targetZFx,
+          goalLayer: comp.targetNavLayer === 'wallTop' ? 'wallTop' : 'ground',
+          team: comp.team,
+          astar: this.astar,
+          navGrid: this.navGrid,
+          radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0,
+          isCavalry: comp.isCavalry
+        });
+        comp._routeNavVer = curNavVer;
+        if (replanned.ok && replanned.waypoints.length > 0) {
+          comp.pathWaypoints = replanned.waypoints;
+          comp.fullRouteWaypoints = replanned.waypoints.slice();
+          comp.pathIndex = 0;
+        } else {
+          comp.pathWaypoints = [{ xFx: comp.anchorXFx, zFx: comp.anchorZFx, navLayer: comp.anchorNavLayer }];
+          comp.pathWaypoints.unreachable = true;
+          comp.fullRouteWaypoints = comp.pathWaypoints.slice();
+          comp.targetXFx = comp.anchorXFx;
+          comp.targetZFx = comp.anchorZFx;
+          comp.pathIndex = 0;
+        }
+        for (let m = 0; m < comp.memberIds.length; m++) {
+          const mEnt = entitiesMap.get(comp.memberIds[m]);
+          if (mEnt && mEnt.hp > 0) {
+            mEnt.pathWaypoints = null;
+            mEnt.pathIndex = 0;
+            mEnt._routeNavVer = curNavVer;
+          }
+        }
+      }
+
       let steerXFx = comp.targetXFx;
       let steerZFx = comp.targetZFx;
+      let activeAccessBuildingId = -1;
 
       if (Array.isArray(comp.pathWaypoints) && comp.pathIndex < comp.pathWaypoints.length) {
-        const ringedWp = (w) =>
-          this.collisionSystem.clampPointOutsideBuildingsFx(
+        const ringedWp = (w) => {
+          if (w.navLayer === 'wallTop' || w.accessBuildingId) {
+            return { xFx: w.xFx | 0, zFx: w.zFx | 0 };
+          }
+          return this.collisionSystem.clampPointOutsideBuildingsFx(
             w.xFx | 0,
             w.zFx | 0,
             1700,
             gameState.constructionSystem?.buildings,
             gameState.constructionSystem?.sortedBuildingIds,
-            comp.doorPassBuildingId | 0 || -1
+            comp.doorPassBuildingId | 0 || -1,
+            comp.anchorNavLayer
           );
-        const wp = ringedWp(comp.pathWaypoints[comp.pathIndex]);
+        };
+        const rawWp = comp.pathWaypoints[comp.pathIndex];
+        const wp = ringedWp(rawWp);
         const wpDist = fxHypot(wp.xFx - comp.anchorXFx, wp.zFx - comp.anchorZFx);
-        if (wpDist <= anchorSpeedFx + 1536 && comp.pathIndex < comp.pathWaypoints.length - 1) {
-          comp.pathIndex = (comp.pathIndex + 1) | 0;
+        if (wpDist <= anchorSpeedFx + 1536) {
+          if (rawWp.transitionToLayer) {
+            comp.anchorNavLayer = rawWp.transitionToLayer;
+          }
+          if (comp.pathIndex < comp.pathWaypoints.length - 1) {
+            comp.pathIndex = (comp.pathIndex + 1) | 0;
+          }
         }
-        const activeWp = ringedWp(comp.pathWaypoints[comp.pathIndex]);
+        const activeRawWp = comp.pathWaypoints[comp.pathIndex];
+        const activeWp = ringedWp(activeRawWp);
         steerXFx = activeWp.xFx;
         steerZFx = activeWp.zFx;
+        activeAccessBuildingId = activeRawWp.accessBuildingId | 0 || -1;
       }
 
       const dxGoal = (comp.targetXFx - comp.anchorXFx) | 0;
@@ -978,6 +1110,11 @@ export class MovementSystem {
         }
         comp.anchorXFx = comp.targetXFx;
         comp.anchorZFx = comp.targetZFx;
+        if (comp.targetNavLayer === 'wallTop' && sng?.isPointOnWallTopFx(comp.anchorXFx, comp.anchorZFx)) {
+          comp.anchorNavLayer = 'wallTop';
+        } else if (comp.targetNavLayer === 'ground') {
+          comp.anchorNavLayer = 'ground';
+        }
         comp.facingDir = comp.desiredFacingDir;
 
         if (comp.orderType === CompanyOrderType.PATROL && comp.patrolWaypoints.length >= 2) {
@@ -1051,6 +1188,9 @@ export class MovementSystem {
         if (distSteer > 0) {
           const rawDirX = mulDiv(dxSteer, FX_ONE, distSteer);
           const rawDirZ = mulDiv(dzSteer, FX_ONE, distSteer);
+          const anchorIgnoreBldId = activeAccessBuildingId > 0
+            ? activeAccessBuildingId
+            : (comp.targetEnemyBuildingId > 0 ? comp.targetEnemyBuildingId : ((comp.doorPassBuildingId | 0) > 0 ? comp.doorPassBuildingId : -1));
           const bldSteer = this.collisionSystem.computeBuildingAvoidanceSteerFx(
             comp.anchorXFx,
             comp.anchorZFx,
@@ -1060,7 +1200,8 @@ export class MovementSystem {
             distSteer,
             gameState.constructionSystem?.buildings,
             gameState.constructionSystem?.sortedBuildingIds,
-            comp.targetEnemyBuildingId > 0 ? comp.targetEnemyBuildingId : ((comp.doorPassBuildingId | 0) > 0 ? comp.doorPassBuildingId : -1)
+            anchorIgnoreBldId,
+            comp.anchorNavLayer
           );
 
           const marchAngle = fxAtan2(bldSteer.vzFx, bldSteer.vxFx);
@@ -1140,16 +1281,25 @@ export class MovementSystem {
 
           const stepX = mulDiv(effectiveAnchorSpeedFx, bldSteer.vxFx, FX_ONE);
           const stepZ = mulDiv(effectiveAnchorSpeedFx, bldSteer.vzFx, FX_ONE);
-          const clampedAnchor = this.collisionSystem.clampPointOutsideBuildingsFx(
-            (comp.anchorXFx + stepX) | 0,
-            (comp.anchorZFx + stepZ) | 0,
-            1536,
-            gameState.constructionSystem?.buildings,
-            gameState.constructionSystem?.sortedBuildingIds,
-            comp.doorPassBuildingId | 0 || -1
-          );
-          comp.anchorXFx = clampedAnchor.xFx;
-          comp.anchorZFx = clampedAnchor.zFx;
+          const rawNextAx = (comp.anchorXFx + stepX) | 0;
+          const rawNextAz = (comp.anchorZFx + stepZ) | 0;
+          if (comp.anchorNavLayer === 'wallTop' && sng && activeAccessBuildingId <= 0) {
+            const clampedTop = sng.clampPointToWallTopFx(rawNextAx, rawNextAz, comp.anchorXFx, comp.anchorZFx);
+            comp.anchorXFx = clampedTop.xFx;
+            comp.anchorZFx = clampedTop.zFx;
+          } else {
+            const clampedAnchor = this.collisionSystem.clampPointOutsideBuildingsFx(
+              rawNextAx,
+              rawNextAz,
+              1536,
+              gameState.constructionSystem?.buildings,
+              gameState.constructionSystem?.sortedBuildingIds,
+              activeAccessBuildingId > 0 ? activeAccessBuildingId : ((comp.doorPassBuildingId | 0) || -1),
+              comp.anchorNavLayer
+            );
+            comp.anchorXFx = clampedAnchor.xFx;
+            comp.anchorZFx = clampedAnchor.zFx;
+          }
           comp.anchorMovedThisTick = true;
 
           if (prof.canCharge && comp.isRunning && (comp.staminaPermille | 0) > 0) {

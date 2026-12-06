@@ -413,7 +413,6 @@
   ],
   "buildings.buildings": [
     "citadel",
-    "citadel_slot",
     "gathering_camp",
     "house",
     "barracks",

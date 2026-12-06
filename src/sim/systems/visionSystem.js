@@ -136,7 +136,7 @@ export class VisionSystem {
     if (buildings) {
       for (let i = 0; i < bIds.length; i++) {
         const b = buildings.get(bIds[i]);
-        if (!b || b.isDestroyed || b.hp <= 0 || b.type === "citadel_slot") continue;
+        if (!b || b.isDestroyed || b.hp <= 0) continue;
         const bx = b.xFx / FX_ONE;
         const bz = b.zFx / FX_ONE;
         const radM = Math.max(2.5, (b.footprintRadiusMeters || 4) - 0.5);
@@ -352,7 +352,7 @@ export class VisionSystem {
     if (buildings) {
       for (let i = 0; i < bIds.length; i++) {
         const b = buildings.get(bIds[i]);
-        if (!b || b.isDestroyed || b.hp <= 0 || b.type === "citadel_slot") continue;
+        if (!b || b.isDestroyed || b.hp <= 0) continue;
         const bAllied = gameState.areTeamsAllied ? gameState.areTeamsAllied(b.team, this.playerTeam) : b.team === this.playerTeam;
         if (!bAllied) continue;
 

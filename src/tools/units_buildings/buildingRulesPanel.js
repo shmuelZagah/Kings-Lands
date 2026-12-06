@@ -42,7 +42,7 @@ export function renderBuildingRulesHtml(bDef, buildingId, buildingsData, ui = {}
   const categories = normalizeCategories(buildingsData?.buildingCategories);
   const requires = normalizeRequires(bDef.requires);
   const reqIdx = Math.min(Math.max(0, ui.reqIdx | 0), Math.max(0, requires.length - 1));
-  const others = Object.values(defs).filter((d) => d && d.id !== buildingId && d.id !== 'citadel_slot');
+  const others = Object.values(defs).filter((d) => d && d.id !== buildingId);
   const abilities = getBuildingAbilities(bDef);
   const freeTypes = Object.keys(ABILITY_TYPES).filter((t) => !abilities.some((a) => a.type === t));
   const enter = canGarrison(bDef);
@@ -206,7 +206,7 @@ export function bindBuildingRulesPanel(root, ctx) {
   }));
   root.querySelector('[data-rule-req-add]')?.addEventListener('click', () => withReq((list) => {
     const self = ctx.getBuildingId();
-    const first = Object.values(data().buildings || {}).find((d) => d && d.id !== self && d.id !== 'citadel_slot' && !list.some((r) => r.building === d.id));
+    const first = Object.values(data().buildings || {}).find((d) => d && d.id !== self && !list.some((r) => r.building === d.id));
     if (!first) return;
     list.push({ building: first.id, level: 1 });
     ctx.ui.reqIdx = list.length - 1;

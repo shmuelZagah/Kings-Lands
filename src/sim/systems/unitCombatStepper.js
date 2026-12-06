@@ -371,6 +371,8 @@ export const unitCombatStepperMethods = {
     const unitMomentum = ent.chargeMomentumPermille | 0;
     const hasActiveChargeMomentum = unitMomentum >= 250;
 
+    // Future height-advantage extension point: units on `ent.navLayer === 'wallTop'`
+    // (or elevated above their target) may apply range/damage modifiers here when enabled.
     let unitAttackRangeFx = hasAmmoForRanged
       ? (ent.attackRangeFx || prof.attackRangeFx) | 0
       : ((ent.isHero ? (ent.meleeAttackRangeFx || ent.attackRangeFx) : 0) || prof.meleeAttackRangeFx || ent.attackRangeFx || prof.attackRangeFx) | 0;
@@ -421,7 +423,7 @@ export const unitCombatStepperMethods = {
     } else if ((ent.windupTicks | 0) > 0) {
       if ((ent.windupBuildingId | 0) > 0) {
         const bld = gameState.constructionSystem?.buildings?.get(ent.windupBuildingId | 0);
-        if (!bld || bld.isDestroyed || bld.type === 'citadel_slot' || bld.hp <= 0) {
+        if (!bld || bld.isDestroyed || bld.hp <= 0) {
           ent.windupTicks = 0;
           ent.windupBuildingId = -1;
         } else {
@@ -606,7 +608,6 @@ export const unitCombatStepperMethods = {
       if (
         targetBld &&
         !targetBld.isDestroyed &&
-        targetBld.type !== 'citadel_slot' &&
         targetBld.hp > 0 &&
         targetBld.team !== ent.team
       ) {

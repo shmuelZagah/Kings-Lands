@@ -21,7 +21,7 @@ export function resolveTargetCompanies(gameState, team, companyIds) {
 export function applyHalfDamageCheat(gameState, team = 1, buildingId = null) {
   if (buildingId) {
     const b = gameState.constructionSystem.buildings.get(buildingId | 0);
-    if (b && b.hp > 0 && b.type !== 'citadel_slot') {
+    if (b && b.hp > 0) {
       b.hp = Math.max(25, (b.hp >> 1) | 0);
     }
     return;
@@ -29,7 +29,7 @@ export function applyHalfDamageCheat(gameState, team = 1, buildingId = null) {
   const bIds = gameState.constructionSystem.sortedBuildingIds;
   for (let i = 0; i < bIds.length; i++) {
     const b = gameState.constructionSystem.buildings.get(bIds[i]);
-    if (b && b.team === (team | 0) && b.isCompleted && b.hp > 0 && b.type !== 'citadel_slot') {
+    if (b && b.team === (team | 0) && b.isCompleted && b.hp > 0) {
       b.hp = Math.max(25, (b.hp >> 1) | 0);
     }
   }
@@ -297,7 +297,7 @@ export function processSimCommands(gameState, commands) {
           const blds = gameState.constructionSystem?.buildings;
           if (blds) {
             for (const b of blds.values()) {
-              if (!b || b.isDestroyed || b.team !== targetTeam || b.type === 'citadel_slot' || b.hp <= 0) continue;
+              if (!b || b.isDestroyed || b.team !== targetTeam || b.hp <= 0) continue;
               const hitRadFx = Math.round(((b.footprintRadiusMeters || 4) + 3.2) * FX_ONE);
               if (fxHypot((b.xFx - startX) | 0, (b.zFx - startZ) | 0) <= hitRadFx) {
                 if (!b.isCompleted || b.hp < b.maxHp) {
@@ -391,6 +391,7 @@ export function processSimCommands(gameState, commands) {
             payload.targetEnemyBuildingId !== undefined && payload.targetEnemyBuildingId !== null
               ? payload.targetEnemyBuildingId | 0
               : -1,
+          targetNavLayer: payload.targetNavLayer || null,
           gameState
         }
       );
@@ -513,6 +514,82 @@ export function processSimCommands(gameState, commands) {
         workerCompanyIds: payload.workerCompanyIds || [],
         queueBuild: Boolean(payload.queue),
         instantComplete: false,
+        gameState
+      });
+    } else if (type === CommandTypes.PLACE_LINEAR_STRUCTURE) {
+      const targetTeam = (payload.team | 0) || 1;
+      let workerCompanyIds = Array.isArray(payload.workerCompanyIds) ? payload.workerCompanyIds : [];
+      if (workerCompanyIds.length === 0 && payload.autoPickWorker) {
+        const teamWorkers = [];
+        for (const comp of gameState.companies.values()) {
+          if (comp && comp.team === targetTeam && comp.unitType === 'worker' && comp.memberIds.length > 0) {
+            teamWorkers.push(comp.id | 0);
+          }
+        }
+        teamWorkers.sort((a, b) => a - b);
+        workerCompanyIds = teamWorkers;
+      }
+      gameState.constructionSystem.placeLinearStructure({
+        typeId: payload.typeId,
+        team: targetTeam,
+        startXFx: payload.startXFx | 0,
+        startZFx: payload.startZFx | 0,
+        endXFx: payload.endXFx | 0,
+        endZFx: payload.endZFx | 0,
+        startAnchorBuildingId: payload.startAnchorBuildingId !== undefined && payload.startAnchorBuildingId !== null ? payload.startAnchorBuildingId | 0 : null,
+        endAnchorBuildingId: payload.endAnchorBuildingId !== undefined && payload.endAnchorBuildingId !== null ? payload.endAnchorBuildingId | 0 : null,
+        placeEndAnchorIfMissing: payload.placeEndAnchorIfMissing !== undefined ? Boolean(payload.placeEndAnchorIfMissing) : true,
+        workerCompanyIds,
+        queueBuild: Boolean(payload.queue),
+        instantComplete: Boolean(payload.instantComplete),
+        gameState
+      });
+    } else if (type === CommandTypes.REBUILD_SPAN_GAP) {
+      const targetTeam = (payload.team | 0) || 1;
+      let workerCompanyIds = Array.isArray(payload.workerCompanyIds) ? payload.workerCompanyIds : [];
+      if (workerCompanyIds.length === 0 && payload.autoPickWorker) {
+        const teamWorkers = [];
+        for (const comp of gameState.companies.values()) {
+          if (comp && comp.team === targetTeam && comp.unitType === 'worker' && comp.memberIds.length > 0) {
+            teamWorkers.push(comp.id | 0);
+          }
+        }
+        teamWorkers.sort((a, b) => a - b);
+        workerCompanyIds = teamWorkers;
+      }
+      gameState.constructionSystem.rebuildSpanGap({
+        team: targetTeam,
+        spanId: payload.spanId | 0,
+        slotIndex: payload.slotIndex | 0,
+        workerCompanyIds,
+        queueBuild: Boolean(payload.queue),
+        instantComplete: Boolean(payload.instantComplete),
+        gameState
+      });
+    } else if (type === CommandTypes.BUILD_IN_SLOT) {
+      const slotTeam = (payload.team | 0) || 1;
+      const targetDef = gameState.constructionSystem.buildingDefs?.[payload.buildingType];
+      if (targetDef && unmetRequirements(targetDef, gameState.constructionSystem.buildings.values(), slotTeam, gameState.constructionSystem.buildingDefs).length) continue;
+      let workerCompanyIds = Array.isArray(payload.workerCompanyIds) ? payload.workerCompanyIds : [];
+      if (workerCompanyIds.length === 0 && payload.autoPickWorker) {
+        const teamWorkers = [];
+        for (const comp of gameState.companies.values()) {
+          if (comp && comp.team === slotTeam && comp.unitType === 'worker' && comp.memberIds.length > 0) {
+            teamWorkers.push(comp.id | 0);
+          }
+        }
+        teamWorkers.sort((a, b) => a - b);
+        workerCompanyIds = teamWorkers;
+      }
+      gameState.constructionSystem.buildInSlot({
+        team: slotTeam,
+        hostBuildingId: payload.hostBuildingId | 0,
+        slotId: payload.slotId,
+        slotIndex: payload.slotIndex | 0,
+        buildingType: payload.buildingType,
+        workerCompanyIds,
+        queueBuild: Boolean(payload.queue),
+        instantComplete: Boolean(payload.instantComplete),
         gameState
       });
     } else if (type === CommandTypes.ASSIGN_BUILDERS) {

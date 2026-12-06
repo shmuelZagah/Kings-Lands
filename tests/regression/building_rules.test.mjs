@@ -89,7 +89,7 @@ import { CommandTypes } from '../../src/core/commandBus.js';
 
 function place(gs, type, team = 1) {
   const before = gs.constructionSystem.buildings.size;
-  gs.processCommands([{ type: CommandTypes.PLACE_BUILDING, payload: { buildingType: type, team, xFx: 2000 * 1024, zFx: 2000 * 1024 + before * 20 * 1024, facingDir: 256, workerCompanyIds: [] } }]);
+  gs.processCommands([{ type: CommandTypes.PLACE_BUILDING, payload: { buildingType: type, team, xFx: 2000 * 1024, zFx: 2280 * 1024 + before * 20 * 1024, facingDir: 256, workerCompanyIds: [] } }]);
   return gs.constructionSystem.buildings.size - before;
 }
 

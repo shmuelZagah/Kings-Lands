@@ -401,7 +401,6 @@ export const ballisticAndDamageMethods = {
           if (
             !b ||
             b.isDestroyed ||
-            b.type === 'citadel_slot' ||
             b.hp <= 0 ||
             (gameState.areTeamsAllied ? gameState.areTeamsAllied(b.team, proj.shooterTeam) : b.team === proj.shooterTeam)
           ) {

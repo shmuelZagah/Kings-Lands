@@ -53,6 +53,21 @@ import {
   renderWeaponsLeftListHtml,
   renderWeaponsRightInspectorHtml
 } from './weaponsTabRenderer.js';
+import {
+  renderAddonsLeftListHtml,
+  renderAddonsRightInspectorHtml
+} from './addonsTabRenderer.js';
+import {
+  renderLinearStructuresLeftListHtml,
+  renderLinearStructuresRightInspectorHtml
+} from './linearStructuresTabRenderer.js';
+import { getCircleSlots, normalizeTags, resolveSlotPositionMeters } from '../../data/slotRules.js';
+import {
+  computeStretchSpanLayoutFx,
+  computeSingleStretchLayoutFx,
+  normalizeAccessPoints
+} from '../../data/linearStructureRules.js';
+import { ANGLE_MASK, ANGLE_STEPS, FX_ONE } from '../../core/fx.js';
 
 function setNestedField(obj, pathStr, val) {
   const parts = String(pathStr).split('.');
@@ -84,11 +99,15 @@ export class UnitsBuildingsLabApp {
     this.activeTab =
       options.initialTab === 'buildings'
         ? 'buildings'
-        : options.initialTab === 'weapons'
-          ? 'weapons'
-          : options.initialTab === 'simulation'
-            ? 'simulation'
-            : 'units';
+        : options.initialTab === 'addons'
+          ? 'addons'
+          : options.initialTab === 'linearStructures'
+            ? 'linearStructures'
+            : options.initialTab === 'weapons'
+              ? 'weapons'
+              : options.initialTab === 'simulation'
+                ? 'simulation'
+                : 'units';
     this.selectedUnitId =
       options.initialUnitId && this.stateManager.unitStatsData.units[options.initialUnitId]
         ? options.initialUnitId
@@ -103,6 +122,12 @@ export class UnitsBuildingsLabApp {
         : Object.keys(this.stateManager.weaponTypesData?.types || {})[0] || 'melee_one_hand';
     this.selectedWeaponPreviewSkinId = null;
     this.weaponDeleteError = '';
+    this.selectedLinearStructureId =
+      options.initialLinearStructureId && this.stateManager.linearStructuresData?.types?.[options.initialLinearStructureId]
+        ? options.initialLinearStructureId
+        : Object.keys(this.stateManager.linearStructuresData?.types || {})[0] || '';
+    this.lsDeleteError = '';
+    this.lsTagBuildingId = null;
 
     this.activeLoadoutId = options.initialLoadoutIdx === 1 ? 'loadout2' : MAIN_LOADOUT;
     this.activeUnitAnim = options.initialAnim || 'idle';
@@ -193,6 +218,16 @@ export class UnitsBuildingsLabApp {
               }">
                 🏰 Buildings
               </button>
+              <button type="button" id="ub-tab-addons" class="rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
+                this.activeTab === 'addons' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
+              }">
+                🧩 Add-ons
+              </button>
+              <button type="button" id="ub-tab-linear-structures" class="rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
+                this.activeTab === 'linearStructures' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
+              }">
+                📏 Linear Structures
+              </button>
               <button type="button" id="ub-tab-weapons" class="rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
                 this.activeTab === 'weapons' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
               }">
@@ -267,6 +302,23 @@ export class UnitsBuildingsLabApp {
       this._syncTabButtons();
       this._renderWorkspace();
     });
+    this.rootContainer.querySelector('#ub-tab-addons')?.addEventListener('click', () => {
+      this.activeTab = 'addons';
+      if (!this.stateManager.buildingsData.buildings?.[this.selectedBuildingId]) {
+        this.selectedBuildingId = getFirstBuildingId(this.stateManager.buildingsData);
+      }
+      this._syncTabButtons();
+      this._renderWorkspace({ preserveCamera: false });
+    });
+    this.rootContainer.querySelector('#ub-tab-linear-structures')?.addEventListener('click', () => {
+      this.activeTab = 'linearStructures';
+      this.lsDeleteError = '';
+      if (!this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId]) {
+        this.selectedLinearStructureId = Object.keys(this.stateManager.linearStructuresData?.types || {})[0] || '';
+      }
+      this._syncTabButtons();
+      this._renderWorkspace({ preserveCamera: false });
+    });
     this.rootContainer.querySelector('#ub-tab-weapons')?.addEventListener('click', () => {
       this.activeTab = 'weapons';
       this.weaponDeleteError = '';
@@ -320,11 +372,20 @@ export class UnitsBuildingsLabApp {
 
   _openContextualAnimationLab(opts = {}) {
     this.stateManager.saveAll();
-    if (this.activeTab === 'buildings') {
+    if (this.activeTab === 'buildings' || this.activeTab === 'addons') {
       this.onOpenAnimationLab?.({
         contextualBuildingId: this.selectedBuildingId,
         initialCategory: 'buildings',
         initialUnitId: this.selectedBuildingId,
+        ...(opts.initialInspectorTab ? { initialInspectorTab: opts.initialInspectorTab } : {})
+      });
+    } else if (this.activeTab === 'linearStructures') {
+      const st = this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId];
+      const targetBid = opts.buildingId || st?.segmentBuildingId || st?.anchors?.defaultAnchorBuildingId || this.selectedBuildingId;
+      this.onOpenAnimationLab?.({
+        contextualBuildingId: targetBid,
+        initialCategory: 'buildings',
+        initialUnitId: targetBid,
         ...(opts.initialInspectorTab ? { initialInspectorTab: opts.initialInspectorTab } : {})
       });
     } else {
@@ -349,6 +410,8 @@ export class UnitsBuildingsLabApp {
     this.rootContainer.querySelector('#ub-btn-open-studio')?.classList.toggle('hidden', this.activeTab === 'weapons');
     const bU = this.rootContainer.querySelector('#ub-tab-units');
     const bB = this.rootContainer.querySelector('#ub-tab-buildings');
+    const bA = this.rootContainer.querySelector('#ub-tab-addons');
+    const bL = this.rootContainer.querySelector('#ub-tab-linear-structures');
     const bW = this.rootContainer.querySelector('#ub-tab-weapons');
     const bS = this.rootContainer.querySelector('#ub-tab-simulation');
     if (bU) {
@@ -359,6 +422,16 @@ export class UnitsBuildingsLabApp {
     if (bB) {
       bB.className = `rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
         this.activeTab === 'buildings' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
+      }`;
+    }
+    if (bA) {
+      bA.className = `rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
+        this.activeTab === 'addons' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
+      }`;
+    }
+    if (bL) {
+      bL.className = `rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
+        this.activeTab === 'linearStructures' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
       }`;
     }
     if (bW) {
@@ -433,7 +506,7 @@ export class UnitsBuildingsLabApp {
       'wheel',
       (e) => {
         e.preventDefault();
-        this.camDist = Math.max(1.8, Math.min(34, this.camDist + (e.deltaY > 0 ? 0.9 : -0.9)));
+        this.camDist = Math.max(1.8, Math.min(72, this.camDist + (e.deltaY > 0 ? 1.2 : -1.2)));
         this._updateCameraOrbit();
       },
       { passive: false }
@@ -491,6 +564,28 @@ export class UnitsBuildingsLabApp {
         this.fpState || (this.fpState = { selectedFirePointId: null })
       );
       this._bindBuildingsEvents();
+      this._spawnPreview3D({ preserveCamera });
+    } else if (this.activeTab === 'addons') {
+      leftEl.innerHTML = renderAddonsLeftListHtml(this.stateManager, this.selectedBuildingId);
+      rightEl.innerHTML = renderAddonsRightInspectorHtml(this.stateManager, this.selectedBuildingId);
+      this._bindAddonsEvents();
+      this._spawnPreview3D({ preserveCamera });
+    } else if (this.activeTab === 'linearStructures') {
+      const typesMap = this.stateManager.linearStructuresData?.types || {};
+      if (!typesMap[this.selectedLinearStructureId]) {
+        this.selectedLinearStructureId = Object.keys(typesMap)[0] || '';
+      }
+      leftEl.innerHTML = renderLinearStructuresLeftListHtml(
+        this.stateManager,
+        this.selectedLinearStructureId,
+        this.lsDeleteError
+      );
+      rightEl.innerHTML = renderLinearStructuresRightInspectorHtml(
+        this.stateManager,
+        this.selectedLinearStructureId,
+        this.lsTagBuildingId
+      );
+      this._bindLinearStructuresEvents();
       this._spawnPreview3D({ preserveCamera });
     } else if (this.activeTab === 'weapons') {
       const typesMap = this.stateManager.weaponTypesData?.types || {};
@@ -718,7 +813,7 @@ export class UnitsBuildingsLabApp {
   }
 
   _spawnPreview3D({ preserveCamera = true } = {}) {
-    const camCtxKey = `${this.activeTab}:${this.selectedUnitId}:${this.selectedBuildingId}:${this.selectedWeaponTypeId}:${this.selectedWeaponPreviewSkinId || ''}`;
+    const camCtxKey = `${this.activeTab}:${this.selectedUnitId}:${this.selectedBuildingId}:${this.selectedLinearStructureId}:${this.selectedWeaponTypeId}:${this.selectedWeaponPreviewSkinId || ''}`;
     const shouldResetCam = !preserveCamera || this._lastCameraContextKey !== camCtxKey;
     this._lastCameraContextKey = camCtxKey;
     if (!this.pedestalGroup) return;
@@ -988,6 +1083,211 @@ export class UnitsBuildingsLabApp {
           this.selectedUnitId = this.duelOpponentId;
           this.duelOpponentId = tmp;
           this._renderWorkspace();
+        });
+      }
+    } else if (this.activeTab === 'addons') {
+      const bDef = this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
+      if (!bDef) return;
+      this.buildingModelFactory = modelProvider.getBuildingModelFactory();
+      this.buildingModelFactory.buildingsSource = this.stateManager.buildingsData;
+
+      const holder = new THREE.Group();
+      const hostActor = modelProvider.createBuildingModel(bDef.id, {
+        buildingDefOverride: bDef,
+        team: 1,
+        level: 1,
+        footprintRadiusMeters: bDef.footprintRadiusMeters || 5,
+        isCompleted: true,
+        hp: bDef.maxHp || 1200,
+        maxHp: bDef.maxHp || 1200,
+        isGhost: false
+      });
+      holder.add(hostActor.group);
+
+      const circleSlots = getCircleSlots(bDef);
+      let maxRingRadius = Math.max(8, Number(bDef.footprintRadiusMeters) || 5);
+      const padGeo = new THREE.CylinderGeometry(2.3, 2.5, 0.22, 20);
+      const padMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.14 });
+
+      for (let s = 0; s < circleSlots.length; s++) {
+        const slot = circleSlots[s];
+        const rad = Math.max(1, Number(slot.radiusMeters) || 10);
+        if (rad > maxRingRadius) maxRingRadius = rad;
+
+        const segs = 64;
+        const ringPts = [];
+        for (let k = 0; k < segs; k++) {
+          const a = (k / segs) * Math.PI * 2;
+          ringPts.push(new THREE.Vector3(Math.cos(a) * rad, 0.08, Math.sin(a) * rad));
+        }
+        const ringGeo = new THREE.BufferGeometry().setFromPoints(ringPts);
+        const ringMat = new THREE.LineBasicMaterial({ color: s === 0 ? 0x2dd4bf : 0xf59e0b });
+        holder.add(new THREE.LineLoop(ringGeo, ringMat));
+
+        const firstAllowed = slot.allowed?.[0] || null;
+        const firstDef = firstAllowed ? this.stateManager.buildingsData.buildings?.[firstAllowed.buildingId] : null;
+        const count = Math.max(1, (slot.count | 0) || 1);
+
+        for (let idx = 0; idx < count; idx++) {
+          const pos = resolveSlotPositionMeters(0, 0, 256, slot, idx);
+          const pad = new THREE.Mesh(padGeo, padMat);
+          pad.position.set(pos.x, 0.11, pos.z);
+          holder.add(pad);
+
+          if (firstDef) {
+            const subActor = modelProvider.createBuildingModel(firstDef.id, {
+              buildingDefOverride: firstDef,
+              skin: firstAllowed.skinId || null,
+              team: 1,
+              level: 1,
+              footprintRadiusMeters: firstDef.footprintRadiusMeters || 3.2,
+              isCompleted: true,
+              hp: firstDef.maxHp || 600,
+              maxHp: firstDef.maxHp || 600,
+              isGhost: false,
+              skipParts: true
+            });
+            subActor.group.position.set(pos.x, 0.2, pos.z);
+            subActor.group.rotation.y = Math.PI * 0.5 - ((pos.facingDir & ANGLE_MASK) * (Math.PI * 2)) / ANGLE_STEPS;
+            holder.add(subActor.group);
+          }
+        }
+      }
+
+      this.previewActorGroup = holder;
+      this.pedestalGroup.add(holder);
+
+      if (shouldResetCam) {
+        this.camDist = Math.max(14, maxRingRadius * 2.55);
+        this.camTarget.set(0, 2.5, 0);
+      }
+      this._updateCameraOrbit();
+
+      if (topBar) {
+        const totalPos = circleSlots.reduce((sum, s) => sum + Math.max(1, (s.count | 0) || 1), 0);
+        topBar.innerHTML = `
+          <div class="pointer-events-auto rounded-2xl border border-slate-700/80 bg-slate-900/90 px-3.5 py-2 backdrop-blur-md shadow-xl">
+            <div class="text-sm font-black text-amber-300">${bDef.name || bDef.id} <span class="text-xs text-slate-400 mono">(${bDef.id})</span></div>
+            <div class="text-[10px] text-teal-300 mt-0.5">Circle Rings: <span class="mono font-bold text-slate-200">${circleSlots.length}</span> • Positions: <span class="mono font-bold text-slate-200">${totalPos}</span></div>
+          </div>
+        `;
+      }
+      if (bottomBar) {
+        bottomBar.innerHTML = `
+          <button type="button" id="ub-btn-addon-add-ring-bottom" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-xs font-black text-slate-950 shadow cursor-pointer">+ Add Circle Slot</button>
+          <div class="h-4 w-px bg-slate-700 mx-1"></div>
+          <button type="button" id="ub-btn-jump-addon-studio" class="rounded-lg bg-sky-500 hover:bg-sky-400 px-3.5 py-1 text-xs font-black text-slate-950 shadow cursor-pointer">🎬 Edit Skins in ${ANIMATION_LAB_NAME}</button>
+        `;
+        bottomBar.querySelector('#ub-btn-addon-add-ring-bottom')?.addEventListener('click', () => {
+          this.rootContainer.querySelector('#ub-btn-addon-add-slot')?.click();
+        });
+        bottomBar.querySelector('#ub-btn-jump-addon-studio')?.addEventListener('click', () => {
+          this._openContextualAnimationLab({ initialInspectorTab: 'gear' });
+        });
+      }
+    } else if (this.activeTab === 'linearStructures') {
+      const st = this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId];
+      if (!st) return;
+      const bMap = this.stateManager.buildingsData?.buildings || {};
+      this.buildingModelFactory = modelProvider.getBuildingModelFactory();
+      this.buildingModelFactory.buildingsSource = this.stateManager.buildingsData;
+
+      const previewSpanMeters = st.mode === 'single'
+        ? Math.max(8, Math.min(28, Number(st.maxLength || st.segmentLength || 16)))
+        : Math.max(18, Math.min(44, (Number(st.anchors?.maxSpan) || 20) * 1.45));
+      const halfSpanFx = Math.round((previewSpanMeters * 0.5) * FX_ONE) | 0;
+      const layout = st.mode === 'single'
+        ? computeSingleStretchLayoutFx({
+            startXFx: -halfSpanFx,
+            startZFx: 0,
+            endXFx: halfSpanFx,
+            endZFx: 0,
+            structDef: st
+          })
+        : computeStretchSpanLayoutFx({
+            startXFx: -halfSpanFx,
+            startZFx: 0,
+            endXFx: halfSpanFx,
+            endZFx: 0,
+            structDef: st,
+            buildingsMap: bMap,
+            placeStartAnchor: true,
+            placeEndAnchor: true
+          });
+
+      const holder = new THREE.Group();
+      const previewSlots = [...(layout.slots || [])];
+      // Show flanking pillars in single mode if defaultAnchorBuildingId is set
+      if (st.mode === 'single' && st.anchors?.defaultAnchorBuildingId && bMap[st.anchors.defaultAnchorBuildingId]) {
+        const ancId = st.anchors.defaultAnchorBuildingId;
+        const ancDef = bMap[ancId];
+        const halfEffFx = Math.round((Number(layout.stretchLengthMeters || st.segmentLength || 12) * 0.5) * FX_ONE) | 0;
+        const ancRadiusFx = Math.round((Number(ancDef.footprintRadiusMeters) || 2) * FX_ONE) | 0;
+        previewSlots.push(
+          { buildingId: ancId, xFx: (-halfEffFx - ancRadiusFx) | 0, zFx: 0, facingDir: layout.facingDir },
+          { buildingId: ancId, xFx: (halfEffFx + ancRadiusFx) | 0, zFx: 0, facingDir: layout.facingDir }
+        );
+      }
+
+      for (const s of previewSlots) {
+        const pieceDef = bMap[s.buildingId];
+        if (!pieceDef) continue;
+        const actor = modelProvider.createBuildingModel(pieceDef.id, {
+          buildingDefOverride: pieceDef,
+          team: 1,
+          level: 1,
+          footprintRadiusMeters: pieceDef.footprintRadiusMeters || 3,
+          isCompleted: true,
+          hp: pieceDef.maxHp || 600,
+          maxHp: pieceDef.maxHp || 600,
+          stretchLengthMeters: s.stretchLengthMeters ?? null,
+          isGhost: false,
+          skipParts: true
+        });
+        actor.group.position.set(s.xFx / FX_ONE, 0, s.zFx / FX_ONE);
+        actor.group.rotation.y = Math.PI * 0.5 - (((s.facingDir | 0) & ANGLE_MASK) * (Math.PI * 2)) / ANGLE_STEPS;
+        holder.add(actor.group);
+      }
+
+      this.previewActorGroup = holder;
+      this.pedestalGroup.add(holder);
+
+      if (shouldResetCam) {
+        this.camDist = Math.max(18, previewSpanMeters * 0.85);
+        this.camTarget.set(0, 2.0, 0);
+      }
+      this._updateCameraOrbit();
+
+      if (topBar) {
+        const ancDef = bMap[st.anchors?.defaultAnchorBuildingId];
+        const segDef = bMap[st.segmentBuildingId];
+        const walkText = st.walkable
+          ? `Walkable (${st.walkable.layer}${st.walkable.overridesBlockers?.length ? `, overrides: ${st.walkable.overridesBlockers.join(',')}` : ''})`
+          : 'Not walkable';
+        topBar.innerHTML = `
+          <div class="pointer-events-auto rounded-2xl border border-slate-700/80 bg-slate-900/90 px-3.5 py-2 backdrop-blur-md shadow-xl">
+            <div class="text-sm font-black text-amber-300">${st.label || st.id} <span class="text-xs text-slate-400 mono">(${st.id})</span></div>
+            <div class="text-[10px] text-sky-300 mt-0.5">Segment: <span class="mono font-bold text-slate-200">${segDef?.name || st.segmentBuildingId}</span> · Anchor: <span class="mono font-bold text-slate-200">${ancDef?.name || st.anchors?.defaultAnchorBuildingId || 'None'}</span></div>
+            <div class="text-[10px] text-emerald-300 mt-0.5">${walkText} · Collapse: <span class="mono font-bold text-slate-200">${st.collapseWhen}</span></div>
+          </div>
+        `;
+      }
+      if (bottomBar) {
+        bottomBar.innerHTML = `
+          <button type="button" id="ub-btn-ls-edit-seg-building" class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-3 py-1 text-xs font-bold text-slate-200 cursor-pointer">🏛️ Inspect Segment Building</button>
+          <div class="h-4 w-px bg-slate-700 mx-1"></div>
+          <button type="button" id="ub-btn-jump-ls-studio" class="rounded-lg bg-sky-500 hover:bg-sky-400 px-3.5 py-1 text-xs font-black text-slate-950 shadow cursor-pointer">🎬 Design Piece in ${ANIMATION_LAB_NAME}</button>
+        `;
+        bottomBar.querySelector('#ub-btn-ls-edit-seg-building')?.addEventListener('click', () => {
+          if (st.segmentBuildingId && bMap[st.segmentBuildingId]) {
+            this.activeTab = 'buildings';
+            this.selectedBuildingId = st.segmentBuildingId;
+            this._syncTabButtons();
+            this._renderWorkspace({ preserveCamera: false });
+          }
+        });
+        bottomBar.querySelector('#ub-btn-jump-ls-studio')?.addEventListener('click', () => {
+          this._openContextualAnimationLab({ buildingId: st.segmentBuildingId });
         });
       }
     } else {
@@ -1702,7 +2002,85 @@ export class UnitsBuildingsLabApp {
         const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
         if (!bDef) return;
         bDef[key] = Boolean(chk.checked);
-        this.stateManager.scheduleSave();
+        if (key === 'structurePiece') {
+          this.stateManager.saveAll();
+          this._renderWorkspace({ preserveCamera: true });
+        } else {
+          this.stateManager.scheduleSave();
+        }
+      });
+    });
+
+    const addTagFromInput = () => {
+      const inp = rightEl?.querySelector('#ub-bld-new-tag-input');
+      const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+      if (!inp || !bDef) return;
+      const clean = String(inp.value || '').trim();
+      if (!clean) return;
+      bDef.tags = normalizeTags([...(bDef.tags || []), clean]);
+      inp.value = '';
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
+    };
+    rightEl?.querySelector('#ub-btn-add-bld-tag')?.addEventListener('click', addTagFromInput);
+    rightEl?.querySelector('#ub-bld-new-tag-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addTagFromInput();
+      }
+    });
+    rightEl?.querySelectorAll('[data-bld-del-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetTag = btn.getAttribute('data-bld-del-tag');
+        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+        if (!bDef) return;
+        bDef.tags = normalizeTags(bDef.tags).filter((t) => t !== targetTag);
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelector('#ub-btn-add-bld-ap')?.addEventListener('click', () => {
+      const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+      if (!bDef) return;
+      if (!Array.isArray(bDef.accessPoints)) bDef.accessPoints = [];
+      bDef.accessPoints.push({ ground: [0, 5], top: [0, 0], layer: 'wallTop' });
+      bDef.accessPoints = normalizeAccessPoints(bDef.accessPoints);
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
+    });
+    rightEl?.querySelectorAll('[data-bld-del-ap]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-bld-del-ap'));
+        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+        if (!bDef || !Array.isArray(bDef.accessPoints)) return;
+        bDef.accessPoints.splice(idx, 1);
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+    rightEl?.querySelectorAll('[data-bld-ap-layer]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const idx = Number(sel.getAttribute('data-bld-ap-layer'));
+        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+        const ap = bDef?.accessPoints?.[idx];
+        if (!ap) return;
+        ap.layer = sel.value === 'ground' ? 'ground' : 'wallTop';
+        this.stateManager.saveAll();
+      });
+    });
+    rightEl?.querySelectorAll('[data-bld-ap-num]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const [idxStr, endKey, axisStr] = inp.getAttribute('data-bld-ap-num').split(':');
+        const idx = Number(idxStr);
+        const axis = Number(axisStr);
+        const val = Number(inp.value);
+        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+        const ap = bDef?.accessPoints?.[idx];
+        if (!ap || !Number.isFinite(val)) return;
+        if (!Array.isArray(ap[endKey])) ap[endKey] = [0, 0];
+        ap[endKey][axis] = Math.round(val * 100) / 100;
+        this.stateManager.saveAll();
       });
     });
 
@@ -1795,6 +2173,461 @@ export class UnitsBuildingsLabApp {
       this.stateManager.saveAll();
       this._renderWorkspace();
       this._toast(`Added ${uStat.name} to ${bDef.name} at Level ${unlockLv}`);
+    });
+  }
+
+  _bindAddonsEvents() {
+    const leftEl = this.rootContainer.querySelector('#ub-left-sidebar');
+    const rightEl = this.rootContainer.querySelector('#ub-right-inspector');
+
+    leftEl?.querySelectorAll('[data-addon-select-building]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedBuildingId = btn.getAttribute('data-addon-select-building');
+        this._renderWorkspace({ preserveCamera: false });
+      });
+    });
+
+    rightEl?.querySelector('#ub-btn-addon-add-slot')?.addEventListener('click', () => {
+      const bMap = this.stateManager.buildingsData.buildings || {};
+      const bDef = bMap[this.selectedBuildingId];
+      if (!bDef) return;
+      const defaultAllowed = bMap.watchtower && bDef.id !== 'watchtower'
+        ? 'watchtower'
+        : Object.keys(bMap).find((id) => id !== bDef.id);
+      if (!defaultAllowed) {
+        this._toast('No other building available to assign to slot.', 3500);
+        return;
+      }
+      if (!Array.isArray(bDef.slots)) bDef.slots = [];
+      let n = bDef.slots.length + 1;
+      while (bDef.slots.some((s) => s.id === `ring_${n}`)) n++;
+      bDef.slots.push({
+        id: `ring_${n}`,
+        label: `Ring ${n}`,
+        shape: 'circle',
+        count: 4,
+        radiusMeters: Math.max(6, Math.round((Number(bDef.footprintRadiusMeters) || 5) + 4)),
+        allowed: [{ buildingId: defaultAllowed }]
+      });
+      const res = this.stateManager.saveAll();
+      if (!res?.ok) {
+        bDef.slots.pop();
+        return;
+      }
+      this._renderWorkspace({ preserveCamera: false });
+    });
+
+    rightEl?.querySelectorAll('[data-addon-del-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sIdx = Number(btn.getAttribute('data-addon-del-slot'));
+        const bDef = this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
+        if (!bDef || !Array.isArray(bDef.slots)) return;
+        bDef.slots.splice(sIdx, 1);
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: false });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-addon-slot-str]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const [sIdxStr, field] = inp.getAttribute('data-addon-slot-str').split(':');
+        const bDef = this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
+        const slot = bDef?.slots?.[Number(sIdxStr)];
+        if (!slot) return;
+        const prev = slot[field];
+        const nextVal = String(inp.value || '').trim();
+        if (field === 'id' && !nextVal) {
+          inp.value = prev || '';
+          return;
+        }
+        slot[field] = nextVal;
+        const res = this.stateManager.saveAll();
+        if (!res?.ok) {
+          slot[field] = prev;
+          inp.value = prev || '';
+          return;
+        }
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-addon-slot-num]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const [sIdxStr, field] = inp.getAttribute('data-addon-slot-num').split(':');
+        const bDef = this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
+        const slot = bDef?.slots?.[Number(sIdxStr)];
+        if (!slot) return;
+        const raw = Number(inp.value);
+        if (!Number.isFinite(raw)) {
+          inp.value = String(slot[field] ?? 1);
+          return;
+        }
+        const val = field === 'count' ? Math.max(1, Math.min(24, Math.round(raw))) : Math.max(1, Math.min(60, raw));
+        slot[field] = val;
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-addon-add-allowed]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const sIdx = Number(sel.getAttribute('data-addon-add-allowed'));
+        const bId = sel.value;
+        const bDef = this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
+        const slot = bDef?.slots?.[sIdx];
+        if (!slot || !bId) return;
+        if (!Array.isArray(slot.allowed)) slot.allowed = [];
+        if (!slot.allowed.some((a) => a.buildingId === bId)) {
+          slot.allowed.push({ buildingId: bId });
+        }
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-addon-del-allowed]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [sIdxStr, aIdxStr] = btn.getAttribute('data-addon-del-allowed').split(':');
+        const bDef = this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
+        const slot = bDef?.slots?.[Number(sIdxStr)];
+        if (!slot || !Array.isArray(slot.allowed) || slot.allowed.length <= 1) return;
+        slot.allowed.splice(Number(aIdxStr), 1);
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-addon-allowed-skin]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const [sIdxStr, aIdxStr] = sel.getAttribute('data-addon-allowed-skin').split(':');
+        const bDef = this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
+        const entry = bDef?.slots?.[Number(sIdxStr)]?.allowed?.[Number(aIdxStr)];
+        if (!entry) return;
+        const val = String(sel.value || '').trim();
+        if (val) entry.skinId = val;
+        else delete entry.skinId;
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+  }
+
+  _bindLinearStructuresEvents() {
+    const leftEl = this.rootContainer.querySelector('#ub-left-sidebar');
+    const rightEl = this.rootContainer.querySelector('#ub-right-inspector');
+
+    leftEl?.querySelectorAll('[data-select-linear-structure]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.selectedLinearStructureId = btn.getAttribute('data-select-linear-structure');
+        this.lsDeleteError = '';
+        this.lsTagBuildingId = null;
+        this._renderWorkspace({ preserveCamera: false });
+      });
+    });
+
+    leftEl?.querySelector('#ub-btn-create-linear-structure')?.addEventListener('click', () => {
+      const count = Object.keys(this.stateManager.linearStructuresData?.types || {}).length + 1;
+      const newId = this.stateManager.createLinearStructureType({ label: `Structure ${count}` });
+      if (newId) {
+        this.selectedLinearStructureId = newId;
+        this.lsDeleteError = '';
+        this.lsTagBuildingId = null;
+        this._renderWorkspace({ preserveCamera: false });
+        this._toast(`Created linear structure "${newId}"`);
+      }
+    });
+
+    leftEl?.querySelectorAll('[data-delete-linear-structure]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const delId = btn.getAttribute('data-delete-linear-structure');
+        const res = this.stateManager.deleteLinearStructureType(delId);
+        if (!res.ok) {
+          this.lsDeleteError = res.error;
+          this._renderWorkspace({ preserveCamera: true });
+          this._toast(res.error, 4500);
+          return;
+        }
+        this.lsDeleteError = '';
+        if (!this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId]) {
+          this.selectedLinearStructureId = Object.keys(this.stateManager.linearStructuresData?.types || {})[0] || '';
+        }
+        this._renderWorkspace({ preserveCamera: false });
+        this._toast(`Deleted linear structure "${delId}"`);
+      });
+    });
+
+    const getSt = () => this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId] || null;
+
+    rightEl?.querySelector('#ub-ls-id-input')?.addEventListener('change', (e) => {
+      const oldId = this.selectedLinearStructureId;
+      const res = this.stateManager.renameLinearStructureId(oldId, e.target.value);
+      if (!res.ok) {
+        this._toast(res.error, 4000);
+        this._renderWorkspace({ preserveCamera: true });
+        return;
+      }
+      this.selectedLinearStructureId = res.id;
+      this._renderWorkspace({ preserveCamera: true });
+    });
+
+    rightEl?.querySelectorAll('[data-ls-str]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const st = getSt();
+        if (!st) return;
+        const field = inp.getAttribute('data-ls-str');
+        st[field] = inp.value;
+        this.stateManager.scheduleSave();
+        if (field === 'label') {
+          const rowLabel = leftEl?.querySelector(`[data-select-linear-structure="${st.id}"] .text-xs`);
+          if (rowLabel) rowLabel.textContent = inp.value.trim() || st.id;
+        }
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-ls-select]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const st = getSt();
+        if (!st) return;
+        const field = sel.getAttribute('data-ls-select');
+        const prev = st[field];
+        st[field] = sel.value;
+        if (field === 'mode' && sel.value === 'single' && !st.maxLength) {
+          st.maxLength = st.anchors?.maxSpan || 24;
+        }
+        const res = this.stateManager.saveAll();
+        if (!res?.ok) st[field] = prev;
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-ls-bool]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const st = getSt();
+        if (!st) return;
+        st[chk.getAttribute('data-ls-bool')] = Boolean(chk.checked);
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-ls-num]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const st = getSt();
+        if (!st) return;
+        const field = inp.getAttribute('data-ls-num');
+        const val = Number(inp.value);
+        if (!Number.isFinite(val) || val <= 0) {
+          this._renderWorkspace({ preserveCamera: true });
+          return;
+        }
+        const prev = st[field];
+        st[field] = val;
+        const res = this.stateManager.saveAll();
+        if (!res?.ok) st[field] = prev;
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-ls-anchor-select]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const st = getSt();
+        if (!st) return;
+        const field = sel.getAttribute('data-ls-anchor-select');
+        if (!st.anchors) st.anchors = { startTags: [], endTags: [], maxSpan: 25, defaultAnchorBuildingId: '' };
+        const prev = st.anchors[field];
+        st.anchors[field] = sel.value;
+        const res = this.stateManager.saveAll();
+        if (!res?.ok) st.anchors[field] = prev;
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-ls-anchor-num]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const st = getSt();
+        if (!st) return;
+        const field = inp.getAttribute('data-ls-anchor-num');
+        const val = Number(inp.value);
+        if (!Number.isFinite(val) || val <= 0) {
+          this._renderWorkspace({ preserveCamera: true });
+          return;
+        }
+        if (!st.anchors) st.anchors = { startTags: [], endTags: [], maxSpan: 25, defaultAnchorBuildingId: '' };
+        const prev = st.anchors[field];
+        st.anchors[field] = val;
+        const res = this.stateManager.saveAll();
+        if (!res?.ok) st.anchors[field] = prev;
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-ls-del-anchor-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const st = getSt();
+        const field = btn.getAttribute('data-ls-del-anchor-tag');
+        const val = btn.getAttribute('data-ls-tag-val');
+        if (!st?.anchors || !Array.isArray(st.anchors[field])) return;
+        st.anchors[field] = st.anchors[field].filter((t) => t !== val);
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-ls-add-anchor-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const st = getSt();
+        const field = btn.getAttribute('data-ls-add-anchor-tag');
+        const inputId = btn.getAttribute('data-ls-tag-input');
+        const inp = rightEl.querySelector(`#${inputId}`);
+        const clean = String(inp?.value || '').trim();
+        if (!st || !clean) return;
+        if (!st.anchors) st.anchors = { startTags: [], endTags: [], maxSpan: 25, defaultAnchorBuildingId: '' };
+        st.anchors[field] = normalizeTags([...(st.anchors[field] || []), clean]);
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelector('#ub-ls-walkable-toggle')?.addEventListener('change', (e) => {
+      const st = getSt();
+      if (!st) return;
+      if (e.target.checked) {
+        st.walkable = st.walkable || {
+          layer: 'wallTop',
+          overridesBlockers: [],
+          accessTags: [],
+          freeEntryAtEnds: false
+        };
+      } else {
+        st.walkable = null;
+      }
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
+    });
+
+    rightEl?.querySelectorAll('[data-ls-walkable-select]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const st = getSt();
+        if (!st?.walkable) return;
+        st.walkable[sel.getAttribute('data-ls-walkable-select')] = sel.value;
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-ls-walkable-bool]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const st = getSt();
+        if (!st?.walkable) return;
+        st.walkable[chk.getAttribute('data-ls-walkable-bool')] = Boolean(chk.checked);
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-ls-del-walkable-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const st = getSt();
+        const field = btn.getAttribute('data-ls-del-walkable-tag');
+        const val = btn.getAttribute('data-ls-tag-val');
+        if (!st?.walkable || !Array.isArray(st.walkable[field])) return;
+        st.walkable[field] = st.walkable[field].filter((t) => t !== val);
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-ls-add-walkable-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const st = getSt();
+        const field = btn.getAttribute('data-ls-add-walkable-tag');
+        const inputId = btn.getAttribute('data-ls-tag-input');
+        const inp = rightEl.querySelector(`#${inputId}`);
+        const clean = String(inp?.value || '').trim();
+        if (!st?.walkable || !clean) return;
+        st.walkable[field] = normalizeTags([...(st.walkable[field] || []), clean]);
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelector('#ub-ls-build-time-sec')?.addEventListener('change', (e) => {
+      const st = getSt();
+      if (!st) return;
+      const raw = String(e.target.value || '').trim();
+      if (!raw) {
+        delete st.buildTimeTicks;
+      } else {
+        const n = Number(raw);
+        if (Number.isFinite(n) && n > 0) st.buildTimeTicks = Math.max(100, Math.round(n * 20));
+      }
+      this.stateManager.saveAll();
+    });
+
+    rightEl?.querySelectorAll('[data-ls-cost]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const st = getSt();
+        if (!st) return;
+        const rk = inp.getAttribute('data-ls-cost');
+        const raw = String(inp.value || '').trim();
+        if (!st.cost) st.cost = {};
+        if (!raw) {
+          delete st.cost[rk];
+          if (!Object.keys(st.cost).length) delete st.cost;
+        } else {
+          const n = Math.max(0, Math.round(Number(raw) || 0));
+          st.cost[rk] = n;
+        }
+        this.stateManager.saveAll();
+      });
+    });
+
+    // Building Tags Quick Editor
+    const tagBldSel = rightEl?.querySelector('#ub-ls-tag-bld-select');
+    tagBldSel?.addEventListener('change', () => {
+      this.lsTagBuildingId = tagBldSel.value;
+      this._renderWorkspace({ preserveCamera: true });
+    });
+
+    const getTagTargetBuilding = () => {
+      const bid = tagBldSel?.value || this.lsTagBuildingId;
+      return bid ? this.stateManager.buildingsData?.buildings?.[bid] || null : null;
+    };
+
+    const addBldTag = () => {
+      const bDef = getTagTargetBuilding();
+      const inp = rightEl?.querySelector('#ub-ls-bld-tag-input');
+      const clean = String(inp?.value || '').trim();
+      if (!bDef || !clean) return;
+      bDef.tags = normalizeTags([...(bDef.tags || []), clean]);
+      inp.value = '';
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
+    };
+    rightEl?.querySelector('#ub-ls-btn-add-bld-tag')?.addEventListener('click', addBldTag);
+    rightEl?.querySelector('#ub-ls-bld-tag-input')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addBldTag();
+      }
+    });
+    rightEl?.querySelectorAll('[data-ls-bld-del-tag]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const bDef = getTagTargetBuilding();
+        const tVal = btn.getAttribute('data-ls-bld-del-tag');
+        if (!bDef) return;
+        bDef.tags = normalizeTags(bDef.tags).filter((t) => t !== tVal);
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+    rightEl?.querySelector('#ub-ls-bld-piece-chk')?.addEventListener('change', (e) => {
+      const bDef = getTagTargetBuilding();
+      if (!bDef) return;
+      bDef.structurePiece = Boolean(e.target.checked);
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
     });
   }
 

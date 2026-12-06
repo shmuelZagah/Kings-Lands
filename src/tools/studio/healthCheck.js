@@ -15,6 +15,8 @@
 
 import { grantedActions, lockedHand, loadoutsOf, asLoadout, HAND_SOCKETS, weaponTypeOf } from './weaponRules.js';
 import { validateParts } from '../../data/buildingParts.js';
+import { validateBuildingSlotsAndTags } from '../../data/slotRules.js';
+import { validateLinearStructures } from '../../data/linearStructureRules.js';
 import { ACTION_CLIPS, ATTACK_CLIPS, MOVE_CLIPS, baseOfClip, getCombatBase, getLocomotionBase, isAttackClip, isMoveClip, resolveClip, stripVariantSuffix } from './clipResolver.js';
 
 const LAYERS = ['upperBody', 'lowerBody', 'fullBody'];
@@ -354,7 +356,8 @@ export function validateCrossReferences({
   buildings = null,
   buildingVisuals = null,
   buildingSkins = null,
-  heroes = null
+  heroes = null,
+  linearStructures = null
 } = {}) {
   const issues = [];
   const add = (level, area, message, goto) =>
@@ -490,6 +493,20 @@ export function validateCrossReferences({
     add('error', 'cross-ref', 'buildingVisuals.animations is missing or invalid');
   }
 
+  // 7. building tags, structurePiece, add-on slots, accessPoints & linear structures
+  if (buildings && Object.keys(bMap).length > 0) {
+    for (const si of validateBuildingSlotsAndTags(bMap, buildingSkins)) {
+      add(si.level, si.area, si.message, si.goto);
+    }
+    for (const li of validateLinearStructures(linearStructures, bMap)) {
+      add(li.level, li.area, li.message, li.goto);
+    }
+  } else if (linearStructures) {
+    for (const li of validateLinearStructures(linearStructures, bMap)) {
+      add(li.level, li.area, li.message, li.goto);
+    }
+  }
+
   return finish(issues);
 }
 
@@ -505,7 +522,8 @@ export function validateRegistryState(bundle = {}) {
     buildingVisuals = null,
     buildingSkins = null,
     heroes = null,
-    weaponTypes = null
+    weaponTypes = null,
+    linearStructures = null
   } = bundle || {};
 
   const cross = validateCrossReferences({
@@ -514,7 +532,8 @@ export function validateRegistryState(bundle = {}) {
     buildings,
     buildingVisuals,
     buildingSkins,
-    heroes
+    heroes,
+    linearStructures
   });
 
   let studioReport = { issues: [], counts: { error: 0, warn: 0, info: 0 } };

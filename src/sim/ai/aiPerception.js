@@ -186,7 +186,7 @@ export class AiPerception {
     if (buildings) {
       for (let i = 0; i < bIds.length; i++) {
         const b = buildings.get(bIds[i]);
-        if (!b || b.isDestroyed || b.hp <= 0 || b.type === 'citadel_slot') continue;
+        if (!b || b.isDestroyed || b.hp <= 0) continue;
         const bAllied = gameState.areTeamsAllied ? gameState.areTeamsAllied(b.team, this.team) : b.team === this.team;
         if (!bAllied) continue;
         let range = BASE_BUILDING_VISION_METERS[b.type] || 76;
@@ -277,7 +277,7 @@ export class AiPerception {
     if (buildings) {
       for (let i = 0; i < bIds.length; i++) {
         const b = buildings.get(bIds[i]);
-        if (!b || b.type === 'citadel_slot') continue;
+        if (!b) continue;
         const bEnemy = gameState.areTeamsEnemy ? gameState.areTeamsEnemy(b.team, this.team) : b.team !== this.team;
         if (!bEnemy) continue;
         const cellState = this.getCellStateAtWorldFx(b.xFx, b.zFx, worldSizeFx);

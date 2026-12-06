@@ -261,7 +261,7 @@ export const heroRuntimeStepperMethods = {
         const blds = gameState.constructionSystem?.buildings;
         if (!blockedByObstacle && blds) {
           for (const b of blds.values()) {
-            if (!b || b.isDestroyed || b.hp <= 0 || b.type === 'citadel_slot') continue;
+            if (!b || b.isDestroyed || b.hp <= 0) continue;
             const dBld = fxHypot((b.xFx - candX) | 0, (b.zFx - candZ) | 0);
             if (dBld <= Math.round(((b.footprintRadiusMeters || 4) + 1.4) * FX_ONE)) {
               blockedByObstacle = true;

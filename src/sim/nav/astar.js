@@ -39,6 +39,7 @@ export class AStar {
     this._searchId = 1;
 
     this._buildingsSource = null;
+    this._accessHintsSource = null;
     this._bMask = new Uint8Array(total);
     this._bSig = 0;
     this._bMaskUsed = false;
@@ -49,8 +50,14 @@ export class AStar {
     this._bSig = 0;
   }
 
+  setAccessHintsSource(fn) {
+    this._accessHintsSource = typeof fn === 'function' ? fn : null;
+    this._bSig = 0;
+  }
+
   _syncBuildingMask() {
     const src = this._buildingsSource ? this._buildingsSource() : null;
+    const hints = this._accessHintsSource ? this._accessHintsSource() : null;
     let sig = 17;
     let n = 0;
     if (src) {
@@ -61,6 +68,13 @@ export class AStar {
         sig = (Math.imul(sig, 31) + (b.xFx | 0)) | 0;
         sig = (Math.imul(sig, 31) + (b.zFx | 0)) | 0;
         sig = (Math.imul(sig, 31) + Math.round((b.footprintRadiusMeters || 4) * 10)) | 0;
+        sig = (Math.imul(sig, 31) + ((b.passable ? 1 : 0) | (b.walkableDeck ? 2 : 0) | (b.isCompleted ? 4 : 0))) | 0;
+      }
+    }
+    if (Array.isArray(hints)) {
+      for (let i = 0; i < hints.length; i++) {
+        sig = (Math.imul(sig, 31) + (hints[i].xFx | 0)) | 0;
+        sig = (Math.imul(sig, 31) + (hints[i].zFx | 0)) | 0;
       }
     }
     sig = (sig ^ (n << 20)) | 0;
@@ -73,6 +87,7 @@ export class AStar {
     const g = this.grid;
     for (const b of src.values()) {
       if (!b || b.isDestroyed || b.hp <= 0) continue;
+      if (b.passable || b.walkableDeck) continue;
       const radFx = (Math.round((b.footprintRadiusMeters || 4) * FX_ONE) + BUILDING_ROUTE_CLEARANCE_FX) | 0;
       const r2 = radFx * radFx;
       const tx0 = Math.max(0, g.worldFxToTileX((b.xFx - radFx) | 0));
@@ -87,6 +102,17 @@ export class AStar {
             this._bMask[g.getTileIndex(tx, tz)] = 1;
             this._bMaskUsed = true;
           }
+        }
+      }
+    }
+
+    if (Array.isArray(hints)) {
+      for (let i = 0; i < hints.length; i++) {
+        const h = hints[i];
+        const htx = g.worldFxToTileX(h.xFx | 0);
+        const htz = g.worldFxToTileZ(h.zFx | 0);
+        if (g.isValidTile(htx, htz)) {
+          this._bMask[g.getTileIndex(htx, htz)] = 0;
         }
       }
     }

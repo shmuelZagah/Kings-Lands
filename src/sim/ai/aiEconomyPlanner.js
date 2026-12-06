@@ -9,6 +9,7 @@
  */
 
 import { unmetRequirements } from '../../data/buildingRules.js';
+import { getCircleSlots, getAllowedSlotEntry } from '../../data/slotRules.js';
 import { FX_ONE, fxHypot, fxRandomRange } from '../../core/fx.js';
 import { CommandTypes } from '../../core/commandBus.js';
 import { GathererState } from '../systems/economySystem.js';
@@ -236,7 +237,7 @@ export class AiEconomyPlanner {
       const b = cs.buildings.get(cs.sortedBuildingIds[i]);
       if (!b || b.isDestroyed || b.team !== this.team) continue;
       teamBlds.push(b);
-      if (b.type !== 'citadel_slot' && b.hp > 0) {
+      if (b.hp > 0) {
         countsByType[b.type] = (countsByType[b.type] || 0) + 1;
         if (b.isCompleted) {
           completedCountsByType[b.type] = (completedCountsByType[b.type] || 0) + 1;
@@ -246,7 +247,7 @@ export class AiEconomyPlanner {
 
     for (let i = 0; i < teamBlds.length; i++) {
       const b = teamBlds[i];
-      if (b.type === 'citadel_slot' || b.isAutoConstructingSlot || b.hp <= 0) continue;
+      if (b.hp <= 0) continue;
       const needsWork = !b.isCompleted || b.hp < ((b.maxHp * 85) / 100);
       if (!needsWork) continue;
 
@@ -284,7 +285,7 @@ export class AiEconomyPlanner {
     if (!freeBuilder) return;
 
     const underConstructionCount = teamBlds.filter(
-      (b) => b.type !== 'citadel_slot' && !b.isAutoConstructingSlot && !b.isCompleted && b.hp > 0
+      (b) => !b.isCompleted && b.hp > 0
     ).length;
     if (underConstructionCount >= workerComps.length) return;
 
@@ -390,14 +391,22 @@ export class AiEconomyPlanner {
     for (let i = 0; i < cs.sortedBuildingIds.length; i++) {
       const b = cs.buildings.get(cs.sortedBuildingIds[i]);
       if (!b || b.isDestroyed || b.team !== this.team) continue;
-      if (b.type === 'citadel_slot' && b.isCompleted) {
-        freeBastionSlots.push(b);
-        continue;
-      }
       if (b.type === 'watchtower' && b.hp > 0) {
         watchtowerCount++;
       }
       if (b.isCompleted && b.hp > 0) {
+        const hostDef = cs.buildingDefs?.[b.type];
+        const circleSlots = getCircleSlots(hostDef);
+        for (let s = 0; s < circleSlots.length; s++) {
+          const sd = circleSlots[s];
+          if (!getAllowedSlotEntry(hostDef, sd.id, 'watchtower')) continue;
+          const cnt = Math.max(1, (sd.count | 0) || 1);
+          for (let idx = 0; idx < cnt; idx++) {
+            if (!cs.getSlotOccupantBuilding?.(b.id, sd.id, idx)) {
+              freeBastionSlots.push({ hostBuildingId: b.id, slotId: sd.id, slotIndex: idx });
+            }
+          }
+        }
         if (b.type === 'barracks' || b.type === 'stables') {
           hasBarracksOrStables = true;
         }
@@ -559,7 +568,7 @@ export class AiEconomyPlanner {
       }
     }
 
-    // 4. Upgrade at most 2 Citadel bastion slots to Watchtowers/Ballista Towers after military buildings are up
+    // 4. Build at most 2 Watchtowers on free host add-on slots (e.g. Citadel bastion ring)
     if (
       freeBastionSlots.length > 0 &&
       watchtowerCount < 2 &&
@@ -568,10 +577,18 @@ export class AiEconomyPlanner {
       ledger.stone >= 220 &&
       gameState.tick >= 2400
     ) {
-      const slotBld = freeBastionSlots[0];
+      const slotTarget = freeBastionSlots[0];
+      const chosenWorker = workerComps.find((wc) => !this._isWorkerBusyBuilding(cs, wc)) || workerComps[0];
       outCommands.push({
-        type: CommandTypes.QUEUE_PRODUCTION,
-        payload: { team: this.team, buildingId: slotBld.id, optionId: 'watchtower' }
+        type: CommandTypes.BUILD_IN_SLOT,
+        payload: {
+          team: this.team,
+          hostBuildingId: slotTarget.hostBuildingId,
+          slotId: slotTarget.slotId,
+          slotIndex: slotTarget.slotIndex,
+          buildingType: 'watchtower',
+          workerCompanyIds: chosenWorker ? [chosenWorker.id] : []
+        }
       });
     }
   }

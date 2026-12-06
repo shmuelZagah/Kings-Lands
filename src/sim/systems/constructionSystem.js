@@ -1,12 +1,29 @@
-import { simBuildings } from '../simConfig.js';
+import { simBuildings, simLinearStructures } from '../simConfig.js';
 import { hasColliders, normalizeColliders } from '../../data/colliders.js';
 import { isPartEffectivelyActive, resolvePartPosition } from '../../data/buildingParts.js';
+import {
+  getBuildingSlots,
+  getCircleSlots,
+  getSlotDef,
+  getAllowedSlotEntry,
+  resolveSlotSkinId,
+  resolveSlotPositionFx
+} from '../../data/slotRules.js';
+import {
+  buildingMatchesAnyTag,
+  computeStretchSpanLayoutFx,
+  computeSingleStretchLayoutFx,
+  resolveContiguousSpanSegmentWindow,
+  resolvePieceCostAndTime
+} from '../../data/linearStructureRules.js';
+import { unmetRequirements } from '../../data/buildingRules.js';
 import { getActiveCustomMapState } from "../../tools/map_editor/mapStateManager.js";
 import {
   FX_ONE,
   PERMILLE_ONE,
   ANGLE_MASK,
   mulDiv,
+  fxAbs,
   fxClamp,
   fxSin,
   fxCos,
@@ -24,9 +41,6 @@ import { ProductionAndRallySystem } from './productionAndRallySystem.js';
 import { BuildingCombatSystem } from './buildingCombatSystem.js';
 
 export const MAX_SLOPE_HEIGHT_DIFF_FX = 2252;
-export const CITADEL_SLOT_RING_RADIUS_FX = (10 * FX_ONE + 512) | 0;   // default: the 8 m citadel footprint + 2.5 m
-/** Gap between the citadel's footprint and its ring of defensive slots. */
-export const CITADEL_SLOT_RING_GAP_FX = (2 * FX_ONE + 512) | 0;
 
 export class ConstructionSystem {
   constructor({ navGrid, economySystem, movementSystem }) {
@@ -34,10 +48,16 @@ export class ConstructionSystem {
     this.economySystem = economySystem;
     this.movementSystem = movementSystem;
     this.buildingDefs = simBuildings().buildings;
+    this.linearStructureDefs = simLinearStructures().types || {};
 
     this.buildings = new Map();
     this.sortedBuildingIds = [];
     this.nextBuildingId = 1;
+
+    this.linearSpans = new Map();
+    this.nextLinearSpanId = 1;
+    this.structureNavVersion = 1;
+    this._collapsingSpanIds = new Set();
 
     this.workerBuildQueues = new Map();
 
@@ -52,7 +72,6 @@ export class ConstructionSystem {
 
   _isBuildingActive(b) {
     if (!b || b.isDestroyed) return false;
-    if (b.type === 'citadel_slot') return true;
     return b.hp > 0;
   }
 
@@ -96,28 +115,94 @@ export class ConstructionSystem {
     };
   }
 
-  /** The slot ring follows the citadel's footprint (buildings data), so enlarging the citadel moves the ring out with it. */
-  _citadelSlotRingRadiusFx() {
-    const r = Number(this.buildingDefs?.citadel?.footprintRadiusMeters);
-    return r > 0 ? (Math.round(r * FX_ONE) + CITADEL_SLOT_RING_GAP_FX) | 0 : CITADEL_SLOT_RING_RADIUS_FX;
+  /**
+   * Returns the active occupant building in `(hostBuildingId, slotId, slotIndex)` or null.
+   */
+  getSlotOccupantBuilding(hostBuildingId, slotId, slotIndex) {
+    const hid = hostBuildingId | 0;
+    const sid = String(slotId || '');
+    const sIdx = slotIndex | 0;
+    for (let i = 0; i < this.sortedBuildingIds.length; i++) {
+      const b = this.buildings.get(this.sortedBuildingIds[i]);
+      if (!this._isBuildingActive(b) || !b.slotMeta) continue;
+      if (
+        (b.slotMeta.hostBuildingId | 0) === hid &&
+        b.slotMeta.slotId === sid &&
+        (b.slotMeta.slotIndex | 0) === sIdx
+      ) {
+        return b;
+      }
+    }
+    return null;
   }
 
-  _spawnCitadelDefensiveSlots(team, cxFx, czFx) {
-    const ringFx = this._citadelSlotRingRadiusFx();
-    for (let s = 0; s < 6; s++) {
-      const angleIdx = ((s * 1024) / 6) | 0;
-      const sxFx = (cxFx + mulDiv(ringFx, fxCos(angleIdx), FX_ONE)) | 0;
-      const szFx = (czFx + mulDiv(ringFx, fxSin(angleIdx), FX_ONE)) | 0;
-      this.createBuilding({
-        type: 'citadel_slot',
-        team,
-        xFx: sxFx,
-        zFx: szFx,
-        facingDir: angleIdx,
-        instantComplete: true,
-        bypassValidation: true
-      });
+  /**
+   * Returns resolved slot descriptors + occupant info for a host building (circle & onSpan).
+   */
+  getHostSlotsState(hostBuildingId) {
+    const host = this.buildings.get(hostBuildingId | 0);
+    if (!this._isBuildingActive(host)) return [];
+    const hostDef = this.buildingDefs?.[host.type];
+    const allSlots = getBuildingSlots(hostDef);
+    const out = [];
+    for (let s = 0; s < allSlots.length; s++) {
+      const sd = allSlots[s];
+      const shape = sd.shape || 'circle';
+      if (shape === 'onSpan') {
+        const span = host.spanMeta ? this.linearSpans.get(host.spanMeta.spanId | 0) : null;
+        const structDef = span ? this.linearStructureDefs?.[span.typeId] : null;
+        const targetSlotIdx = host.spanMeta ? host.spanMeta.slotIndex | 0 : 0;
+        const occupiesSegments = Math.max(1, (sd.occupiesSegments | 0) || 1);
+        const win = span
+          ? resolveContiguousSpanSegmentWindow(
+              span,
+              targetSlotIdx,
+              occupiesSegments,
+              this.buildings,
+              structDef?.segmentLength || 5
+            )
+          : { ok: false, reason: 'Piece is not attached to a linear span' };
+        out.push({
+          hostBuildingId: host.id,
+          slotId: sd.id,
+          label: sd.label || sd.id,
+          shape: 'onSpan',
+          occupiesSegments,
+          slotIndex: targetSlotIdx,
+          canConvert: Boolean(win.ok),
+          reason: win.ok ? 'OK' : win.reason,
+          xFx: win.ok ? win.centerXFx : host.xFx,
+          zFx: win.ok ? win.centerZFx : host.zFx,
+          facingDir: host.facingDir,
+          allowed: Array.isArray(sd.allowed) ? sd.allowed : [],
+          occupantBuildingId: host.id,
+          occupantType: host.type,
+          occupantName: host.name
+        });
+        continue;
+      }
+
+      const count = Math.max(1, (sd.count | 0) || 1);
+      for (let slotIndex = 0; slotIndex < count; slotIndex++) {
+        const pos = resolveSlotPositionFx(host.xFx, host.zFx, host.facingDir, sd, slotIndex);
+        const occupant = this.getSlotOccupantBuilding(host.id, sd.id, slotIndex);
+        out.push({
+          hostBuildingId: host.id,
+          slotId: sd.id,
+          label: sd.label || sd.id,
+          shape: 'circle',
+          slotIndex,
+          xFx: pos.xFx,
+          zFx: pos.zFx,
+          facingDir: pos.facingDir,
+          allowed: Array.isArray(sd.allowed) ? sd.allowed : [],
+          occupantBuildingId: occupant ? occupant.id : null,
+          occupantType: occupant ? occupant.type : null,
+          occupantName: occupant ? occupant.name : null
+        });
+      }
     }
+    return out;
   }
 
   spawnStartingCitadels(matchSetup = null) {
@@ -156,14 +241,11 @@ export class ConstructionSystem {
         zFx: czFx,
         facingDir,
         instantComplete: true,
-        bypassValidation: true,
-        skipAutoSlots: true
+        bypassValidation: true
       });
       if (bld && aiSlotIndex !== undefined && aiSlotIndex !== null) {
         bld.aiSlotIndex = aiSlotIndex;
       }
-
-      this._spawnCitadelDefensiveSlots(team, cxFx, czFx);
     }
   }
 
@@ -289,20 +371,26 @@ export class ConstructionSystem {
     queueBuild = false,
     instantComplete = false,
     bypassValidation = false,
-    skipAutoSlots = false,
+    slotMeta = null,
+    spanMeta = null,
+    stretchLengthMeters = null,
+    costOverride = null,
+    buildTimeTicksOverride = null,
+    skinId = null,
     gameState = null
   }) {
     const def = this.buildingDefs[type];
     if (!def) return null;
 
+    const effectiveCost = costOverride || def.cost;
     if (!instantComplete && !bypassValidation) {
       const check = this.isPlacementValid(type, xFx, zFx, team, true);
       if (!check.valid) return null;
-      this.economySystem.spendResources(team, def.cost, 'building');
+      this.economySystem.spendResources(team, effectiveCost, 'building');
     }
 
     const id = this.nextBuildingId++;
-    const buildTimeTicks = Math.max(200, (def.buildTimeTicks | 0) || 900);
+    const buildTimeTicks = Math.max(100, (buildTimeTicksOverride | 0) || (def.buildTimeTicks | 0) || 900);
     const totalWorkPermille = (buildTimeTicks * PERMILLE_ONE) | 0;
     const yFx = this.navGrid.sampleHeightAtWorldFx(xFx | 0, zFx | 0);
     const radiusMeters = Number(def.footprintRadiusMeters) || 5;
@@ -320,13 +408,34 @@ export class ConstructionSystem {
     const defaultRallyZFx =
       ((zFx | 0) + mulDiv(defaultMusterDistFx, fxSin(resolvedFacingDir), FX_ONE)) | 0;
 
-    const isCitadelSlot = type === 'citadel_slot';
-    const maxHp = isCitadelSlot ? 0 : def.maxHp | 0;
-    const initHp = isCitadelSlot
-      ? 0
-      : instantComplete
-        ? maxHp
-        : Math.max(50, (maxHp >> 3) | 0);
+    const maxHp = Math.max(1, def.maxHp | 0);
+    const initHp = instantComplete
+      ? maxHp
+      : Math.max(50, (maxHp >> 3) | 0);
+
+    const normalizedSlotMeta = slotMeta && typeof slotMeta === 'object'
+      ? {
+          hostBuildingId: slotMeta.hostBuildingId | 0,
+          slotId: String(slotMeta.slotId || ''),
+          slotIndex: slotMeta.slotIndex | 0,
+          ...(Array.isArray(slotMeta.occupiedSlotIndices) ? { occupiedSlotIndices: slotMeta.occupiedSlotIndices.map((v) => v | 0) } : {})
+        }
+      : null;
+
+    const normalizedSpanMeta = spanMeta && typeof spanMeta === 'object'
+      ? {
+          spanId: spanMeta.spanId | 0,
+          slotIndex: spanMeta.slotIndex | 0,
+          ...(Array.isArray(spanMeta.occupiedSlotIndices) ? { occupiedSlotIndices: spanMeta.occupiedSlotIndices.map((v) => v | 0) } : {}),
+          isAnchor: Boolean(spanMeta.isAnchor),
+          anchorRole: spanMeta.anchorRole || null
+        }
+      : null;
+
+    const normalizedStretch =
+      typeof stretchLengthMeters === 'number' && Number.isFinite(stretchLengthMeters) && stretchLengthMeters > 0
+        ? Math.round(stretchLengthMeters * 100) / 100
+        : null;
 
     const building = {
       id,
@@ -339,11 +448,21 @@ export class ConstructionSystem {
       facingDir: resolvedFacingDir,
       footprintRadiusMeters: radiusMeters,
       colliders: hasColliders(def.colliders) ? normalizeColliders(def.colliders) : null,
+      skinId: typeof skinId === 'string' && skinId.trim() ? skinId.trim() : null,
+      slotMeta: normalizedSlotMeta,
+      spanMeta: normalizedSpanMeta,
+      attachedSpanIds: [],
+      stretchLengthMeters: normalizedStretch,
+      passable: Boolean(def.passable),
+      isGate: Boolean(def.isGate),
+      walkableTop: Boolean(def.walkableTop),
+      topHeightMeters: Number(def.topHeightMeters) || 0,
+      walkableDeck: Boolean(def.walkableDeck),
+      deckHeightMeters: Number(def.deckHeightMeters) || 0,
       hp: initHp,
       maxHp,
       isDestroyed: false,
       isCompleted: Boolean(instantComplete),
-      isAutoConstructingSlot: false,
       workDonePermille: instantComplete ? totalWorkPermille : 0,
       totalWorkPermille,
       activeBuildersCount: 0,
@@ -371,8 +490,8 @@ export class ConstructionSystem {
     this.sortedBuildingIds.push(id);
     this.sortedBuildingIds.sort((a, b) => a - b);
 
-    if (instantComplete && type === 'citadel' && !skipAutoSlots) {
-      this._spawnCitadelDefensiveSlots(team, xFx | 0, zFx | 0);
+    if (instantComplete) {
+      this._onStructureTopologyChanged(gameState);
     }
 
     if (!instantComplete && Array.isArray(workerCompanyIds) && workerCompanyIds.length > 0) {
@@ -391,6 +510,1062 @@ export class ConstructionSystem {
     return building;
   }
 
+  _onStructureTopologyChanged(gameState = null) {
+    this.structureNavVersion = (this.structureNavVersion + 1) | 0;
+    const gs = gameState || this.gameStateRef || null;
+    if (typeof this.navGrid?.rebuildDynamicStructureOverrides === 'function') {
+      this.navGrid.rebuildDynamicStructureOverrides(this.linearSpans, this.buildings);
+    }
+    if (gs?.structureNavGraph?.markDirty) {
+      gs.structureNavGraph.markDirty();
+    }
+  }
+
+  _findAnchorBuildingAtPoint(team, xFx, zFx, explicitBuildingId = null, excludeId = null) {
+    const t = team | 0;
+    const exId = excludeId !== null && excludeId !== undefined ? excludeId | 0 : null;
+    if (explicitBuildingId !== null && explicitBuildingId !== undefined) {
+      const eb = this.buildings.get(explicitBuildingId | 0);
+      if (this._isBuildingActive(eb) && eb.team === t && (exId === null || eb.id !== exId)) {
+        return eb;
+      }
+      return null;
+    }
+
+    let best = null;
+    let bestDist = 0x7fffffff;
+    for (let i = 0; i < this.sortedBuildingIds.length; i++) {
+      const b = this.buildings.get(this.sortedBuildingIds[i]);
+      if (!this._isBuildingActive(b) || b.team !== t) continue;
+      if (exId !== null && b.id === exId) continue;
+      const snapRadiusFx = Math.round((Math.max(5, Number(b.footprintRadiusMeters) || 3) + 3.5) * FX_ONE) | 0;
+      const d = fxHypot((b.xFx - (xFx | 0)) | 0, (b.zFx - (zFx | 0)) | 0);
+      if (d <= snapRadiusFx && (d < bestDist || (d === bestDist && (!best || b.id < best.id)))) {
+        best = b;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  _checkLinearSlotTerrainAndOverlap({
+    buildingId,
+    xFx,
+    zFx,
+    facingDir,
+    stretchLengthMeters = null,
+    overridesWater = false,
+    exemptIds = null,
+    otherSlots = null
+  }) {
+    const def = this.buildingDefs?.[buildingId];
+    if (!def) return { valid: false, reason: `Unknown building "${buildingId}"` };
+
+    const radiusMeters = Number(def.footprintRadiusMeters) || 3;
+    const radiusFx = Math.round(radiusMeters * FX_ONE) | 0;
+    const worldMinFx = (20 * FX_ONE) | 0;
+    const worldMaxFx = (this.navGrid.worldSizeFx - 20 * FX_ONE) | 0;
+    if (xFx < worldMinFx || xFx > worldMaxFx || zFx < worldMinFx || zFx > worldMaxFx) {
+      return { valid: false, reason: 'Out of bounds' };
+    }
+
+    const halfSpanMeters =
+      typeof stretchLengthMeters === 'number' && stretchLengthMeters > 0
+        ? stretchLengthMeters * 0.5
+        : (Number(def.footprintLength) || radiusMeters * 2) * 0.5;
+    const c = fxCos(facingDir & ANGLE_MASK);
+    const s = fxSin(facingDir & ANGLE_MASK);
+    const sampleStep = Math.max(2, Math.min(4, halfSpanMeters));
+    const numSamples = Math.max(1, Math.ceil((halfSpanMeters * 2) / sampleStep));
+
+    let minHeightFx = 0x7fffffff;
+    let maxHeightFx = -0x7fffffff;
+    for (let k = 0; k <= numSamples; k++) {
+      const offsetMeters = -halfSpanMeters + (halfSpanMeters * 2 * k) / numSamples;
+      const offFx = Math.round(offsetMeters * FX_ONE) | 0;
+      const sxFx = (xFx + mulDiv(offFx, c, FX_ONE)) | 0;
+      const szFx = (zFx + mulDiv(offFx, s, FX_ONE)) | 0;
+      if (sxFx < worldMinFx || sxFx > worldMaxFx || szFx < worldMinFx || szFx > worldMaxFx) {
+        return { valid: false, reason: 'Span extends out of bounds' };
+      }
+      const tx = this.navGrid.worldFxToTileX(sxFx);
+      const tz = this.navGrid.worldFxToTileZ(szFx);
+      const tileType = this.navGrid.getTileType(tx, tz);
+      const isWater =
+        tileType === NavTileType.BLOCKED ||
+        tileType === NavTileType.MUD_WATER ||
+        tileType === NavTileType.BRIDGE;
+      if (isWater && !overridesWater) {
+        return { valid: false, reason: 'Blocked terrain or water' };
+      }
+      const hFx = this.navGrid.sampleHeightAtWorldFx(sxFx, szFx);
+      if (hFx < minHeightFx) minHeightFx = hFx;
+      if (hFx > maxHeightFx) maxHeightFx = hFx;
+    }
+
+    if (!overridesWater && maxHeightFx - minHeightFx > MAX_SLOPE_HEIGHT_DIFF_FX * 1.4) {
+      return { valid: false, reason: 'Terrain slope is too steep' };
+    }
+
+    if (this.economySystem?.isOverlappingResourceNode?.(xFx, zFx, Math.min(radiusFx, 3 * FX_ONE))) {
+      return { valid: false, reason: 'Cannot build on resource nodes' };
+    }
+
+    for (let i = 0; i < this.sortedBuildingIds.length; i++) {
+      const other = this.buildings.get(this.sortedBuildingIds[i]);
+      if (!this._isBuildingActive(other)) continue;
+      if (exemptIds && exemptIds.has(other.id)) continue;
+      const otherSpan = other.spanMeta ? this.linearSpans.get(other.spanMeta.spanId | 0) : null;
+      const minSepMeters = overridesWater
+        ? Math.max(1.5, Number(other.footprintRadiusMeters) || 2.5)
+        : Math.max(1.5, radiusMeters * 0.7 + (Number(other.footprintRadiusMeters) || 2.5) * 0.7);
+      const minSepFx = Math.round(minSepMeters * FX_ONE) | 0;
+      const dFx = fxHypot((xFx - other.xFx) | 0, (zFx - other.zFx) | 0);
+      if (dFx < minSepFx && (!otherSpan || dFx < FX_ONE)) {
+        return { valid: false, reason: 'Overlaps another building' };
+      }
+    }
+
+    void otherSlots;
+    return { valid: true, reason: 'OK' };
+  }
+
+  /**
+   * Validates placing a Linear Structure along `(startXFx, startZFx) -> (endXFx, endZFx)`.
+   * Enforces anchor tags, stretch vs single stretchToFit clamping, terrain/water rules, and cost.
+   */
+  validateLinearStructurePlacement({
+    typeId,
+    team = 1,
+    startXFx,
+    startZFx,
+    endXFx,
+    endZFx,
+    startAnchorBuildingId = null,
+    endAnchorBuildingId = null,
+    placeEndAnchorIfMissing = true,
+    checkResources = true
+  }) {
+    const t = team | 0;
+    const structDef = this.linearStructureDefs?.[typeId];
+    if (!structDef) {
+      return { valid: false, reason: `Unknown linear structure "${typeId}"` };
+    }
+
+    const segDef = this.buildingDefs?.[structDef.segmentBuildingId];
+    if (!segDef) {
+      return { valid: false, reason: `Missing segment building "${structDef.segmentBuildingId}"` };
+    }
+
+    const anchorsCfg = structDef.anchors || {};
+    const startTags = Array.isArray(anchorsCfg.startTags) ? anchorsCfg.startTags : [];
+    const endTags = Array.isArray(anchorsCfg.endTags) ? anchorsCfg.endTags : [];
+
+    const startBld = this._findAnchorBuildingAtPoint(t, startXFx, startZFx, startAnchorBuildingId);
+    if (startTags.length > 0) {
+      if (!startBld) {
+        return { valid: false, reason: `Must start from an anchor tagged: ${startTags.join(', ')}` };
+      }
+      const startDef = this.buildingDefs?.[startBld.type];
+      if (!buildingMatchesAnyTag(startDef, startTags)) {
+        return { valid: false, reason: `${startBld.name} does not carry required start tag (${startTags.join(', ')})` };
+      }
+    }
+
+    const endBld = this._findAnchorBuildingAtPoint(t, endXFx, endZFx, endAnchorBuildingId, startBld?.id ?? null);
+    if (endBld && endTags.length > 0) {
+      const endDef = this.buildingDefs?.[endBld.type];
+      if (!buildingMatchesAnyTag(endDef, endTags)) {
+        return { valid: false, reason: `${endBld.name} does not carry required end tag (${endTags.join(', ')})` };
+      }
+    } else if (!endBld && endTags.length > 0) {
+      if (structDef.mode === 'single') {
+        return { valid: false, reason: `Requires an existing end anchor tagged: ${endTags.join(', ')}` };
+      }
+      const defAnchorId = anchorsCfg.defaultAnchorBuildingId;
+      const defAnchorDef = defAnchorId ? this.buildingDefs?.[defAnchorId] : null;
+      if (!placeEndAnchorIfMissing || !defAnchorDef || !buildingMatchesAnyTag(defAnchorDef, endTags)) {
+        return { valid: false, reason: `Must end on an anchor tagged: ${endTags.join(', ')}` };
+      }
+    }
+
+    const sx = startBld ? startBld.xFx : (startXFx | 0);
+    const sz = startBld ? startBld.zFx : (startZFx | 0);
+    const ex = endBld ? endBld.xFx : (endXFx | 0);
+    const ez = endBld ? endBld.zFx : (endZFx | 0);
+
+    const distFx = fxHypot((ex - sx) | 0, (ez - sz) | 0);
+    if (distFx < 3 * FX_ONE) {
+      return { valid: false, reason: 'Drag distance too short' };
+    }
+
+    const overridesWater = Boolean(structDef.walkable?.overridesBlockers?.includes('water'));
+    let layout = null;
+    let slots = [];
+
+    if (structDef.mode === 'single') {
+      const single = computeSingleStretchLayoutFx({
+        startXFx: sx,
+        startZFx: sz,
+        endXFx: ex,
+        endZFx: ez,
+        structDef
+      });
+      layout = single;
+      slots = [];
+      if (startBld) {
+        slots.push({
+          index: 0,
+          isAnchor: true,
+          anchorRole: 'start',
+          useExistingAnchor: true,
+          existingBuildingId: startBld.id,
+          buildingId: startBld.type,
+          xFx: startBld.xFx,
+          zFx: startBld.zFx,
+          facingDir: single.facingDir,
+          stretchLengthMeters: null
+        });
+      }
+      for (let i = 0; i < single.slots.length; i++) {
+        slots.push({
+          ...single.slots[i],
+          index: slots.length
+        });
+      }
+      if (endBld) {
+        slots.push({
+          index: slots.length,
+          isAnchor: true,
+          anchorRole: 'end',
+          useExistingAnchor: true,
+          existingBuildingId: endBld.id,
+          buildingId: endBld.type,
+          xFx: endBld.xFx,
+          zFx: endBld.zFx,
+          facingDir: single.facingDir,
+          stretchLengthMeters: null
+        });
+      }
+    } else {
+      layout = computeStretchSpanLayoutFx({
+        startXFx: sx,
+        startZFx: sz,
+        endXFx: ex,
+        endZFx: ez,
+        structDef,
+        buildingsMap: this.buildingDefs,
+        startAnchorBuildingId: startBld?.type || null,
+        endAnchorBuildingId: endBld?.type || null,
+        placeStartAnchor: !startBld,
+        placeEndAnchor: !endBld && Boolean(placeEndAnchorIfMissing)
+      });
+      slots = layout.slots.map((s) => {
+        if (s.useExistingAnchor && s.anchorRole === 'start' && startBld) {
+          return { ...s, existingBuildingId: startBld.id };
+        }
+        if (s.useExistingAnchor && s.anchorRole === 'end' && endBld) {
+          return { ...s, existingBuildingId: endBld.id };
+        }
+        return { ...s };
+      });
+    }
+
+    const newPieceSlots = slots.filter((s) => !s.useExistingAnchor);
+    if (newPieceSlots.length === 0) {
+      return { valid: false, reason: 'Span has no segments to place' };
+    }
+
+    const exemptIds = new Set();
+    if (startBld) exemptIds.add(startBld.id);
+    if (endBld) exemptIds.add(endBld.id);
+
+    const totalCost = { coins: 0, wood: 0, stone: 0, iron: 0 };
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i];
+      if (s.useExistingAnchor) continue;
+      const pieceDef = this.buildingDefs?.[s.buildingId];
+      if (!pieceDef) {
+        return { valid: false, reason: `Unknown piece "${s.buildingId}"` };
+      }
+      const pieceTerrainCheck = this._checkLinearSlotTerrainAndOverlap({
+        buildingId: s.buildingId,
+        xFx: s.xFx,
+        zFx: s.zFx,
+        facingDir: s.facingDir,
+        stretchLengthMeters: s.stretchLengthMeters,
+        overridesWater: Boolean(overridesWater && !s.isAnchor),
+        exemptIds,
+        otherSlots: slots
+      });
+      if (!pieceTerrainCheck.valid) {
+        return pieceTerrainCheck;
+      }
+      const useStructOverride = s.buildingId === structDef.segmentBuildingId;
+      const resolved = resolvePieceCostAndTime(useStructOverride ? structDef : null, pieceDef);
+      totalCost.coins += resolved.cost.coins | 0;
+      totalCost.wood += resolved.cost.wood | 0;
+      totalCost.stone += resolved.cost.stone | 0;
+      totalCost.iron += resolved.cost.iron | 0;
+    }
+
+    if (checkResources && !this.economySystem.canAfford(t, totalCost, 'building')) {
+      return { valid: false, reason: 'Insufficient resources' };
+    }
+
+    return {
+      valid: true,
+      reason: 'OK',
+      structDef,
+      startBld: startBld || null,
+      endBld: endBld || null,
+      startXFx: sx,
+      startZFx: sz,
+      endXFx: layout.endXFx ?? ex,
+      endZFx: layout.endZFx ?? ez,
+      facingDir: layout.facingDir,
+      clamped: Boolean(layout.clamped),
+      stretchLengthMeters: layout.stretchLengthMeters ?? null,
+      totalCost,
+      slots
+    };
+  }
+
+  /**
+   * Places an entire linear structure span (auto-anchors + segments) atomically and deterministically.
+   */
+  placeLinearStructure({
+    typeId,
+    team = 1,
+    startXFx,
+    startZFx,
+    endXFx,
+    endZFx,
+    startAnchorBuildingId = null,
+    endAnchorBuildingId = null,
+    placeEndAnchorIfMissing = true,
+    workerCompanyIds = [],
+    queueBuild = false,
+    instantComplete = false,
+    bypassValidation = false,
+    gameState = null
+  }) {
+    const t = team | 0;
+    const check = this.validateLinearStructurePlacement({
+      typeId,
+      team: t,
+      startXFx,
+      startZFx,
+      endXFx,
+      endZFx,
+      startAnchorBuildingId,
+      endAnchorBuildingId,
+      placeEndAnchorIfMissing,
+      checkResources: !instantComplete && !bypassValidation
+    });
+    if (!check.valid) {
+      return { ok: false, reason: check.reason };
+    }
+
+    if (!instantComplete && !bypassValidation) {
+      const paid = this.economySystem.spendResources(t, check.totalCost, 'building');
+      if (!paid) {
+        return { ok: false, reason: 'Insufficient resources' };
+      }
+    }
+
+    const structDef = check.structDef;
+    const spanId = this.nextLinearSpanId++;
+    const spanSlots = [];
+    const createdBuildings = [];
+
+    for (let i = 0; i < check.slots.length; i++) {
+      const s = check.slots[i];
+      if (s.useExistingAnchor && s.existingBuildingId) {
+        const anchorBld = this.buildings.get(s.existingBuildingId | 0);
+        if (anchorBld) {
+          if (!Array.isArray(anchorBld.attachedSpanIds)) anchorBld.attachedSpanIds = [];
+          anchorBld.attachedSpanIds.push({
+            spanId,
+            slotIndex: s.index | 0,
+            anchorRole: s.anchorRole || 'anchor'
+          });
+        }
+        spanSlots.push({
+          index: s.index | 0,
+          isAnchor: true,
+          anchorRole: s.anchorRole || 'anchor',
+          useExistingAnchor: true,
+          buildingId: s.buildingId,
+          baseBuildingId: s.buildingId,
+          entityBuildingId: s.existingBuildingId | 0,
+          xFx: s.xFx | 0,
+          zFx: s.zFx | 0,
+          facingDir: s.facingDir | 0,
+          stretchLengthMeters: null,
+          baseStretchLengthMeters: null
+        });
+        continue;
+      }
+
+      const pieceDef = this.buildingDefs?.[s.buildingId];
+      const useStructOverride = s.buildingId === structDef.segmentBuildingId;
+      const { cost, buildTimeTicks } = resolvePieceCostAndTime(useStructOverride ? structDef : null, pieceDef);
+      const bld = this.createBuilding({
+        type: s.buildingId,
+        team: t,
+        xFx: s.xFx,
+        zFx: s.zFx,
+        facingDir: s.facingDir,
+        workerCompanyIds,
+        queueBuild: queueBuild || createdBuildings.length > 0,
+        instantComplete,
+        bypassValidation: true,
+        costOverride: cost,
+        buildTimeTicksOverride: buildTimeTicks,
+        stretchLengthMeters: s.stretchLengthMeters ?? null,
+        spanMeta: {
+          spanId,
+          slotIndex: s.index | 0,
+          isAnchor: Boolean(s.isAnchor),
+          anchorRole: s.anchorRole || null
+        },
+        gameState
+      });
+
+      if (bld && s.isAnchor) {
+        bld.attachedSpanIds.push({
+          spanId,
+          slotIndex: s.index | 0,
+          anchorRole: s.anchorRole || 'anchor'
+        });
+      }
+      if (bld) createdBuildings.push(bld);
+
+      spanSlots.push({
+        index: s.index | 0,
+        isAnchor: Boolean(s.isAnchor),
+        anchorRole: s.anchorRole || null,
+        useExistingAnchor: false,
+        buildingId: s.buildingId,
+        baseBuildingId: s.buildingId,
+        entityBuildingId: bld ? bld.id : null,
+        xFx: s.xFx | 0,
+        zFx: s.zFx | 0,
+        facingDir: s.facingDir | 0,
+        stretchLengthMeters: s.stretchLengthMeters ?? null,
+        baseStretchLengthMeters: s.stretchLengthMeters ?? null
+      });
+    }
+
+    const spanRecord = {
+      id: spanId,
+      typeId: structDef.id,
+      label: structDef.label || structDef.id,
+      team: t,
+      mode: structDef.mode,
+      hpScope: structDef.hpScope || 'perSegment',
+      segmentBuildingId: structDef.segmentBuildingId,
+      segmentLength: Number(structDef.segmentLength) || 5,
+      startXFx: check.startXFx | 0,
+      startZFx: check.startZFx | 0,
+      endXFx: check.endXFx | 0,
+      endZFx: check.endZFx | 0,
+      facingDir: check.facingDir | 0,
+      collapseWhen: structDef.collapseWhen || 'never',
+      collapsed: false,
+      walkable: structDef.walkable
+        ? {
+            layer: structDef.walkable.layer || 'ground',
+            overridesBlockers: Array.isArray(structDef.walkable.overridesBlockers) ? [...structDef.walkable.overridesBlockers] : [],
+            accessTags: Array.isArray(structDef.walkable.accessTags) ? [...structDef.walkable.accessTags] : [],
+            freeEntryAtEnds: Boolean(structDef.walkable.freeEntryAtEnds)
+          }
+        : null,
+      slots: spanSlots
+    };
+
+    this.linearSpans.set(spanId, spanRecord);
+    this._onStructureTopologyChanged(gameState);
+
+    return {
+      ok: true,
+      spanId,
+      span: spanRecord,
+      createdBuildings,
+      clamped: check.clamped,
+      totalCost: check.totalCost
+    };
+  }
+
+  /**
+   * Lists empty / destroyed slots inside a non-collapsed span that can be rebuilt.
+   */
+  getSpanMissingSlots(spanId) {
+    const span = this.linearSpans.get(spanId | 0);
+    if (!span || span.collapsed) return [];
+    const missing = [];
+    for (let i = 0; i < span.slots.length; i++) {
+      const slot = span.slots[i];
+      const existing = slot.entityBuildingId ? this.buildings.get(slot.entityBuildingId | 0) : null;
+      if (!this._isBuildingActive(existing)) {
+        missing.push({
+          spanId: span.id,
+          slotIndex: slot.index | 0,
+          buildingId: slot.baseBuildingId || slot.buildingId,
+          isAnchor: Boolean(slot.isAnchor),
+          xFx: slot.xFx,
+          zFx: slot.zFx,
+          facingDir: slot.facingDir,
+          stretchLengthMeters: slot.baseStretchLengthMeters ?? slot.stretchLengthMeters ?? null
+        });
+      }
+    }
+    return missing;
+  }
+
+  /**
+   * Rebuilds a destroyed gap slot in a span back to its original piece type & position.
+   */
+  rebuildSpanGap({
+    team = 1,
+    spanId,
+    slotIndex,
+    workerCompanyIds = [],
+    queueBuild = false,
+    instantComplete = false,
+    bypassValidation = false,
+    gameState = null
+  }) {
+    const t = team | 0;
+    const span = this.linearSpans.get(spanId | 0);
+    if (!span || span.team !== t || span.collapsed) return null;
+
+    const idx = slotIndex | 0;
+    const slot = span.slots.find((s) => (s.index | 0) === idx);
+    if (!slot) return null;
+
+    const current = slot.entityBuildingId ? this.buildings.get(slot.entityBuildingId | 0) : null;
+    if (this._isBuildingActive(current)) return null;
+
+    const structDef = this.linearStructureDefs?.[span.typeId];
+    const rebuildBid = slot.baseBuildingId || slot.buildingId || structDef?.segmentBuildingId;
+    const def = this.buildingDefs?.[rebuildBid];
+    if (!def) return null;
+
+    const useStructOverride = structDef && rebuildBid === structDef.segmentBuildingId;
+    const { cost, buildTimeTicks } = resolvePieceCostAndTime(useStructOverride ? structDef : null, def);
+
+    if (!instantComplete && !bypassValidation && !this.economySystem.canAfford(t, cost, 'building')) {
+      return null;
+    }
+    if (!instantComplete && !bypassValidation) {
+      const paid = this.economySystem.spendResources(t, cost, 'building');
+      if (!paid) return null;
+    }
+
+    const rebuildStretch = slot.baseStretchLengthMeters ?? slot.stretchLengthMeters ?? null;
+    const newBld = this.createBuilding({
+      type: rebuildBid,
+      team: t,
+      xFx: slot.xFx,
+      zFx: slot.zFx,
+      facingDir: slot.facingDir,
+      workerCompanyIds,
+      queueBuild,
+      instantComplete,
+      bypassValidation: true,
+      costOverride: cost,
+      buildTimeTicksOverride: buildTimeTicks,
+      stretchLengthMeters: rebuildStretch,
+      spanMeta: {
+        spanId: span.id,
+        slotIndex: slot.index | 0,
+        isAnchor: Boolean(slot.isAnchor),
+        anchorRole: slot.anchorRole || null
+      },
+      gameState
+    });
+    if (!newBld) return null;
+
+    if (slot.isAnchor) {
+      newBld.attachedSpanIds.push({
+        spanId: span.id,
+        slotIndex: slot.index | 0,
+        anchorRole: slot.anchorRole || 'anchor'
+      });
+    }
+    slot.buildingId = rebuildBid;
+    slot.stretchLengthMeters = rebuildStretch;
+    slot.entityBuildingId = newBld.id;
+
+    // Clear stale references to destroyed multi-slot buildings if another sibling slot still points to dead id
+    for (let i = 0; i < span.slots.length; i++) {
+      const s = span.slots[i];
+      if (s.index !== slot.index && s.entityBuildingId) {
+        const b = this.buildings.get(s.entityBuildingId | 0);
+        if (!this._isBuildingActive(b)) {
+          s.entityBuildingId = null;
+          s.buildingId = s.baseBuildingId || s.buildingId;
+          s.stretchLengthMeters = s.baseStretchLengthMeters ?? s.stretchLengthMeters ?? null;
+        }
+      }
+    }
+
+    this._onStructureTopologyChanged(gameState);
+    return newBld;
+  }
+
+  _collectImpactedSpanRefsForBuilding(b) {
+    const refs = new Map();
+    if (b?.spanMeta?.spanId) {
+      refs.set(`${b.spanMeta.spanId}:${b.spanMeta.slotIndex}`, {
+        spanId: b.spanMeta.spanId | 0,
+        slotIndex: b.spanMeta.slotIndex | 0
+      });
+    }
+    if (Array.isArray(b?.attachedSpanIds)) {
+      for (let i = 0; i < b.attachedSpanIds.length; i++) {
+        const ref = b.attachedSpanIds[i];
+        if (ref?.spanId) {
+          refs.set(`${ref.spanId}:${ref.slotIndex ?? -1}`, {
+            spanId: ref.spanId | 0,
+            slotIndex: ref.slotIndex !== undefined ? ref.slotIndex | 0 : -1
+          });
+        }
+      }
+    }
+    // Safety scan across linearSpans for shared entityBuildingId (e.g. existing anchors or multi-segment occupants)
+    for (const span of this.linearSpans.values()) {
+      for (let i = 0; i < span.slots.length; i++) {
+        if ((span.slots[i].entityBuildingId | 0) === (b.id | 0)) {
+          refs.set(`${span.id}:${span.slots[i].index}`, {
+            spanId: span.id,
+            slotIndex: span.slots[i].index | 0
+          });
+        }
+      }
+    }
+    return Array.from(refs.values());
+  }
+
+  _handleUnitsOnDestroyedPiece(b, gameState) {
+    if (!b || !gameState?.entities) return;
+    const isWalkableTop = Boolean(b.walkableTop);
+    const isBridgeDeck = Boolean(b.walkableDeck);
+    if (!isWalkableTop && !isBridgeDeck) return;
+
+    const dir = (b.facingDir ?? (b.team === 1 ? 256 : 768)) & ANGLE_MASK;
+    const c = fxCos(dir);
+    const s = fxSin(dir);
+    const halfLenMeters = (typeof b.stretchLengthMeters === 'number' && b.stretchLengthMeters > 0
+      ? b.stretchLengthMeters * 0.5
+      : Number(b.footprintRadiusMeters) || 3) + 1.5;
+    const halfWidthMeters = Math.max(Number(b.footprintRadiusMeters) || 2.5, 2.5) + 1.5;
+    const halfLenFx = Math.round(halfLenMeters * FX_ONE) | 0;
+    const halfWidthFx = Math.round(halfWidthMeters * FX_ONE) | 0;
+    const affectedCompanies = new Set();
+
+    const ids = gameState.sortedEntityIds || [];
+    for (let i = 0; i < ids.length; i++) {
+      const ent = gameState.entities.get(ids[i]);
+      if (!ent || ent.hp <= 0) continue;
+
+      const dx = (ent.x - b.xFx) | 0;
+      const dz = (ent.z - b.zFx) | 0;
+      const u = (mulDiv(dx, c, FX_ONE) + mulDiv(dz, s, FX_ONE)) | 0;
+      const v = (-mulDiv(dx, s, FX_ONE) + mulDiv(dz, c, FX_ONE)) | 0;
+      if (fxAbs(u) > halfLenFx || fxAbs(v) > halfWidthFx) continue;
+
+      // Units walking on a wallTop piece deterministically fall to ground (if walkable) and take non-lethal fall damage,
+      // or drown if dropped into deep blocked water. Units on a collapsed bridge deck over deep water drown deterministically.
+      if (isWalkableTop && ent.navLayer === 'wallTop') {
+        ent.navLayer = 'ground';
+        ent.pathWaypoints = null;
+        ent.pathIndex = 0;
+        if (typeof ent.squadIndex === 'number') affectedCompanies.add(ent.squadIndex | 0);
+        const groundTile = this.navGrid.getTileTypeAtWorldFx(ent.x, ent.z);
+        if (groundTile === NavTileType.BLOCKED) {
+          ent.hp = 0;
+        } else {
+          ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
+          const fallDmg = Math.max(10, Math.round((ent.maxHp || 100) * 0.25));
+          ent.hp = Math.max(1, (ent.hp - fallDmg) | 0);
+        }
+      } else if (isBridgeDeck) {
+        ent.navLayer = 'ground';
+        ent.pathWaypoints = null;
+        ent.pathIndex = 0;
+        const tx = this.navGrid.worldFxToTileX(ent.x);
+        const tz = this.navGrid.worldFxToTileZ(ent.z);
+        const baseTile = typeof this.navGrid.getBaseTileType === 'function'
+          ? this.navGrid.getBaseTileType(tx, tz)
+          : this.navGrid.getTileType(tx, tz);
+        if (baseTile === NavTileType.BLOCKED) {
+          ent.hp = 0;
+        } else {
+          ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
+        }
+      }
+    }
+
+    if (affectedCompanies.size > 0 && gameState.companies) {
+      for (const cid of affectedCompanies) {
+        const comp = gameState.companies.get(cid);
+        if (!comp) continue;
+        const anyStillTop = comp.memberIds.some((mid) => {
+          const me = gameState.entities.get(mid);
+          return Boolean(me && me.hp > 0 && me.navLayer === 'wallTop');
+        });
+        if (!anyStillTop && comp.anchorNavLayer === 'wallTop') {
+          comp.anchorNavLayer = 'ground';
+          comp.targetNavLayer = 'ground';
+          comp.pathWaypoints = null;
+          comp.pathIndex = 0;
+        }
+      }
+    }
+  }
+
+  _recordPieceDestroyedForSpans(b, gameState, { skipCollapseCheck = false, skipUnitHandling = false } = {}) {
+    if (!b) return;
+    const refs = this._collectImpactedSpanRefsForBuilding(b);
+    if (!skipUnitHandling) {
+      this._handleUnitsOnDestroyedPiece(b, gameState);
+    }
+
+    if (refs.length === 0) return;
+
+    const spansToCheckCollapse = new Set();
+    for (let r = 0; r < refs.length; r++) {
+      const span = this.linearSpans.get(refs[r].spanId);
+      if (!span) continue;
+      for (let i = 0; i < span.slots.length; i++) {
+        const s = span.slots[i];
+        if ((s.entityBuildingId | 0) === (b.id | 0)) {
+          s.entityBuildingId = null;
+          s.buildingId = s.baseBuildingId || s.buildingId;
+          s.stretchLengthMeters = s.baseStretchLengthMeters ?? s.stretchLengthMeters ?? null;
+          if (!skipCollapseCheck && s.isAnchor) {
+            spansToCheckCollapse.add(span.id);
+          }
+        }
+      }
+    }
+
+    if (skipCollapseCheck || spansToCheckCollapse.size === 0) return;
+
+    for (const spanId of spansToCheckCollapse) {
+      this._evaluateSpanCollapse(spanId, gameState);
+    }
+  }
+
+  _evaluateSpanCollapse(spanId, gameState) {
+    const span = this.linearSpans.get(spanId | 0);
+    if (!span || span.collapsed || this._collapsingSpanIds.has(span.id)) return;
+    if (span.collapseWhen === 'never') return;
+
+    const anchorSlots = span.slots.filter((s) => s.isAnchor);
+    if (anchorSlots.length === 0) return;
+
+    let aliveAnchors = 0;
+    let deadAnchors = 0;
+    for (let i = 0; i < anchorSlots.length; i++) {
+      const ab = anchorSlots[i].entityBuildingId
+        ? this.buildings.get(anchorSlots[i].entityBuildingId | 0)
+        : null;
+      if (this._isBuildingActive(ab)) {
+        aliveAnchors++;
+      } else {
+        deadAnchors++;
+      }
+    }
+
+    const shouldCollapse =
+      (span.collapseWhen === 'anyAnchor' && deadAnchors > 0) ||
+      (span.collapseWhen === 'allAnchors' && aliveAnchors === 0);
+
+    if (!shouldCollapse) return;
+
+    this._collapsingSpanIds.add(span.id);
+    span.collapsed = true;
+    try {
+      for (let i = 0; i < span.slots.length; i++) {
+        const s = span.slots[i];
+        if (!s.entityBuildingId) continue;
+        const member = this.buildings.get(s.entityBuildingId | 0);
+        s.entityBuildingId = null;
+        s.buildingId = s.baseBuildingId || s.buildingId;
+        s.stretchLengthMeters = s.baseStretchLengthMeters ?? s.stretchLengthMeters ?? null;
+        if (member && !member.isDestroyed) {
+          this._handleUnitsOnDestroyedPiece(member, gameState);
+          member.hp = 0;
+          member.isDestroyed = true;
+          member.slotMeta = null;
+          this._detachSlotOccupantsOfHost(member.id);
+          this.buildings.delete(member.id);
+          this.sortedBuildingIds = this.sortedBuildingIds.filter((id) => id !== member.id);
+          this._clearBuildingReferences(member, gameState);
+          this._recordPieceDestroyedForSpans(member, gameState, { skipUnitHandling: true });
+        }
+      }
+      const midX = ((span.startXFx + span.endXFx) >> 1) | 0;
+      const midZ = ((span.startZFx + span.endZFx) >> 1) | 0;
+      const midY = this.navGrid.sampleHeightAtWorldFx(midX, midZ);
+      gameState?.recordWorldEvent?.(midX, midY, midZ, `${span.label} Collapsed!`);
+      if (Array.isArray(gameState?.pendingEvents)) {
+        gameState.pendingEvents.push({
+          tick: gameState.tick | 0,
+          kind: 'SPAN_COLLAPSED',
+          spanId: span.id | 0,
+          typeId: span.typeId,
+          collapseWhen: span.collapseWhen,
+          xFx: midX,
+          yFx: midY,
+          zFx: midZ,
+          label: `${span.label} Collapsed!`
+        });
+      }
+    } finally {
+      this._collapsingSpanIds.delete(span.id);
+    }
+  }
+
+  /**
+   * Atomically builds an allowed add-on building into a host building's slot (`circle` or `onSpan`).
+   * If the slot(s) already hold occupants, all replaced pieces are destroyed with NO refund after all
+   * validation/cost checks pass, and the new building takes their place.
+   */
+  buildInSlot({
+    team = 1,
+    hostBuildingId,
+    slotId,
+    slotIndex = 0,
+    buildingType,
+    workerCompanyIds = [],
+    queueBuild = false,
+    instantComplete = false,
+    bypassRequirements = false,
+    gameState = null
+  }) {
+    const t = team | 0;
+    const host = this.buildings.get(hostBuildingId | 0);
+    if (!this._isBuildingActive(host) || !host.isCompleted || host.team !== t) return null;
+
+    const hostDef = this.buildingDefs?.[host.type];
+    const slotDef = getSlotDef(hostDef, slotId);
+    if (!slotDef) return null;
+
+    const allowedEntry = getAllowedSlotEntry(hostDef, slotDef.id, buildingType);
+    if (!allowedEntry) return null;
+    const targetDef = this.buildingDefs?.[buildingType];
+    if (!targetDef) return null;
+
+    if (!bypassRequirements && unmetRequirements(targetDef, this.buildings.values(), t, this.buildingDefs).length > 0) {
+      return null;
+    }
+
+    if (!instantComplete && !this.economySystem.canAfford(t, targetDef.cost, 'building')) {
+      return null;
+    }
+
+    const shape = slotDef.shape || 'circle';
+    const resolvedSkinId = resolveSlotSkinId(allowedEntry);
+
+    if (shape === 'onSpan') {
+      if (!host.spanMeta || !host.spanMeta.spanId) return null;
+      const span = this.linearSpans.get(host.spanMeta.spanId | 0);
+      if (!span || span.collapsed || span.team !== t) return null;
+
+      const structDef = this.linearStructureDefs?.[span.typeId];
+      const occupiesSegments = Math.max(1, (slotDef.occupiesSegments | 0) || 1);
+      const win = resolveContiguousSpanSegmentWindow(
+        span,
+        host.spanMeta.slotIndex | 0,
+        occupiesSegments,
+        this.buildings,
+        structDef?.segmentLength || span.segmentLength || 5
+      );
+      if (!win.ok) return null;
+
+      if (!instantComplete) {
+        const paid = this.economySystem.spendResources(t, targetDef.cost, 'building');
+        if (!paid) return null;
+      }
+
+      // Atomically destroy every replaced segment with ZERO refund
+      const destroyedIds = new Set();
+      for (let i = 0; i < win.slots.length; i++) {
+        const oldId = win.slots[i].entityBuildingId | 0;
+        if (!oldId || destroyedIds.has(oldId)) continue;
+        destroyedIds.add(oldId);
+        const oldBld = this.buildings.get(oldId);
+        if (oldBld) {
+          this._handleUnitsOnDestroyedPiece(oldBld, gameState);
+          this._destroyReplacedSlotOccupant(oldBld, gameState);
+        }
+      }
+
+      const newBld = this.createBuilding({
+        type: buildingType,
+        team: t,
+        xFx: win.centerXFx,
+        zFx: win.centerZFx,
+        facingDir: win.facingDir,
+        workerCompanyIds,
+        queueBuild,
+        instantComplete,
+        bypassValidation: true,
+        stretchLengthMeters: win.stretchLengthMeters ?? null,
+        slotMeta: {
+          hostBuildingId: host.id,
+          slotId: slotDef.id,
+          slotIndex: win.slotIndices[0],
+          occupiedSlotIndices: win.slotIndices
+        },
+        spanMeta: {
+          spanId: span.id,
+          slotIndex: win.slotIndices[0],
+          occupiedSlotIndices: win.slotIndices,
+          isAnchor: false,
+          anchorRole: null
+        },
+        skinId: resolvedSkinId,
+        gameState
+      });
+      if (!newBld) return null;
+
+      for (let i = 0; i < win.slots.length; i++) {
+        win.slots[i].entityBuildingId = newBld.id;
+        win.slots[i].buildingId = buildingType;
+        win.slots[i].stretchLengthMeters = win.stretchLengthMeters ?? null;
+      }
+
+      this._onStructureTopologyChanged(gameState);
+      return newBld;
+    }
+
+    if (shape !== 'circle') return null;
+
+    const count = Math.max(1, (slotDef.count | 0) || 1);
+    const idx = slotIndex | 0;
+    if (idx < 0 || idx >= count) return null;
+
+    const { xFx, zFx, facingDir } = resolveSlotPositionFx(host.xFx, host.zFx, host.facingDir, slotDef, idx);
+    const worldMinFx = (20 * FX_ONE) | 0;
+    const worldMaxFx = (this.navGrid.worldSizeFx - 20 * FX_ONE) | 0;
+    if (xFx < worldMinFx || xFx > worldMaxFx || zFx < worldMinFx || zFx > worldMaxFx) {
+      return null;
+    }
+
+    // All validation passed -> atomically replace any existing occupant with ZERO refund.
+    const existing = this.getSlotOccupantBuilding(host.id, slotDef.id, idx);
+    if (existing) {
+      this._destroyReplacedSlotOccupant(existing, gameState);
+    }
+
+    if (!instantComplete) {
+      const paid = this.economySystem.spendResources(t, targetDef.cost, 'building');
+      if (!paid) return null;
+    }
+
+    return this.createBuilding({
+      type: buildingType,
+      team: t,
+      xFx,
+      zFx,
+      facingDir,
+      workerCompanyIds,
+      queueBuild,
+      instantComplete,
+      bypassValidation: true,
+      slotMeta: {
+        hostBuildingId: host.id,
+        slotId: slotDef.id,
+        slotIndex: idx
+      },
+      skinId: resolvedSkinId,
+      gameState
+    });
+  }
+
+  _clearBuildingReferences(b, gameState) {
+    if (!b) return;
+    if (Array.isArray(b.garrisonCompanyIds) && b.garrisonCompanyIds.length > 0) {
+      for (let g = 0; g < b.garrisonCompanyIds.length; g++) {
+        const gComp = gameState?.companies?.get(b.garrisonCompanyIds[g]);
+        if (!gComp) continue;
+        gComp.garrisonedBuildingId = -1;
+        for (let m = 0; m < gComp.memberIds.length; m++) {
+          const ent = gameState.entities.get(gComp.memberIds[m]);
+          if (ent && ent.hp > 0) {
+            ent.isGarrisoned = false;
+            ent.x = b.xFx;
+            ent.z = b.zFx;
+            ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
+          }
+        }
+        gComp.updateSlotTargets(this.navGrid, gameState.entities);
+      }
+      b.garrisonCompanyIds.length = 0;
+    }
+
+    for (const [cid, q] of this.workerBuildQueues.entries()) {
+      const qIdx = q.indexOf(b.id);
+      if (qIdx !== -1) {
+        q.splice(qIdx, 1);
+        const comp = gameState?.companies?.get(cid);
+        if (comp) {
+          comp.isWorking = false;
+          if (comp.activeBuildTargetId === b.id) {
+            comp.activeBuildTargetId = 0;
+            comp.stopInPlace(this.navGrid, gameState.entities);
+          }
+        }
+      }
+    }
+
+    if (gameState?.companies) {
+      for (const comp of gameState.companies.values()) {
+        if (
+          comp &&
+          !comp.isBroken &&
+          (comp.targetEnemyBuildingId === b.id || comp.engagedTargetBuildingId === b.id)
+        ) {
+          const wasExplicitTarget = comp.targetEnemyBuildingId === b.id;
+          comp.targetEnemyBuildingId = -1;
+          comp.engagedTargetBuildingId = -1;
+          if (wasExplicitTarget && (!comp.commandQueue || comp.commandQueue.length === 0)) {
+            comp.stopInPlace(this.navGrid, gameState.entities);
+          }
+        }
+      }
+    }
+  }
+
+  _detachSlotOccupantsOfHost(hostId) {
+    const hid = hostId | 0;
+    for (let i = 0; i < this.sortedBuildingIds.length; i++) {
+      const other = this.buildings.get(this.sortedBuildingIds[i]);
+      if (other?.slotMeta && (other.slotMeta.hostBuildingId | 0) === hid) {
+        other.slotMeta = null;
+      }
+    }
+  }
+
+  _destroyReplacedSlotOccupant(oldBld, gameState) {
+    if (!oldBld || oldBld.isDestroyed) return;
+    // Replacement in a slot NEVER refunds resources.
+    oldBld.productionQueue.length = 0;
+    oldBld.hp = 0;
+    oldBld.isDestroyed = true;
+    oldBld.slotMeta = null;
+    this._clearBuildingReferences(oldBld, gameState);
+    this._detachSlotOccupantsOfHost(oldBld.id);
+    this.buildings.delete(oldBld.id);
+    this.sortedBuildingIds = this.sortedBuildingIds.filter((id) => id !== oldBld.id);
+  }
+
   assignWorkerCompaniesToBuilding(
     workerCompanyIds,
     buildingId,
@@ -399,7 +1574,7 @@ export class ConstructionSystem {
     isRunning = false
   ) {
     const b = this.buildings.get(buildingId | 0);
-    if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0) return;
+    if (!b || b.isDestroyed || b.hp <= 0) return;
     if (b.isCompleted && b.hp >= b.maxHp) return;
 
     let chosenCids = workerCompanyIds;
@@ -439,10 +1614,7 @@ export class ConstructionSystem {
           comp.isWorking = false;
           comp.activeDropoffBuildingId = 0;
           comp.activeBuildTargetId = b.id;
-          const appDir = fxAtan2((comp.anchorZFx - b.zFx) | 0, (comp.anchorXFx - b.xFx) | 0);
-          const appDistFx = Math.round((b.footprintRadiusMeters + 1.6) * FX_ONE) | 0;
-          const appXFx = (b.xFx + mulDiv(appDistFx, fxCos(appDir), FX_ONE)) | 0;
-          const appZFx = (b.zFx + mulDiv(appDistFx, fxSin(appDir), FX_ONE)) | 0;
+          const { appXFx, appZFx } = this._computeBuilderApproachPointFx(b, comp.anchorXFx, comp.anchorZFx);
           this.movementSystem.issueArmyDragOrder(
             [comp],
             gameState.entities,
@@ -470,140 +1642,25 @@ export class ConstructionSystem {
     }
   }
 
-  _removeCitadelBastionSlots(citadelBuilding) {
-    if (!citadelBuilding || citadelBuilding.type !== 'citadel') return;
-    const maxRingDistFx = (this._citadelSlotRingRadiusFx() + 3 * FX_ONE) | 0;
-    const toRemoveIds = [];
-
-    for (let i = 0; i < this.sortedBuildingIds.length; i++) {
-      const other = this.buildings.get(this.sortedBuildingIds[i]);
-      if (!other || other.id === citadelBuilding.id || other.team !== citadelBuilding.team) continue;
-      if (other.type !== 'citadel_slot') continue;
-      const d = fxHypot(
-        (other.xFx - citadelBuilding.xFx) | 0,
-        (other.zFx - citadelBuilding.zFx) | 0
-      );
-      if (d <= maxRingDistFx) {
-        toRemoveIds.push(other.id);
-      }
-    }
-
-    if (toRemoveIds.length > 0) {
-      for (let i = 0; i < toRemoveIds.length; i++) {
-        const sid = toRemoveIds[i];
-        const slotBld = this.buildings.get(sid);
-        if (slotBld) {
-          slotBld.isDestroyed = true;
-          slotBld.hp = 0;
-        }
-        this.buildings.delete(sid);
-      }
-      this.sortedBuildingIds = this.sortedBuildingIds.filter((id) => !toRemoveIds.includes(id));
-    }
-  }
-
   handleBuildingDestroyedInCombat(b, gameState) {
-    if (!b || b.isDestroyed || b.type === 'citadel_slot') return;
-
-    // Eject any garrisoned companies before removing the building
-    if (Array.isArray(b.garrisonCompanyIds) && b.garrisonCompanyIds.length > 0) {
-      for (let g = 0; g < b.garrisonCompanyIds.length; g++) {
-        const gComp = gameState.companies?.get(b.garrisonCompanyIds[g]);
-        if (!gComp) continue;
-        gComp.garrisonedBuildingId = -1;
-        for (let m = 0; m < gComp.memberIds.length; m++) {
-          const ent = gameState.entities.get(gComp.memberIds[m]);
-          if (ent && ent.hp > 0) {
-            ent.isGarrisoned = false;
-            ent.x = b.xFx;
-            ent.z = b.zFx;
-            ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
-          }
-        }
-        gComp.updateSlotTargets(this.navGrid, gameState.entities);
-      }
-      b.garrisonCompanyIds.length = 0;
-    }
+    if (!b || b.isDestroyed) return;
 
     b.hp = 0;
     b.isDestroyed = true;
-
-    // If this was a tower built on a Citadel defensive bastion slot, revert it back to an empty citadel_slot!
-    const citadels = [];
-    for (let i = 0; i < this.sortedBuildingIds.length; i++) {
-      const other = this.buildings.get(this.sortedBuildingIds[i]);
-      if (other && !other.isDestroyed && other.type === 'citadel' && other.team === b.team) {
-        citadels.push(other);
-      }
-    }
-
-    const ringRadiusFx = this._citadelSlotRingRadiusFx();
-    let isCitadelBastion = false;
-    for (let c = 0; c < citadels.length; c++) {
-      const d = fxHypot((b.xFx - citadels[c].xFx) | 0, (b.zFx - citadels[c].zFx) | 0);
-      if (Math.abs(d - ringRadiusFx) <= 2 * FX_ONE) {
-        isCitadelBastion = true;
-        break;
-      }
-    }
-
-    if (isCitadelBastion) {
-      const slotDef = this.buildingDefs.citadel_slot;
-      b.type = 'citadel_slot';
-      b.name = slotDef?.name || 'Citadel Bastion Slot';
-      b.footprintRadiusMeters = Number(slotDef?.footprintRadiusMeters) || 2.4;
-      b.hp = 0;
-      b.maxHp = 0;
-      b.isDestroyed = false;
-      b.isCompleted = true;
-      b.hasWatchtower = false;
-      b.maxGarrison = 0;
-      b.productionQueue.length = 0;
-    } else {
-      if (b.type === 'citadel') {
-        this._removeCitadelBastionSlots(b);
-      }
-      this.buildings.delete(b.id);
-      this.sortedBuildingIds = this.sortedBuildingIds.filter((id) => id !== b.id);
-    }
-
-    for (const [cid, q] of this.workerBuildQueues.entries()) {
-      const idx = q.indexOf(b.id);
-      if (idx !== -1) {
-        q.splice(idx, 1);
-        const comp = gameState?.companies?.get(cid);
-        if (comp && comp.activeBuildTargetId === b.id) {
-          comp.isWorking = false;
-          comp.activeBuildTargetId = 0;
-          comp.stopInPlace(this.navGrid, gameState.entities);
-        }
-      }
-    }
-
-    // Settle any attacking companies that were sieging this building so they do not scatter to old drag coordinates!
-    if (gameState?.companies) {
-      for (const comp of gameState.companies.values()) {
-        if (
-          comp &&
-          !comp.isBroken &&
-          (comp.targetEnemyBuildingId === b.id || comp.engagedTargetBuildingId === b.id)
-        ) {
-          const wasExplicitTarget = comp.targetEnemyBuildingId === b.id;
-          comp.targetEnemyBuildingId = -1;
-          comp.engagedTargetBuildingId = -1;
-          if (wasExplicitTarget && (!comp.commandQueue || comp.commandQueue.length === 0)) {
-            comp.stopInPlace(this.navGrid, gameState.entities);
-          }
-        }
-      }
-    }
+    b.slotMeta = null;
+    this._detachSlotOccupantsOfHost(b.id);
+    this.buildings.delete(b.id);
+    this.sortedBuildingIds = this.sortedBuildingIds.filter((id) => id !== b.id);
+    this._clearBuildingReferences(b, gameState);
+    this._recordPieceDestroyedForSpans(b, gameState);
+    this._onStructureTopologyChanged(gameState);
 
     gameState.recordWorldEvent(b.xFx, b.yFx, b.zFx, `${b.name} Destroyed!`);
   }
 
   demolishBuilding(buildingId, team = 1, gameState = null) {
     const b = this.buildings.get(buildingId | 0);
-    if (!b || b.team !== (team | 0) || b.isDestroyed || b.type === 'citadel_slot') return false;
+    if (!b || b.team !== (team | 0) || b.isDestroyed) return false;
 
     const def = this.buildingDefs[b.type];
     if (def && def.cost) {
@@ -625,28 +1682,15 @@ export class ConstructionSystem {
       }
     }
 
-    if (b.type === 'citadel') {
-      this._removeCitadelBastionSlots(b);
-    }
     b.hp = 0;
     b.isDestroyed = true;
+    b.slotMeta = null;
+    this._detachSlotOccupantsOfHost(b.id);
     this.buildings.delete(b.id);
     this.sortedBuildingIds = this.sortedBuildingIds.filter((id) => id !== b.id);
-
-    for (const [cid, q] of this.workerBuildQueues.entries()) {
-      const idx = q.indexOf(b.id);
-      if (idx !== -1) {
-        q.splice(idx, 1);
-        const comp = gameState?.companies?.get(cid);
-        if (comp) {
-          comp.isWorking = false;
-          if (comp.activeBuildTargetId === b.id) {
-            comp.activeBuildTargetId = 0;
-            comp.stopInPlace(this.navGrid, gameState.entities);
-          }
-        }
-      }
-    }
+    this._clearBuildingReferences(b, gameState);
+    this._recordPieceDestroyedForSpans(b, gameState);
+    this._onStructureTopologyChanged(gameState);
 
     return true;
   }
@@ -700,6 +1744,58 @@ export class ConstructionSystem {
     return this.productionSystem.cancelProductionOption(buildingId, optionId, team);
   }
 
+  _computeBuilderApproachPointFx(building, refXFx, refZFx) {
+    if (!building) {
+      return { appXFx: refXFx | 0, appZFx: refZFx | 0 };
+    }
+    const rx = refXFx | 0;
+    const rz = refZFx | 0;
+    const snapWalkable = (candXFx, candZFx, maxR = 10) => {
+      if (this.navGrid.isWalkableWorldFx(candXFx, candZFx)) {
+        return { appXFx: candXFx | 0, appZFx: candZFx | 0 };
+      }
+      const tx = this.navGrid.worldFxToTileX(candXFx);
+      const tz = this.navGrid.worldFxToTileZ(candZFx);
+      const found = this.navGrid.findNearestWalkableTile(tx, tz, maxR);
+      return {
+        appXFx: ((found.tx * this.navGrid.tileSizeFx + this.navGrid.halfTileFx) | 0),
+        appZFx: ((found.tz * this.navGrid.tileSizeFx + this.navGrid.halfTileFx) | 0)
+      };
+    };
+
+    if (building.walkableDeck) {
+      const dir = (building.facingDir ?? (building.team === 1 ? 256 : 768)) & ANGLE_MASK;
+      const c = fxCos(dir);
+      const s = fxSin(dir);
+      const halfSpanMeters = Math.max(
+        Number(building.footprintRadiusMeters) || 3,
+        typeof building.stretchLengthMeters === 'number' && building.stretchLengthMeters > 0
+          ? building.stretchLengthMeters * 0.5
+          : 0
+      );
+      const endOffsetFx = (Math.round(halfSpanMeters * FX_ONE) + 2048) | 0;
+      const cand1 = snapWalkable(
+        (building.xFx + mulDiv(endOffsetFx, c, FX_ONE)) | 0,
+        (building.zFx + mulDiv(endOffsetFx, s, FX_ONE)) | 0,
+        10
+      );
+      const cand2 = snapWalkable(
+        (building.xFx - mulDiv(endOffsetFx, c, FX_ONE)) | 0,
+        (building.zFx - mulDiv(endOffsetFx, s, FX_ONE)) | 0,
+        10
+      );
+      const d1 = fxHypot((cand1.appXFx - rx) | 0, (cand1.appZFx - rz) | 0);
+      const d2 = fxHypot((cand2.appXFx - rx) | 0, (cand2.appZFx - rz) | 0);
+      return d1 <= d2 ? cand1 : cand2;
+    }
+
+    const appDir = fxAtan2((rz - building.zFx) | 0, (rx - building.xFx) | 0);
+    const appDistFx = (Math.round((Number(building.footprintRadiusMeters) || 3) * FX_ONE) + 1200) | 0;
+    const rawX = (building.xFx + mulDiv(appDistFx, fxCos(appDir), FX_ONE)) | 0;
+    const rawZ = (building.zFx + mulDiv(appDistFx, fxSin(appDir), FX_ONE)) | 0;
+    return snapWalkable(rawX, rawZ, 8);
+  }
+
   _assignCircularPerimeterSlotsToBuilders(building, assignedComps, entitiesMap) {
     const allWorkerIds = [];
     for (let c = 0; c < assignedComps.length; c++) {
@@ -713,9 +1809,53 @@ export class ConstructionSystem {
     }
     if (allWorkerIds.length === 0) return;
 
+    const firstEnt = allWorkerIds[0];
+    if (building.walkableDeck) {
+      const { appXFx, appZFx } = this._computeBuilderApproachPointFx(
+        building,
+        firstEnt ? firstEnt.x : building.xFx,
+        firstEnt ? firstEnt.z : building.zFx
+      );
+      const baseAngle = fxAtan2((appZFx - building.zFx) | 0, (appXFx - building.xFx) | 0);
+      const perpAngle = (baseAngle + 256) & ANGLE_MASK;
+      const pCos = fxCos(perpAngle);
+      const pSin = fxSin(perpAngle);
+
+      for (let i = 0; i < allWorkerIds.length; i++) {
+        const ent = allWorkerIds[i];
+        const lateralIdx = i === 0 ? 0 : ((i & 1) === 1 ? 1 : -1) * ((i + 1) >> 1);
+        const lateralFx = (lateralIdx * 1200) | 0;
+        let slotXFx = (appXFx + mulDiv(lateralFx, pCos, FX_ONE)) | 0;
+        let slotZFx = (appZFx + mulDiv(lateralFx, pSin, FX_ONE)) | 0;
+        if (!this.navGrid.isWalkableWorldFx(slotXFx, slotZFx)) {
+          slotXFx = appXFx;
+          slotZFx = appZFx;
+        }
+        const faceCenterDir = fxAtan2((building.zFx - slotZFx) | 0, (building.xFx - slotXFx) | 0);
+        ent.role = 0;
+        ent.slotTargetXFx = slotXFx;
+        ent.slotTargetZFx = slotZFx;
+        ent.targetX = slotXFx;
+        ent.targetZ = slotZFx;
+        ent.desiredFacingDir = faceCenterDir;
+
+        const distToSlot = fxHypot((ent.x - slotXFx) | 0, (ent.z - slotZFx) | 0);
+        if (distToSlot <= 1600) {
+          ent.x = slotXFx;
+          ent.z = slotZFx;
+          ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
+          ent.dir = faceCenterDir;
+          ent.isMoving = false;
+          ent.pathWaypoints = null;
+        } else {
+          ent.isMoving = true;
+        }
+      }
+      return;
+    }
+
     const ringRadiusFx = (Math.round(building.footprintRadiusMeters * FX_ONE) + 870) | 0;
     const total = allWorkerIds.length;
-    const firstEnt = allWorkerIds[0];
     const baseApproachAngle = fxAtan2(
       ((firstEnt ? firstEnt.z : building.zFx + FX_ONE) - building.zFx) | 0,
       ((firstEnt ? firstEnt.x : building.xFx) - building.xFx) | 0
@@ -824,7 +1964,6 @@ export class ConstructionSystem {
         const needsWork =
           headBld &&
           !headBld.isDestroyed &&
-          headBld.type !== 'citadel_slot' &&
           headBld.hp > 0 &&
           (!headBld.isCompleted || headBld.hp < headBld.maxHp);
 
@@ -874,7 +2013,13 @@ export class ConstructionSystem {
       }
       assignedCountPerBuilding.set(targetBld.id, alreadyAssignedCount + 1);
 
-      const interactRadiusFx = Math.round((targetBld.footprintRadiusMeters + 4.8) * FX_ONE) | 0;
+      const halfSpanMeters = Math.max(
+        Number(targetBld.footprintRadiusMeters) || 3,
+        typeof targetBld.stretchLengthMeters === 'number' && targetBld.stretchLengthMeters > 0
+          ? targetBld.stretchLengthMeters * 0.5
+          : 0
+      );
+      const interactRadiusFx = Math.round((halfSpanMeters + 4.8) * FX_ONE) | 0;
       let distToSiteFx = fxHypot(
         (comp.anchorXFx - targetBld.xFx) | 0,
         (comp.anchorZFx - targetBld.zFx) | 0
@@ -890,10 +2035,7 @@ export class ConstructionSystem {
       if (comp.activeBuildTargetId !== targetBld.id) {
         comp.activeBuildTargetId = targetBld.id;
         comp.isWorking = false;
-        const appDir = fxAtan2((comp.anchorZFx - targetBld.zFx) | 0, (comp.anchorXFx - targetBld.xFx) | 0);
-        const appDistFx = Math.round((targetBld.footprintRadiusMeters + 1.6) * FX_ONE) | 0;
-        const appXFx = (targetBld.xFx + mulDiv(appDistFx, fxCos(appDir), FX_ONE)) | 0;
-        const appZFx = (targetBld.zFx + mulDiv(appDistFx, fxSin(appDir), FX_ONE)) | 0;
+        const { appXFx, appZFx } = this._computeBuilderApproachPointFx(targetBld, comp.anchorXFx, comp.anchorZFx);
         const savedAfterBuildQueue = comp.commandQueue.slice();
         this.movementSystem.issueArmyDragOrder(
           [comp],
@@ -921,10 +2063,7 @@ export class ConstructionSystem {
         // Still marching to the building site: keep `comp.isWorking = false` so they can RUN!
         comp.isWorking = false;
         if (!comp.isActivelyMoving()) {
-          const appDir = fxAtan2((comp.anchorZFx - targetBld.zFx) | 0, (comp.anchorXFx - targetBld.xFx) | 0);
-          const appDistFx = Math.round((targetBld.footprintRadiusMeters + 1.6) * FX_ONE) | 0;
-          const appXFx = (targetBld.xFx + mulDiv(appDistFx, fxCos(appDir), FX_ONE)) | 0;
-          const appZFx = (targetBld.zFx + mulDiv(appDistFx, fxSin(appDir), FX_ONE)) | 0;
+          const { appXFx, appZFx } = this._computeBuilderApproachPointFx(targetBld, comp.anchorXFx, comp.anchorZFx);
           const savedAfterBuildQueue = comp.commandQueue.slice();
           this.movementSystem.issueArmyDragOrder(
             [comp],
@@ -944,12 +2083,11 @@ export class ConstructionSystem {
     for (let i = 0; i < activeIdsSnapshot.length; i++) {
       const b = this.buildings.get(activeIdsSnapshot[i]);
       if (!b || b.isDestroyed) continue;
-      if (b.type !== 'citadel_slot' && b.hp <= 0) {
+      if (b.hp <= 0) {
         this.handleBuildingDestroyedInCombat(b, gameState);
         continue;
       }
       if (!this._isBuildingActive(b)) continue;
-      if (b.type === 'citadel_slot') continue;
 
       const arrivedComps = arrivedBuildersMap.get(b.id) || [];
 
@@ -975,7 +2113,7 @@ export class ConstructionSystem {
         }
 
         b.activeBuildersCount = arrivedWorkerUnits;
-        let workStepPermille = b.isAutoConstructingSlot ? PERMILLE_ONE : 0;
+        let workStepPermille = 0;
 
         if (arrivedWorkerUnits > 0) {
           const avgStamina = (totalStaminaPermille / arrivedWorkerUnits) | 0;
@@ -1010,13 +2148,10 @@ export class ConstructionSystem {
 
           if (b.workDonePermille >= b.totalWorkPermille) {
             b.isCompleted = true;
-            b.isAutoConstructingSlot = false;
             b.hp = b.maxHp;
             b.activeBuildersCount = 0;
             this._completeBuildingForAssignedBuilders(b.id, singleSquadComps, gameState);
-            if (b.type === 'citadel') {
-              this._spawnCitadelDefensiveSlots(b.team, b.xFx, b.zFx);
-            }
+            this._onStructureTopologyChanged(gameState);
             gameState.recordWorldEvent(b.xFx, b.yFx, b.zFx, `${b.name} Completed`);
           }
         }

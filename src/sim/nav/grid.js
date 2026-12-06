@@ -406,12 +406,137 @@ export class NavGrid {
     this.version = 1;
 
     this._buildInitialGrid(config);
+    this._baseTiles = new Uint8Array(this.tiles);
+    this._dynamicDecks = [];
+    this._dynamicWallTops = [];
     /** Hitboxes of map props (physical collision only – tiles and costs are untouched). */
     this.obstacles = buildMapObstacleField(getActiveCustomMapState(), (x, z) => this.sampleHeightAtWorldFx(x, z));
     /** Tiles ground units cannot path through because of hitboxes (null = none). Read via isPathWalkable; terrain types stay untouched. */
     const gb = buildGroundBlockMask(this.obstacles, this);
     this.groundBlock = gb ? gb.tiles : null;
     this.edgeBlock = gb ? gb.edges : null;
+  }
+
+  snapshotBaseTiles() {
+    this._baseTiles = new Uint8Array(this.tiles);
+  }
+
+  getBaseTileType(tx, tz) {
+    if (!this.isValidTile(tx, tz)) return NavTileType.BLOCKED;
+    return this._baseTiles[this.getTileIndex(tx, tz)];
+  }
+
+  /**
+   * Applies active non-collapsed structure nav overrides on top of `_baseTiles`
+   * (e.g. `stone_bridge` with `layer: 'ground'` + `overridesBlockers: ['water']` turns blocked water tiles
+   * into `NavTileType.BRIDGE`; when collapsed/destroyed, water tiles revert to `NavTileType.BLOCKED`).
+   */
+  rebuildDynamicStructureOverrides(linearSpans, buildingsMap) {
+    if (this._baseTiles) {
+      this.tiles.set(this._baseTiles);
+    }
+    this._dynamicDecks.length = 0;
+    this._dynamicWallTops.length = 0;
+
+    if (linearSpans && buildingsMap) {
+      const spanIds = Array.from(linearSpans.keys()).sort((a, b) => a - b);
+      for (let s = 0; s < spanIds.length; s++) {
+        const span = linearSpans.get(spanIds[s]);
+        if (!span || span.collapsed || !span.walkable) continue;
+        const w = span.walkable;
+        const slots = Array.isArray(span.slots) ? span.slots : [];
+
+        if (w.layer === 'wallTop') {
+          for (let i = 0; i < slots.length; i++) {
+            const b = slots[i]?.entityBuildingId ? buildingsMap.get(slots[i].entityBuildingId | 0) : null;
+            if (!b || b.isDestroyed || b.hp <= 0 || !b.isCompleted || !b.walkableTop) continue;
+            const dir = (b.facingDir ?? (b.team === 1 ? 256 : 768)) & ANGLE_MASK;
+            const rMeters = Number(b.footprintRadiusMeters) || 2.5;
+            const halfLenFx = Math.round(((typeof b.stretchLengthMeters === 'number' && b.stretchLengthMeters > 0 ? b.stretchLengthMeters * 0.5 : rMeters) + 0.5) * FX_ONE) | 0;
+            const halfWidthFx = Math.round((rMeters + 0.5) * FX_ONE) | 0;
+            const topHFx = Math.round((Number(b.topHeightMeters) || 4.2) * FX_ONE) | 0;
+            this._dynamicWallTops.push({
+              id: b.id | 0,
+              xFx: b.xFx | 0,
+              zFx: b.zFx | 0,
+              c: fxCos(dir),
+              s: fxSin(dir),
+              halfLenFx,
+              halfWidthFx,
+              topHeightFx: topHFx
+            });
+          }
+        }
+
+        const overridesWater = w.layer === 'ground' && Array.isArray(w.overridesBlockers) && w.overridesBlockers.includes('water');
+        if (!overridesWater) continue;
+
+        for (let i = 0; i < slots.length; i++) {
+          const sl = slots[i];
+          if (!sl || sl.isAnchor) continue;
+          const b = sl.entityBuildingId ? buildingsMap.get(sl.entityBuildingId | 0) : null;
+          if (!b || b.isDestroyed || b.hp <= 0 || !b.isCompleted) continue;
+
+          const dir = (b.facingDir ?? (b.team === 1 ? 256 : 768)) & ANGLE_MASK;
+          const c = fxCos(dir);
+          const s = fxSin(dir);
+          const halfLenMeters = typeof b.stretchLengthMeters === 'number' && b.stretchLengthMeters > 0
+            ? b.stretchLengthMeters * 0.5
+            : Math.max(4, Number(b.footprintRadiusMeters) || 4);
+          const halfWidthMeters = Math.max(3.5, Number(b.footprintRadiusMeters) || 3.5);
+          const halfLenFx = Math.round(halfLenMeters * FX_ONE) | 0;
+          const halfWidthFx = Math.round(halfWidthMeters * FX_ONE) | 0;
+          const deckHeightFx = Math.round((Number(b.deckHeightMeters) || 1.6) * FX_ONE) | 0;
+          const endHeightStartFx = this.sampleHeightAtWorldFx(
+            (b.xFx - mulDiv(halfLenFx, c, FX_ONE)) | 0,
+            (b.zFx - mulDiv(halfLenFx, s, FX_ONE)) | 0
+          );
+          const endHeightEndFx = this.sampleHeightAtWorldFx(
+            (b.xFx + mulDiv(halfLenFx, c, FX_ONE)) | 0,
+            (b.zFx + mulDiv(halfLenFx, s, FX_ONE)) | 0
+          );
+          const bankBaseFx = Math.max(0, Math.max(endHeightStartFx, endHeightEndFx));
+
+          this._dynamicDecks.push({
+            id: b.id | 0,
+            xFx: b.xFx | 0,
+            zFx: b.zFx | 0,
+            c,
+            s,
+            halfLenFx,
+            halfWidthFx,
+            deckTopYFx: (bankBaseFx + deckHeightFx) | 0
+          });
+
+          // Mark every tile within the oriented deck rectangle whose base tile was water/blocked as BRIDGE
+          const boundFx = (halfLenFx + halfWidthFx + this.tileSizeFx) | 0;
+          const tx0 = fxClamp(this.worldFxToTileX((b.xFx - boundFx) | 0), 0, this.tilesX - 1);
+          const tx1 = fxClamp(this.worldFxToTileX((b.xFx + boundFx) | 0), 0, this.tilesX - 1);
+          const tz0 = fxClamp(this.worldFxToTileZ((b.zFx - boundFx) | 0), 0, this.tilesZ - 1);
+          const tz1 = fxClamp(this.worldFxToTileZ((b.zFx + boundFx) | 0), 0, this.tilesZ - 1);
+          const tilePadFx = (this.halfTileFx + 400) | 0;
+          for (let tz = tz0; tz <= tz1; tz++) {
+            const wz = this.tileToWorldCenterFxZ(tz);
+            const dz = (wz - b.zFx) | 0;
+            for (let tx = tx0; tx <= tx1; tx++) {
+              const wx = this.tileToWorldCenterFxX(tx);
+              const dx = (wx - b.xFx) | 0;
+              const u = (mulDiv(dx, c, FX_ONE) + mulDiv(dz, s, FX_ONE)) | 0;
+              const v = (-mulDiv(dx, s, FX_ONE) + mulDiv(dz, c, FX_ONE)) | 0;
+              if (fxAbs(u) <= ((halfLenFx + tilePadFx) | 0) && fxAbs(v) <= ((halfWidthFx + this.halfTileFx) | 0)) {
+                const idx = this.getTileIndex(tx, tz);
+                const bt = this._baseTiles[idx];
+                if (bt === NavTileType.BLOCKED || bt === NavTileType.MUD_WATER) {
+                  this.tiles[idx] = NavTileType.BRIDGE;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    this.version = (this.version + 1) | 0;
   }
 
   _buildInitialGrid(config) {
@@ -590,6 +715,47 @@ export class NavGrid {
 
   sampleHeightAtWorldFx(fxX, fxZ) {
     return sampleTerrainHeightFx(fxX, fxZ, true, this.worldSizeMeters);
+  }
+
+  sampleEffectiveHeightAtWorldFx(fxX, fxZ, navLayer = 'ground', _buildingsMap = null) {
+    const x = fxX | 0;
+    const z = fxZ | 0;
+    const baseTerrainH = sampleTerrainHeightFx(x, z, true, this.worldSizeMeters);
+    if (navLayer === 'wallTop') {
+      const groundFloor = sampleTerrainHeightFx(x, z, false, this.worldSizeMeters);
+      let topBoostFx = 0;
+      for (let i = 0; i < this._dynamicWallTops.length; i++) {
+        const wt = this._dynamicWallTops[i];
+        const dx = (x - wt.xFx) | 0;
+        const dz = (z - wt.zFx) | 0;
+        if (fxAbs(dx) > wt.halfLenFx + wt.halfWidthFx || fxAbs(dz) > wt.halfLenFx + wt.halfWidthFx) continue;
+        const u = (mulDiv(dx, wt.c, FX_ONE) + mulDiv(dz, wt.s, FX_ONE)) | 0;
+        const v = (-mulDiv(dx, wt.s, FX_ONE) + mulDiv(dz, wt.c, FX_ONE)) | 0;
+        if (fxAbs(u) <= wt.halfLenFx && fxAbs(v) <= wt.halfWidthFx) {
+          if (wt.topHeightFx > topBoostFx) topBoostFx = wt.topHeightFx;
+        }
+      }
+      if (topBoostFx <= 0) topBoostFx = Math.round(4.2 * FX_ONE) | 0;
+      return (groundFloor + topBoostFx) | 0;
+    }
+
+    if (this._dynamicDecks.length > 0) {
+      let bestDeckY = baseTerrainH;
+      for (let i = 0; i < this._dynamicDecks.length; i++) {
+        const dk = this._dynamicDecks[i];
+        const dx = (x - dk.xFx) | 0;
+        const dz = (z - dk.zFx) | 0;
+        if (fxAbs(dx) > dk.halfLenFx + dk.halfWidthFx || fxAbs(dz) > dk.halfLenFx + dk.halfWidthFx) continue;
+        const u = (mulDiv(dx, dk.c, FX_ONE) + mulDiv(dz, dk.s, FX_ONE)) | 0;
+        const v = (-mulDiv(dx, dk.s, FX_ONE) + mulDiv(dz, dk.c, FX_ONE)) | 0;
+        if (fxAbs(u) <= dk.halfLenFx + 512 && fxAbs(v) <= dk.halfWidthFx + 512) {
+          if (dk.deckTopYFx > bestDeckY) bestDeckY = dk.deckTopYFx;
+        }
+      }
+      return bestDeckY | 0;
+    }
+
+    return baseTerrainH | 0;
   }
 
   findNearestWalkableTile(tx, tz, maxRadius = 24) {

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { getBuildingAbilities } from '../../data/buildingRules.js';
+import { getBuildingAbilities, unmetRequirements } from '../../data/buildingRules.js';
+import { getBuildingSlots, getCircleSlots, resolveSlotPositionMeters } from '../../data/slotRules.js';
+import { resolveContiguousSpanSegmentWindow } from '../../data/linearStructureRules.js';
 import { buildingUpgrades, nextUpgradeStep, upgradeIcon, upgradeStepState, UPGRADE_EFFECTS } from '../../data/upgradeRules.js';
 import { CommandTypes } from '../../core/commandBus.js';
 import { OPTION_SVG_ICONS, buildOrbDecorationsSvg } from './hudIcons.js';
@@ -21,6 +23,8 @@ export class BuildingRadialMenu {
     this.selectedBuildingIds = new Set();
     this.isHeroSubmenuOpen = false;
     this.isGarrisonViewOpen = false;
+    this.isSlotsViewOpen = false;
+    this.selectedSlotRef = null;
     this._projVec = new THREE.Vector3();
     this._lastRenderedKey = '';
     this._animateNextRender = false;
@@ -155,6 +159,10 @@ export class BuildingRadialMenu {
     } else {
       if (this.selectedBuildingIds.size !== 1 || !this.selectedBuildingIds.has(nextId)) {
         this._animateNextRender = true;
+        this.isHeroSubmenuOpen = false;
+        this.isGarrisonViewOpen = false;
+        this.isSlotsViewOpen = false;
+        this.selectedSlotRef = null;
       }
       this.selectedBuildingIds.clear();
       this.selectedBuildingIds.add(nextId);
@@ -162,10 +170,24 @@ export class BuildingRadialMenu {
     this._lastRenderedKey = '';
   }
 
+  openSlotForHost(hostBuildingId, slotId, slotIndex = 0) {
+    this.selectedBuildingIds.clear();
+    this.selectedBuildingIds.add(hostBuildingId | 0);
+    this.isHeroSubmenuOpen = false;
+    this.isGarrisonViewOpen = false;
+    this.isSlotsViewOpen = true;
+    this.selectedSlotRef = {
+      slotId: String(slotId || ''),
+      slotIndex: slotIndex | 0
+    };
+    this._animateNextRender = true;
+    this._lastRenderedKey = '';
+  }
+
   selectBuildingsOfSameTypeNear(buildingId, additiveShift = false, radiusMeters = 75) {
     const buildings = this.simBridge.getInterpolatedBuildings?.() || [];
     const targetBld = buildings.find(
-      (b) => b.id === (buildingId | 0) && b.team === 1 && (b.type === 'citadel_slot' || b.hp > 0)
+      (b) => b.id === (buildingId | 0) && b.team === 1 && b.hp > 0
     );
     if (!targetBld) return false;
 
@@ -175,7 +197,7 @@ export class BuildingRadialMenu {
 
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (b.team !== 1 || (b.type !== 'citadel_slot' && b.hp <= 0)) continue;
+      if (b.team !== 1 || b.hp <= 0) continue;
       if (b.type !== targetBld.type) continue;
       const d = Math.hypot(b.x - targetBld.x, b.z - targetBld.z);
       if (d <= radiusMeters) {
@@ -183,6 +205,10 @@ export class BuildingRadialMenu {
       }
     }
 
+    this.isHeroSubmenuOpen = false;
+    this.isGarrisonViewOpen = false;
+    this.isSlotsViewOpen = false;
+    this.selectedSlotRef = null;
     this._animateNextRender = true;
     this._lastRenderedKey = '';
     return this.selectedBuildingIds.size > 0;
@@ -192,6 +218,8 @@ export class BuildingRadialMenu {
     this.selectedBuildingIds.clear();
     this.isHeroSubmenuOpen = false;
     this.isGarrisonViewOpen = false;
+    this.isSlotsViewOpen = false;
+    this.selectedSlotRef = null;
     this._animateNextRender = false;
     this._lastRenderedKey = '';
     this.rootEl.classList.add('hidden');
@@ -205,10 +233,7 @@ export class BuildingRadialMenu {
     const result = [];
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (
-        this.selectedBuildingIds.has(b.id) &&
-        (b.type === 'citadel_slot' || b.hp > 0)
-      ) {
+      if (this.selectedBuildingIds.has(b.id) && b.hp > 0) {
         result.push(b);
       }
     }
@@ -286,6 +311,7 @@ export class BuildingRadialMenu {
   }
 
   _getIconSvgForItem(item) {
+    if (item.isSlotsMenuBtn) return OPTION_SVG_ICONS.slots_menu;
     if (item.isGarrisonDoorBtn) return OPTION_SVG_ICONS.door;
     if (item.isBackBtn) return OPTION_SVG_ICONS.back_arrow || OPTION_SVG_ICONS.ungarrison;
     if (item.isHeroesMenuBtn) return OPTION_SVG_ICONS.heroes_menu || OPTION_SVG_ICONS.wizard;
@@ -351,7 +377,7 @@ export class BuildingRadialMenu {
       ];
     }
 
-    const radius = count === 4 ? 32 : 38;
+    const radius = count <= 4 ? 32 : count === 5 ? 38 : count <= 7 ? 46 : 54;
     const offsets = [];
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 - Math.PI * 0.5;
@@ -426,14 +452,14 @@ export class BuildingRadialMenu {
     let totalHp = 0;
     let totalMaxHp = 0;
     for (let i = 0; i < list.length; i++) {
-      if (list[i].type !== 'citadel_slot' && (list[i].maxHp || 0) > 0) {
+      if ((list[i].maxHp || 0) > 0) {
         totalHp += list[i].hp | 0;
         totalMaxHp += list[i].maxHp | 0;
       }
     }
 
     if (totalMaxHp <= 0) {
-      return `<div class="mono text-[9px] text-slate-400 mt-0.5">Defensive Bastion Foundation</div>`;
+      return '';
     }
     const hpPct = Math.max(2, Math.min(100, Math.round((totalHp / Math.max(1, totalMaxHp)) * 100)));
     const barColor =
@@ -454,7 +480,7 @@ export class BuildingRadialMenu {
     let totalHp = 0;
     let totalMaxHp = 0;
     for (let i = 0; i < selectedBlds.length; i++) {
-      if (selectedBlds[i].type !== 'citadel_slot' && (selectedBlds[i].maxHp || 0) > 0) {
+      if ((selectedBlds[i].maxHp || 0) > 0) {
         totalHp += selectedBlds[i].hp | 0;
         totalMaxHp += selectedBlds[i].maxHp | 0;
       }
@@ -535,9 +561,55 @@ export class BuildingRadialMenu {
     const rect = this.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
 
+    const eco = this.simBridge.getEconomyState?.() || {
+      coins: 0,
+      wood: 0,
+      stone: 0,
+      iron: 0
+    };
+
+    const allSlots = selectedBlds.length === 1 && primaryBld.team === 1
+      ? getBuildingSlots(def)
+      : [];
+    const circleSlots = allSlots.filter((s) => (s.shape || 'circle') === 'circle');
+    const onSpanSlots = primaryBld.spanMeta
+      ? allSlots.filter((s) => s.shape === 'onSpan')
+      : [];
+    const owningSpan = primaryBld.spanMeta && Array.isArray(eco.linearSpans)
+      ? eco.linearSpans.find((sp) => (sp.id | 0) === (primaryBld.spanMeta.spanId | 0))
+      : null;
+    const missingSpanSlots = owningSpan && !owningSpan.collapsed && Array.isArray(owningSpan.missingSlots)
+      ? owningSpan.missingSlots
+      : [];
+
+    const hasCircleSlots = circleSlots.length > 0;
+    const hasOnSpanView = primaryBld.isCompleted && (onSpanSlots.length > 0 || missingSpanSlots.length > 0);
+    const hasSlots = hasCircleSlots || hasOnSpanView;
+    if (!hasSlots) {
+      this.isSlotsViewOpen = false;
+      this.selectedSlotRef = null;
+    }
+
     if (selectedBlds.length === 1) {
-      const clusterWorldY = primaryBld.type === 'citadel_slot' ? primaryBld.y + 1.2 : primaryBld.y + 3.1;
-      this._projVec.set(primaryBld.x, clusterWorldY, primaryBld.z).project(this.camera);
+      let anchorX = primaryBld.x;
+      let anchorY = primaryBld.y + 3.1;
+      let anchorZ = primaryBld.z;
+      if (hasCircleSlots && this.isSlotsViewOpen && this.selectedSlotRef) {
+        const sDef = circleSlots.find((s) => s.id === this.selectedSlotRef.slotId);
+        if (sDef && this.selectedSlotRef.slotIndex >= 0 && this.selectedSlotRef.slotIndex < (sDef.count | 0)) {
+          const pos = resolveSlotPositionMeters(
+            primaryBld.x,
+            primaryBld.z,
+            primaryBld.facingDir ?? 256,
+            sDef,
+            this.selectedSlotRef.slotIndex
+          );
+          anchorX = pos.x;
+          anchorY = primaryBld.y + 1.4;
+          anchorZ = pos.z;
+        }
+      }
+      this._projVec.set(anchorX, anchorY, anchorZ).project(this.camera);
       if (
         this._projVec.z <= 1 &&
         Number.isFinite(this._projVec.x) &&
@@ -569,11 +641,93 @@ export class BuildingRadialMenu {
       return;
     }
 
-    // Something besides entering that this building does: units to recruit, research, a level-up.
+    // Something besides entering/slots that this building does: units to recruit, research, a level-up.
     const hasOtherFunctions =
       (def.options || []).length > 0 || (def.upgrades || []).length > 0 || (def.canAutoLevel && (primaryBld.level || 1) < ((def.maxLevel | 0) || 3));
     const canEnter = (primaryBld.maxGarrison || 0) > 0 && selectedBlds.length === 1;
+    const hasNonSlotFunctions = hasOtherFunctions || canEnter || getBuildingAbilities(def).length > 0;
     if (!canEnter || !hasOtherFunctions) this.isGarrisonViewOpen = false;
+
+    if (hasSlots && (!hasNonSlotFunctions || this.isSlotsViewOpen)) {
+      const allBuildings = this.simBridge.getInterpolatedBuildings?.() || [];
+      if (onSpanSlots.length > 0 || (hasOnSpanView && !hasCircleSlots)) {
+        const activeBldMap = new Map();
+        for (let i = 0; i < allBuildings.length; i++) {
+          const ab = allBuildings[i];
+          if (ab && ab.hp > 0) activeBldMap.set(ab.id | 0, ab);
+        }
+        const spanOptSig = onSpanSlots
+          .map((s) => {
+            const win = resolveContiguousSpanSegmentWindow(
+              owningSpan,
+              primaryBld.spanMeta?.slotIndex | 0,
+              s.occupiesSegments || 1,
+              activeBldMap,
+              owningSpan?.segmentLength || 5
+            );
+            const entriesSig = (s.allowed || [])
+              .map((a) => {
+                const tDef = this.buildingDefs[a.buildingId];
+                if (!tDef) return a.buildingId;
+                const miss = unmetRequirements(tDef, allBuildings, primaryBld.team, this.buildingDefs).length;
+                const aff = this._canAffordCost(tDef.cost, eco) ? 1 : 0;
+                return `${a.buildingId}:${miss}:${aff}`;
+              })
+              .join(',');
+            return `${s.id}:${win.ok ? 1 : 0}:${entriesSig}`;
+          })
+          .join('|');
+        const missSig = missingSpanSlots.map((m) => `${m.slotIndex}:${m.buildingId}`).join(',');
+        const stateKey = `onspan:${primaryBld.id}:${owningSpan?.id || 0}:${spanOptSig}:miss=${missSig}`;
+        if (this._lastRenderedKey !== stateKey) {
+          this._lastRenderedKey = stateKey;
+          this._renderOnSpanSlotsState(
+            primaryBld,
+            def,
+            onSpanSlots,
+            owningSpan,
+            missingSpanSlots,
+            allBuildings,
+            activeBldMap,
+            eco,
+            hasNonSlotFunctions
+          );
+          this._animateNextRender = false;
+        }
+        this._updateLiveHpAndProgressWithoutDomRebuild(selectedBlds);
+        return;
+      }
+
+      const occList = [];
+      for (let i = 0; i < allBuildings.length; i++) {
+        const ob = allBuildings[i];
+        if (ob && ob.hp > 0 && ob.slotMeta && ob.slotMeta.hostBuildingId === primaryBld.id) {
+          occList.push(`${ob.slotMeta.slotId}:${ob.slotMeta.slotIndex}:${ob.id}:${ob.type}:${ob.isCompleted ? 1 : 0}`);
+        }
+      }
+      occList.sort();
+      const activeSlotDef = this.selectedSlotRef
+        ? circleSlots.find((s) => s.id === this.selectedSlotRef.slotId)
+        : null;
+      const activeSlotSig = activeSlotDef
+        ? activeSlotDef.allowed.map((a) => {
+            const tDef = this.buildingDefs[a.buildingId];
+            if (!tDef) return a.buildingId;
+            const miss = unmetRequirements(tDef, allBuildings, primaryBld.team, this.buildingDefs).length;
+            const aff = this._canAffordCost(tDef.cost, eco) ? 1 : 0;
+            return `${a.buildingId}:${miss}:${aff}`;
+          }).join(',')
+        : '';
+      const slotRefSig = this.selectedSlotRef ? `${this.selectedSlotRef.slotId}#${this.selectedSlotRef.slotIndex}` : 'list';
+      const stateKey = `host_slots:${primaryBld.id}:${slotRefSig}:${occList.join('|')}:${activeSlotSig}`;
+      if (this._lastRenderedKey !== stateKey) {
+        this._lastRenderedKey = stateKey;
+        this._renderHostSlotsState(primaryBld, def, circleSlots, allBuildings, eco, hasNonSlotFunctions);
+        this._animateNextRender = false;
+      }
+      this._updateLiveHpAndProgressWithoutDomRebuild(selectedBlds);
+      return;
+    }
 
     if (canEnter && (!hasOtherFunctions || this.isGarrisonViewOpen)) {
       const slots = primaryBld.garrisonSlots || [];
@@ -598,13 +752,6 @@ export class BuildingRadialMenu {
       this._updateLiveHpAndProgressWithoutDomRebuild(selectedBlds);
       return;
     }
-
-    const eco = this.simBridge.getEconomyState?.() || {
-      coins: 0,
-      wood: 0,
-      stone: 0,
-      iron: 0
-    };
     if (primaryBld.type !== 'citadel') {
       this.isHeroSubmenuOpen = false;
     }
@@ -778,11 +925,9 @@ export class BuildingRadialMenu {
           unitRoleIcon,
           costHtml: isLockedByLevel ? null : this._costHtml(effectiveCost, eco, anyPopHold, 0, opt.kind === 'unit' ? this._popNeed(unitKey, uStat) : 0),
           desc:
-            opt.kind === 'slot_upgrade'
-              ? 'Constructs defensive tower on this bastion slot.'
-              : opt.kind === 'unit'
-                ? 'Recruits company at this structure.'
-                : 'Researches realm technology.',
+            opt.kind === 'unit'
+              ? 'Recruits company at this structure.'
+              : 'Researches realm technology.',
           isUpgrade: false,
           canAfford: !isLockedByLevel && this._canAffordCost(effectiveCost, eco),
           count: totalCount,
@@ -862,6 +1007,46 @@ export class BuildingRadialMenu {
         isUpgrade: false,
         canAfford: true,
         count: used,
+        isActiveProduction: false,
+        progressPermille: 0
+      });
+    }
+
+    if (hasCircleSlots && !this.isHeroSubmenuOpen) {
+      const allBuildings = this.simBridge.getInterpolatedBuildings?.() || [];
+      let totalPos = 0;
+      let occupiedPos = 0;
+      for (let s = 0; s < circleSlots.length; s++) {
+        totalPos += Math.max(1, (circleSlots[s].count | 0) || 1);
+      }
+      for (let i = 0; i < allBuildings.length; i++) {
+        const ob = allBuildings[i];
+        if (ob && ob.hp > 0 && ob.slotMeta && ob.slotMeta.hostBuildingId === primaryBld.id) {
+          occupiedPos++;
+        }
+      }
+      items.push({
+        id: '__slots_menu__',
+        name: `Add-ons (${occupiedPos}/${totalPos})`,
+        costText: 'Build add-ons in host slots',
+        desc: 'Manage defensive & utility add-ons.',
+        isSlotsMenuBtn: true,
+        isUpgrade: false,
+        canAfford: true,
+        count: occupiedPos,
+        isActiveProduction: false,
+        progressPermille: 0
+      });
+    } else if (hasOnSpanView && !this.isHeroSubmenuOpen) {
+      items.push({
+        id: '__slots_menu__',
+        name: missingSpanSlots.length > 0 ? `Span Gaps (${missingSpanSlots.length})` : 'Span Add-ons',
+        costText: missingSpanSlots.length > 0 ? 'Rebuild destroyed span pieces' : 'Convert span segments',
+        desc: 'Manage or rebuild connected span pieces.',
+        isSlotsMenuBtn: true,
+        isUpgrade: false,
+        canAfford: true,
+        count: missingSpanSlots.length,
         isActiveProduction: false,
         progressPermille: 0
       });

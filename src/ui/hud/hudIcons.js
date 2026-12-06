@@ -112,6 +112,51 @@ export const BUILDING_SVG_ICONS = Object.freeze({
       <path d="M9 11h6l1 9H8l1-9z"/>
       <line x1="6" y1="20" x2="18" y2="20"/>
     </svg>
+  `,
+  guard_tower: `
+    <svg class="pointer-events-none w-5 h-5 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round">
+      <polygon points="12,3 6,8 18,8"/>
+      <rect x="8" y="8" width="8" height="12"/>
+      <line x1="5" y1="20" x2="19" y2="20"/>
+    </svg>
+  `,
+  fence_segment: `
+    <svg class="pointer-events-none w-5 h-5 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+      <path d="M5 19V7l2-2 2 2v12M15 19V7l2-2 2 2v12M3 10h18M3 15h18"/>
+    </svg>
+  `,
+  wall_tower: `
+    <svg class="pointer-events-none w-5 h-5 text-slate-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round">
+      <path d="M6 20V6h3v2h2V6h2v2h2V6h3v14H6z"/>
+      <line x1="4" y1="20" x2="20" y2="20"/>
+    </svg>
+  `,
+  wall_segment: `
+    <svg class="pointer-events-none w-5 h-5 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round">
+      <path d="M3 19V9h4v2h3V9h4v2h3V9h4v10H3z"/>
+    </svg>
+  `,
+  wall_gate: `
+    <svg class="pointer-events-none w-5 h-5 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round">
+      <path d="M3 20V7h18v13h-5v-6a4 4 0 0 0-8 0v6H3z"/>
+    </svg>
+  `,
+  stairs_tower: `
+    <svg class="pointer-events-none w-5 h-5 text-teal-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round">
+      <path d="M4 20h16V5h-4v4h-4v4H8v4H4v3z"/>
+    </svg>
+  `,
+  bridge_pillar: `
+    <svg class="pointer-events-none w-5 h-5 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round">
+      <rect x="7" y="6" width="10" height="14"/>
+      <line x1="5" y1="6" x2="19" y2="6"/>
+      <line x1="5" y1="20" x2="19" y2="20"/>
+    </svg>
+  `,
+  bridge_segment: `
+    <svg class="pointer-events-none w-5 h-5 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+      <path d="M2 10h20M4 10v7M20 10v7M4 15a8 6 0 0 1 16 0"/>
+    </svg>
   `
 });
 
@@ -257,6 +302,13 @@ export const OPTION_SVG_ICONS = Object.freeze({
     <svg class="pointer-events-none w-5 h-5 text-slate-200" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
       <line x1="19" y1="12" x2="5" y2="12"/>
       <polyline points="12 19 5 12 12 5"/>
+    </svg>
+  `,
+  slots_menu: `
+    <svg class="pointer-events-none w-5 h-5 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="8" stroke-dasharray="3 2"/>
+      <line x1="12" y1="8.5" x2="12" y2="15.5"/>
+      <line x1="8.5" y1="12" x2="15.5" y2="12"/>
     </svg>
   `
 });

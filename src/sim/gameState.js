@@ -1,7 +1,7 @@
 import { getBuildingAbilities, abilityMaxRadius, abilityRingColor } from '../data/buildingRules.js';
 import { computeTeamPopulation } from './popCount.js';
 import { effectPermille, UPGRADE_EFFECTS } from '../data/upgradeRules.js';
-import { applySimSnapshot, simBuildings } from './simConfig.js';
+import { applySimSnapshot, simBuildings, simLinearStructures } from './simConfig.js';
 import {
   FX_ONE,
   TICKS_PER_SEC,
@@ -19,6 +19,7 @@ import {
   classifyTileTypeFx
 } from './nav/grid.js';
 import { AStar } from './nav/astar.js';
+import { StructureNavGraph } from './nav/structureNavGraph.js';
 import { FlowFieldManager } from './nav/flowField.js';
 import { SpatialHash } from './nav/spatialHash.js';
 import { MovementSystem } from './systems/movementSystem.js';
@@ -120,6 +121,11 @@ export class GameState {
     );
     this.astar = new AStar(this.navGrid);
     this.astar.setBuildingsSource(() => this.constructionSystem?.buildings);
+    this.structureNavGraph = new StructureNavGraph();
+    this.astar.setAccessHintsSource(() => {
+      this.structureNavGraph.ensureUpToDate(this.constructionSystem);
+      return this.structureNavGraph.accessGroundHints;
+    });
     this.flowFieldManager = new FlowFieldManager(this.navGrid, 16);
     this.moraleStaminaSystem = new MoraleStaminaSystem();
     this.visionSystem = new VisionSystem(this.navGrid, config);
@@ -129,7 +135,8 @@ export class GameState {
       spatialHash: this.spatialHash,
       astar: this.astar,
       flowFieldManager: this.flowFieldManager,
-      moraleStaminaSystem: this.moraleStaminaSystem
+      moraleStaminaSystem: this.moraleStaminaSystem,
+      structureNavGraph: this.structureNavGraph
     });
 
     this.heroSystem = new HeroSystem(config);
@@ -189,6 +196,7 @@ export class GameState {
     if (config?.loadedSaveState) {
       this.importSaveState(config.loadedSaveState);
     }
+    this.structureNavGraph.ensureUpToDate(this.constructionSystem);
     this.visionSystem.update(this, true);
   }
 
@@ -287,6 +295,7 @@ export class GameState {
         slotIndex: i,
         isFrontRow: false,
         isMoving: false,
+        navLayer: 'ground',
         flowFieldKey: null,
         pathWaypoints: null,
         pathIndex: 0,
@@ -437,6 +446,7 @@ export class GameState {
           slotIndex: i,
           isFrontRow: false,
           isMoving: false,
+          navLayer: 'ground',
           flowFieldKey: null,
           pathWaypoints: null,
           pathIndex: 0,
@@ -552,8 +562,29 @@ export class GameState {
       if (!b || b.isDestroyed || b.hp <= 0) continue;
       buildings.push({
         ...b,
+        skinId: b.skinId || null,
+        slotMeta: b.slotMeta ? { ...b.slotMeta } : null,
+        spanMeta: b.spanMeta ? { ...b.spanMeta } : null,
+        attachedSpanIds: Array.isArray(b.attachedSpanIds) ? b.attachedSpanIds.map((r) => ({ ...r })) : [],
         productionQueue: Array.isArray(b.productionQueue) ? b.productionQueue.map((q) => ({ ...q })) : [],
         garrisonCompanyIds: Array.isArray(b.garrisonCompanyIds) ? [...b.garrisonCompanyIds] : []
+      });
+    }
+    const linearSpans = [];
+    const spanIdsSorted = Array.from(this.constructionSystem.linearSpans.keys()).sort((a, b) => a - b);
+    for (let i = 0; i < spanIdsSorted.length; i++) {
+      const sp = this.constructionSystem.linearSpans.get(spanIdsSorted[i]);
+      if (!sp) continue;
+      linearSpans.push({
+        ...sp,
+        walkable: sp.walkable
+          ? {
+              ...sp.walkable,
+              overridesBlockers: [...(sp.walkable.overridesBlockers || [])],
+              accessTags: [...(sp.walkable.accessTags || [])]
+            }
+          : null,
+        slots: Array.isArray(sp.slots) ? sp.slots.map((s) => ({ ...s })) : []
       });
     }
     const companies = [];
@@ -578,13 +609,19 @@ export class GameState {
         staminaPermille: c.staminaPermille ?? 1000,
         moralePermille: c.moralePermille ?? 1000,
         aiSlotIndex: c.aiSlotIndex ?? null,
+        anchorNavLayer: c.anchorNavLayer === 'wallTop' ? 'wallTop' : 'ground',
+        targetNavLayer: c.targetNavLayer === 'wallTop' ? 'wallTop' : 'ground',
         memberIds: [...c.memberIds]
       });
     }
     const entities = [];
     for (const ent of this.entities.values()) {
       if (!ent || ent.hp <= 0) continue;
-      entities.push({ ...ent, routeWaypoints: [] });
+      entities.push({
+        ...ent,
+        navLayer: ent.navLayer === 'wallTop' ? 'wallTop' : 'ground',
+        routeWaypoints: []
+      });
     }
     return {
       tick: this.tick | 0,
@@ -592,10 +629,12 @@ export class GameState {
       nextEntityId: this.nextEntityId | 0,
       nextCompanyId: this.nextCompanyId | 0,
       nextBuildingId: this.constructionSystem.nextBuildingId | 0,
+      nextLinearSpanId: this.constructionSystem.nextLinearSpanId | 0,
       teamResources,
       teamUpgrades: JSON.parse(JSON.stringify(this.teamUpgrades || {})),
       depletedTreeIds: this.economySystem.getDepletedTreeIds(),
       buildings,
+      linearSpans,
       companies,
       entities,
       fowGridTeam1: Array.from(this.visionSystem.fowGridTeam1)
@@ -633,8 +672,20 @@ export class GameState {
       this.constructionSystem.sortedBuildingIds = [];
       this.constructionSystem.nextBuildingId = Math.max(1, save.nextBuildingId | 0);
       for (const b of save.buildings) {
+        const bDef = this.constructionSystem.buildingDefs?.[b.type] || {};
         this.constructionSystem.buildings.set(b.id | 0, {
           ...b,
+          skinId: typeof b.skinId === 'string' && b.skinId.trim() ? b.skinId.trim() : null,
+          slotMeta: b.slotMeta && typeof b.slotMeta === 'object' ? { ...b.slotMeta } : null,
+          spanMeta: b.spanMeta && typeof b.spanMeta === 'object' ? { ...b.spanMeta } : null,
+          attachedSpanIds: Array.isArray(b.attachedSpanIds) ? b.attachedSpanIds.map((r) => ({ ...r })) : [],
+          stretchLengthMeters: typeof b.stretchLengthMeters === 'number' ? b.stretchLengthMeters : null,
+          passable: Boolean(b.passable ?? bDef.passable),
+          isGate: Boolean(b.isGate ?? bDef.isGate),
+          walkableTop: Boolean(b.walkableTop ?? bDef.walkableTop),
+          topHeightMeters: Number(b.topHeightMeters ?? bDef.topHeightMeters) || 0,
+          walkableDeck: Boolean(b.walkableDeck ?? bDef.walkableDeck),
+          deckHeightMeters: Number(b.deckHeightMeters ?? bDef.deckHeightMeters) || 0,
           productionQueue: Array.isArray(b.productionQueue) ? b.productionQueue.map((q) => ({ ...q })) : [],
           garrisonCompanyIds: Array.isArray(b.garrisonCompanyIds) ? [...b.garrisonCompanyIds] : []
         });
@@ -643,12 +694,38 @@ export class GameState {
       this.constructionSystem.sortedBuildingIds.sort((a, b) => a - b);
     }
 
+    if (Array.isArray(save.linearSpans)) {
+      this.constructionSystem.linearSpans.clear();
+      this.constructionSystem.nextLinearSpanId = Math.max(1, save.nextLinearSpanId | 0);
+      for (const sp of save.linearSpans) {
+        if (!sp || !sp.id) continue;
+        this.constructionSystem.linearSpans.set(sp.id | 0, {
+          ...sp,
+          walkable: sp.walkable
+            ? {
+                ...sp.walkable,
+                overridesBlockers: [...(sp.walkable.overridesBlockers || [])],
+                accessTags: [...(sp.walkable.accessTags || [])]
+              }
+            : null,
+          slots: Array.isArray(sp.slots) ? sp.slots.map((s) => ({ ...s })) : []
+        });
+        if ((sp.id | 0) >= this.constructionSystem.nextLinearSpanId) {
+          this.constructionSystem.nextLinearSpanId = (sp.id | 0) + 1;
+        }
+      }
+    }
+
     if (Array.isArray(save.companies) && Array.isArray(save.entities)) {
       this.entities.clear();
       this.companies.clear();
       this.sortedEntityIds = [];
       for (const ent of save.entities) {
-        this.entities.set(ent.id | 0, { ...ent, routeWaypoints: [] });
+        this.entities.set(ent.id | 0, {
+          ...ent,
+          navLayer: ent.navLayer === 'wallTop' ? 'wallTop' : 'ground',
+          routeWaypoints: []
+        });
         this.sortedEntityIds.push(ent.id | 0);
       }
       this.sortedEntityIds.sort((a, b) => a - b);
@@ -660,8 +737,8 @@ export class GameState {
           team: c.team | 0,
           unitType: c.unitType,
           formation: c.formation,
-          anchorXFx: c.anchorXFx | 0,
-          anchorZFx: c.anchorZFx | 0,
+          spawnXFx: c.anchorXFx | 0,
+          spawnZFx: c.anchorZFx | 0,
           facingDir: c.facingDir | 0,
           isHero: Boolean(c.isHero),
           heroId: c.heroId || null
@@ -673,6 +750,8 @@ export class GameState {
         comp.staminaPermille = c.staminaPermille ?? 1000;
         comp.moralePermille = c.moralePermille ?? 1000;
         comp.aiSlotIndex = c.aiSlotIndex ?? null;
+        comp.anchorNavLayer = c.anchorNavLayer === 'wallTop' ? 'wallTop' : 'ground';
+        comp.targetNavLayer = c.targetNavLayer === 'wallTop' ? 'wallTop' : 'ground';
         comp.memberIds = (c.memberIds || []).filter((id) => this.entities.has(id));
         if (comp.memberIds.length > 0) {
           this.companies.set(comp.id, comp);
@@ -685,6 +764,8 @@ export class GameState {
     if (Array.isArray(save.fowGridTeam1) && save.fowGridTeam1.length === this.visionSystem.fowGridTeam1.length) {
       this.visionSystem.fowGridTeam1.set(save.fowGridTeam1);
     }
+    this.constructionSystem._onStructureTopologyChanged(this);
+    this.structureNavGraph?.ensureUpToDate(this.constructionSystem);
   }
 
   processCommands(commands) {
@@ -795,6 +876,45 @@ export class GameState {
       hash = Math.imul(hash ^ e.z, 16777619);
       hash = Math.imul(hash ^ e.dir, 16777619);
       hash = Math.imul(hash ^ e.hp, 16777619);
+      hash = Math.imul(hash ^ (e.navLayer === 'wallTop' ? 1 : 0), 16777619);
+    }
+    const bIds = this.constructionSystem?.sortedBuildingIds || [];
+    for (let i = 0; i < bIds.length; i++) {
+      const b = this.constructionSystem.buildings.get(bIds[i]);
+      if (!b || b.isDestroyed) continue;
+      hash = Math.imul(hash ^ (b.id | 0), 16777619);
+      hash = Math.imul(hash ^ (b.xFx | 0), 16777619);
+      hash = Math.imul(hash ^ (b.zFx | 0), 16777619);
+      hash = Math.imul(hash ^ (b.hp | 0), 16777619);
+      hash = Math.imul(hash ^ (b.isCompleted ? 1 : 0), 16777619);
+      if (b.slotMeta) {
+        hash = Math.imul(hash ^ (b.slotMeta.hostBuildingId | 0), 16777619);
+        hash = Math.imul(hash ^ (b.slotMeta.slotIndex | 0), 16777619);
+      }
+      if (b.spanMeta) {
+        hash = Math.imul(hash ^ (b.spanMeta.spanId | 0), 16777619);
+        hash = Math.imul(hash ^ (b.spanMeta.slotIndex | 0), 16777619);
+      }
+      if (typeof b.stretchLengthMeters === 'number') {
+        hash = Math.imul(hash ^ Math.round(b.stretchLengthMeters * 100), 16777619);
+      }
+      if (typeof b.skinId === 'string') {
+        for (let k = 0; k < b.skinId.length; k++) {
+          hash = Math.imul(hash ^ b.skinId.charCodeAt(k), 16777619);
+        }
+      }
+    }
+    if (this.constructionSystem?.linearSpans?.size > 0) {
+      const spIds = Array.from(this.constructionSystem.linearSpans.keys()).sort((a, b) => a - b);
+      for (let i = 0; i < spIds.length; i++) {
+        const sp = this.constructionSystem.linearSpans.get(spIds[i]);
+        if (!sp) continue;
+        hash = Math.imul(hash ^ (sp.id | 0), 16777619);
+        hash = Math.imul(hash ^ (sp.collapsed ? 1 : 0), 16777619);
+        for (let k = 0; k < (sp.slots?.length || 0); k++) {
+          hash = Math.imul(hash ^ (sp.slots[k].entityBuildingId | 0), 16777619);
+        }
+      }
     }
     return hash >>> 0;
   }
@@ -808,6 +928,9 @@ export class GameState {
     applySimSnapshot(snapshot);
     if (this.constructionSystem && simBuildings()?.buildings) {
       this.constructionSystem.buildingDefs = simBuildings().buildings;
+    }
+    if (this.constructionSystem && simLinearStructures()?.types) {
+      this.constructionSystem.linearStructureDefs = simLinearStructures().types;
     }
     if (this.economySystem && simBuildings()?.buildings) {
       this.economySystem.buildingDefs = simBuildings().buildings;
@@ -1037,7 +1160,7 @@ export class GameState {
     for (let i = 0; i < bIds.length; i++) {
       const b = this.constructionSystem.buildings.get(bIds[i]);
       if (!b || b.isDestroyed) continue;
-      if (b.type !== 'citadel_slot' && b.hp <= 0) continue;
+      if (b.hp <= 0) continue;
 
       const def = this.constructionSystem.buildingDefs[b.type] || {};
 
@@ -1115,7 +1238,17 @@ export class GameState {
         isPopHold: Boolean(b.isPopHold),
         hasCustomRallyPoint: b.hasCustomRallyPoint,
         rallyX: b.rallyXFx / FX_ONE,
-        rallyZ: b.rallyZFx / FX_ONE
+        rallyZ: b.rallyZFx / FX_ONE,
+        skinId: b.skinId || null,
+        slotMeta: b.slotMeta ? { ...b.slotMeta } : null,
+        spanMeta: b.spanMeta ? { ...b.spanMeta } : null,
+        stretchLengthMeters: b.stretchLengthMeters ?? null,
+        passable: Boolean(b.passable),
+        isGate: Boolean(b.isGate),
+        walkableTop: Boolean(b.walkableTop),
+        topHeightMeters: Number(b.topHeightMeters) || 0,
+        walkableDeck: Boolean(b.walkableDeck),
+        deckHeightMeters: Number(b.deckHeightMeters) || 0
       });
     }
 
@@ -1133,6 +1266,30 @@ export class GameState {
       }
     }
 
+    const linearSpansSnapshot = [];
+    const spanIdsSortedSnap = Array.from(this.constructionSystem.linearSpans.keys()).sort((a, b) => a - b);
+    for (let i = 0; i < spanIdsSortedSnap.length; i++) {
+      const sp = this.constructionSystem.linearSpans.get(spanIdsSortedSnap[i]);
+      if (!sp) continue;
+      linearSpansSnapshot.push({
+        id: sp.id,
+        typeId: sp.typeId,
+        label: sp.label,
+        team: sp.team,
+        mode: sp.mode,
+        hpScope: sp.hpScope || 'perSegment',
+        collapsed: Boolean(sp.collapsed),
+        collapseWhen: sp.collapseWhen,
+        startXFx: sp.startXFx,
+        startZFx: sp.startZFx,
+        endXFx: sp.endXFx,
+        endZFx: sp.endZFx,
+        walkable: sp.walkable ? { ...sp.walkable } : null,
+        slots: (sp.slots || []).map((s) => ({ ...s })),
+        missingSlots: this.constructionSystem.getSpanMissingSlots(sp.id)
+      });
+    }
+
     return {
       meta,
       entityData,
@@ -1142,6 +1299,7 @@ export class GameState {
         depletedTreeIds: this.economySystem.getDepletedTreeIds(),
         mines: minesSnapshot,
         companyStates,
+        linearSpans: linearSpansSnapshot,
         fallenHeroes: Object.fromEntries(this.heroSystem?.fallenHeroesByTeam?.[1] || []),
         heroRecruitmentOptions: (() => {
           const out = {};

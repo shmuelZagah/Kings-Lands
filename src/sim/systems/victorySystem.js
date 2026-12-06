@@ -76,7 +76,7 @@ export class VictorySystem {
   }
 
   isProductionBuilding(b) {
-    if (!b || b.isDestroyed || b.hp <= 0 || b.type === 'citadel_slot') return false;
+    if (!b || b.isDestroyed || b.hp <= 0) return false;
     return PRODUCTION_BUILDING_TYPES.has(b.type);
   }
 
@@ -100,7 +100,7 @@ export class VictorySystem {
     if (buildings) {
       for (let i = 0; i < bIds.length; i++) {
         const b = buildings.get(bIds[i]);
-        if (!b || b.isDestroyed || b.hp <= 0 || b.type === 'citadel_slot') continue;
+        if (!b || b.isDestroyed || b.hp <= 0) continue;
         const stats = this.teamStats[b.team];
         if (!stats) continue;
         if (!b.isCompleted) {
@@ -157,7 +157,7 @@ export class VictorySystem {
     if (buildings) {
       for (let i = 0; i < bIds.length; i++) {
         const b = buildings.get(bIds[i]);
-        if (b && b.team === losingTeam && !b.isDestroyed && b.hp > 0 && b.type !== 'citadel_slot') {
+        if (b && b.team === losingTeam && !b.isDestroyed && b.hp > 0) {
           queue.push({ kind: 'BUILDING', id: b.id, xFx: b.xFx, yFx: b.yFx, zFx: b.zFx });
         }
       }
@@ -228,7 +228,7 @@ export class VictorySystem {
       if (buildings) {
         for (let i = 0; i < bIds.length; i++) {
           const b = buildings.get(bIds[i]);
-          if (b && b.team === cs.losingTeam && b.type !== 'citadel_slot') {
+          if (b && b.team === cs.losingTeam) {
             b.hp = 0;
             b.isDestroyed = true;
           }

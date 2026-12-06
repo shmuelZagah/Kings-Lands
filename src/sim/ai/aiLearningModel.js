@@ -195,7 +195,7 @@ export class AiLearningSession {
     let enemyBuildings = 0;
     if (cs?.buildings) {
       for (const b of cs.buildings.values()) {
-        if (!b || b.isDestroyed || b.hp <= 0 || b.type === 'citadel_slot') continue;
+        if (!b || b.isDestroyed || b.hp <= 0) continue;
         const val = b.type === 'citadel' ? 400 : b.isCompleted ? 120 : 50;
         if (b.team === this.team) ownBuildings += val;
         else if (gameState.areTeamsEnemy?.(b.team, this.team)) enemyBuildings += val;

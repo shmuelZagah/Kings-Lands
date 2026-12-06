@@ -45,16 +45,21 @@ function buildingFootprints(b) {
 }
 
 export class UnitCollisionSystem {
-  constructor(spatialHash, navGrid, getPhysicsProfileFn) {
+  constructor(spatialHash, navGrid, getPhysicsProfileFn, structureNavGraph = null) {
     this.spatialHash = spatialHash;
     this.navGrid = navGrid;
     this.getPhysicsProfile = getPhysicsProfileFn;
+    this.structureNavGraph = structureNavGraph;
 
     this._neighborScratch = [];
     this._escapeScratch = [];
     this._deltaXFx = new Map();
     this._deltaZFx = new Map();
     this._overlapCount = new Map();
+  }
+
+  setStructureNavGraph(graph) {
+    this.structureNavGraph = graph || null;
   }
 
   _isFrontlineFighter(ent, comp) {
@@ -84,7 +89,8 @@ export class UnitCollisionSystem {
     distToGoalFx,
     buildingsMap,
     sortedBuildingIds,
-    ignoreBuildingId = -1
+    ignoreBuildingId = -1,
+    navLayer = 'ground'
   ) {
     if (!buildingsMap || !sortedBuildingIds || distToGoalFx <= 256) {
       return { vxFx: seekVxFx, vzFx: seekVzFx };
@@ -135,7 +141,9 @@ export class UnitCollisionSystem {
 
     for (let i = 0; i < sortedBuildingIds.length; i++) {
       const b = buildingsMap.get(sortedBuildingIds[i]);
-      if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0 || b.id === ignoreBuildingId) continue;
+      if (!b || b.isDestroyed || b.hp <= 0 || b.id === ignoreBuildingId) continue;
+      if (b.passable || b.walkableDeck) continue;
+      if (navLayer === 'wallTop' && b.walkableTop) continue;
       const fps = buildingFootprints(b);
       if (fps.length > 0) {
         for (let k = 0; k < fps.length; k++) considerFootprint(fps[k]);
@@ -148,8 +156,10 @@ export class UnitCollisionSystem {
       consider(b.xFx, b.zFx, (footprintFx + radFx + 820) | 0,
         (b.xFx + mulDiv(bdx, footprintFx, bd)) | 0, (b.zFx + mulDiv(bdz, footprintFx, bd)) | 0);
     }
-    const mapFps = this.navGrid.obstacles ? this.navGrid.obstacles.near(xFx, zFx) : NO_FOOTPRINTS;
-    for (let k = 0; k < mapFps.length; k++) considerFootprint(mapFps[k]);
+    if (navLayer !== 'wallTop') {
+      const mapFps = this.navGrid.obstacles ? this.navGrid.obstacles.near(xFx, zFx) : NO_FOOTPRINTS;
+      for (let k = 0; k < mapFps.length; k++) considerFootprint(mapFps[k]);
+    }
 
     if (!found) {
       return { vxFx: seekVxFx, vzFx: seekVzFx };
@@ -212,8 +222,8 @@ export class UnitCollisionSystem {
     };
   }
 
-  /** `ignoreBuildingId`: the building the caller is entering / leaving through its door - it does not push the point out. */
-  clampPointOutsideBuildingsFx(xFx, zFx, clearanceMarginFx, buildingsMap, sortedBuildingIds, ignoreBuildingId = -1) {
+  /** `ignoreBuildingId`: the building the caller is entering / leaving through its door/access point - it does not push the point out. */
+  clampPointOutsideBuildingsFx(xFx, zFx, clearanceMarginFx, buildingsMap, sortedBuildingIds, ignoreBuildingId = -1, navLayer = 'ground') {
     let outX = xFx | 0;
     let outZ = zFx | 0;
     const hitMargin = Math.min(clearanceMarginFx || 800, HITBOX_MARGIN_CAP_FX) | 0;
@@ -227,12 +237,16 @@ export class UnitCollisionSystem {
         if (r) { outX = r.xFx; outZ = r.zFx; }
       }
     };
-    if (this.navGrid.obstacles && this.navGrid.obstacles.count > 0) pushOutOfFootprints(this.navGrid.obstacles.near(outX, outZ));
+    if (navLayer !== 'wallTop' && this.navGrid.obstacles && this.navGrid.obstacles.count > 0) {
+      pushOutOfFootprints(this.navGrid.obstacles.near(outX, outZ));
+    }
     if (!buildingsMap || !sortedBuildingIds) return { xFx: outX, zFx: outZ };
 
     for (let i = 0; i < sortedBuildingIds.length; i++) {
       const b = buildingsMap.get(sortedBuildingIds[i]);
-      if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0 || b.id === ignoreBuildingId) continue;
+      if (!b || b.isDestroyed || b.hp <= 0 || b.id === ignoreBuildingId) continue;
+      if (b.passable || b.walkableDeck) continue;
+      if (navLayer === 'wallTop' && b.walkableTop) continue;
       const bfps = buildingFootprints(b);
       if (bfps.length > 0) { pushOutOfFootprints(bfps); continue; }
 
@@ -278,11 +292,14 @@ export class UnitCollisionSystem {
     let sepZ = 0;
     let count = 0;
 
+    const entLayer = ent.navLayer === 'wallTop' ? 'wallTop' : 'ground';
     for (let i = 0; i < neighborIds.length; i++) {
       const otherId = neighborIds[i];
       if (otherId === ent.id) continue;
       const other = entitiesMap.get(otherId);
       if (!other || other.hp <= 0 || other.isGarrisoned) continue;
+      const otherLayer = other.navLayer === 'wallTop' ? 'wallTop' : 'ground';
+      if (entLayer !== otherLayer) continue;
 
       const otherProf = this.getPhysicsProfile(other.unitTypeIdx);
       const sameCompany = ent.squadIndex === other.squadIndex;
@@ -404,7 +421,25 @@ export class UnitCollisionSystem {
 
     for (let bIdx = 0; bIdx < sortedBuildingIds.length; bIdx++) {
       const b = buildingsMap.get(sortedBuildingIds[bIdx]);
-      if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0) continue;
+      if (!b || b.isDestroyed || b.hp <= 0) continue;
+      if (b.passable || b.walkableDeck) continue;
+
+      const canSkipBuildingForUnit = (ent) => {
+        if (ent.navLayer === 'wallTop' && b.walkableTop) return true;
+        if ((ent.doorExitTicks | 0) > 0 && (ent.doorExitBuildingId | 0) === (b.id | 0)) return true;
+        const activeWp = Array.isArray(ent.pathWaypoints) && ent.pathIndex < ent.pathWaypoints.length
+          ? ent.pathWaypoints[ent.pathIndex]
+          : null;
+        if (activeWp && (activeWp.accessBuildingId | 0) === (b.id | 0)) return true;
+        return false;
+      };
+
+      const canOccupyPos = (ent, px, pz) => {
+        if (ent.navLayer === 'wallTop' && this.structureNavGraph) {
+          return this.structureNavGraph.isPointOnWallTopFx(px, pz);
+        }
+        return this.navGrid.isWalkableWorldFx(px, pz);
+      };
 
       const bfps = buildingFootprints(b);
       if (bfps.length > 0) {
@@ -413,17 +448,17 @@ export class UnitCollisionSystem {
           const nearIds = this.spatialHash.queryRadiusIds(fp.cxFx, fp.czFx, (fp.bound + 2 * FX_ONE) | 0, entitiesMap, this._neighborScratch, -1, false);
           for (let i = 0; i < nearIds.length; i++) {
             const ent = entitiesMap.get(nearIds[i]);
-            if (!ent || ent.hp <= 0 || ent.isGarrisoned) continue;
+            if (!ent || ent.hp <= 0 || ent.isGarrisoned || canSkipBuildingForUnit(ent)) continue;
             if (!footprintBlocksAtFx(fp, ent.x, ent.z, ent.y | 0)) continue;
             const prof = this.getPhysicsProfile(ent.unitTypeIdx);
             const r = pushOutOfFootprintFx(fp, ent.x, ent.z, ((prof.radiusFx || 600) + 180) | 0);
             if (!r) continue;
             const px = fxClamp(r.xFx, worldMinFx, worldMaxFx);
             const pz = fxClamp(r.zFx, worldMinFx, worldMaxFx);
-            if (this.navGrid.isWalkableWorldFx(px, pz)) {
+            if (canOccupyPos(ent, px, pz)) {
               ent.x = px;
               ent.z = pz;
-              ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
+              ent.y = this.navGrid.sampleEffectiveHeightAtWorldFx(ent.x, ent.z, ent.navLayer, buildingsMap);
             }
           }
         }
@@ -444,7 +479,7 @@ export class UnitCollisionSystem {
 
       for (let i = 0; i < nearbyUnitIds.length; i++) {
         const ent = entitiesMap.get(nearbyUnitIds[i]);
-        if (!ent || ent.hp <= 0 || ent.isGarrisoned) continue;
+        if (!ent || ent.hp <= 0 || ent.isGarrisoned || canSkipBuildingForUnit(ent)) continue;
 
         const prof = this.getPhysicsProfile(ent.unitTypeIdx);
         const minClearFx = (footprintFx + (prof.radiusFx || 600) + 180) | 0;
@@ -472,10 +507,10 @@ export class UnitCollisionSystem {
             worldMaxFx
           );
 
-          if (this.navGrid.isWalkableWorldFx(pushedX, pushedZ)) {
+          if (canOccupyPos(ent, pushedX, pushedZ)) {
             ent.x = pushedX;
             ent.z = pushedZ;
-            ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
+            ent.y = this.navGrid.sampleEffectiveHeightAtWorldFx(ent.x, ent.z, ent.navLayer, buildingsMap);
           }
 
           const tDx = (ent.targetX - b.xFx) | 0;
@@ -540,11 +575,14 @@ export class UnitCollisionSystem {
         false
       );
 
+      const layerA = entA.navLayer === 'wallTop' ? 'wallTop' : 'ground';
       for (let j = 0; j < neighbors.length; j++) {
         const idB = neighbors[j];
         if (idB <= idA) continue;
         const entB = entitiesMap.get(idB);
         if (!entB || entB.hp <= 0 || entB.isGarrisoned) continue;
+        const layerB = entB.navLayer === 'wallTop' ? 'wallTop' : 'ground';
+        if (layerA !== layerB) continue;
 
         const compB = companiesMap?.get(entB.squadIndex);
         if (compB && compB.isWorking && !entB.isMoving) continue;
@@ -852,10 +890,13 @@ export class UnitCollisionSystem {
       const nextX = fxClamp(ent.x + clampedPushX, worldMinFx, worldMaxFx);
       const nextZ = fxClamp(ent.z + clampedPushZ, worldMinFx, worldMaxFx);
 
-      if (this.navGrid.isWalkableWorldFx(nextX, nextZ)) {
+      const canOccupy = ent.navLayer === 'wallTop' && this.structureNavGraph
+        ? this.structureNavGraph.isPointOnWallTopFx(nextX, nextZ)
+        : this.navGrid.isWalkableWorldFx(nextX, nextZ);
+      if (canOccupy) {
         ent.x = nextX;
         ent.z = nextZ;
-        ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
+        ent.y = this.navGrid.sampleEffectiveHeightAtWorldFx(ent.x, ent.z, ent.navLayer, buildingsMap);
       }
     }
 

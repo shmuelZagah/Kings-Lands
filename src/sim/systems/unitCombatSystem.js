@@ -218,7 +218,6 @@ export class UnitCombatSystem {
       if (
         lockedBld &&
         !lockedBld.isDestroyed &&
-        lockedBld.type !== 'citadel_slot' &&
         lockedBld.hp > 0 &&
         lockedBld.team !== myTeam
       ) {
@@ -237,7 +236,7 @@ export class UnitCombatSystem {
 
     for (let i = 0; i < bIds.length; i++) {
       const b = cs.buildings.get(bIds[i]);
-      if (!b || b.isDestroyed || b.type === 'citadel_slot' || b.hp <= 0 || b.team === myTeam) {
+      if (!b || b.isDestroyed || b.hp <= 0 || b.team === myTeam) {
         continue;
       }
       const footprintFx = Math.round((b.footprintRadiusMeters || 4) * FX_ONE) | 0;

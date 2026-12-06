@@ -31,17 +31,26 @@ export const unitLocomotionStepperMethods = {
     if (!this._tickRouteCache) this._tickRouteCache = new Map();
     else this._tickRouteCache.clear();
     this.spatialHash.rebuild(entitiesMap, sortedIds);
+    const sng = this.structureNavGraph || gameState.structureNavGraph || null;
+    if (sng && gameState.constructionSystem) {
+      sng.ensureUpToDate(gameState.constructionSystem);
+    }
+    SlotConstraints.structureNavGraph = sng;
+    SlotConstraints.constructionSystem = gameState.constructionSystem || null;
+
     {
       const bMap = gameState.constructionSystem?.buildings;
       const bIds = gameState.constructionSystem?.sortedBuildingIds;
       SlotConstraints.clampOutsideBuildings =
         (bMap && bIds && bIds.length > 0) || this.navGrid?.obstacles?.count > 0
-          ? (x, z, margin, ignoreId = -1) =>
-              this.collisionSystem.clampPointOutsideBuildingsFx(x, z, margin, bMap, bIds, ignoreId)
+          ? (x, z, margin, ignoreId = -1, navLayer = 'ground') =>
+              this.collisionSystem.clampPointOutsideBuildingsFx(x, z, margin, bMap, bIds, ignoreId, navLayer)
           : null;
     }
     this.combatSystem.beginTick(gameState, { AnimState, UnitTypeIndex });
     this._updateCompanies(gameState);
+    const buildingsMap = gameState.constructionSystem?.buildings || null;
+    const curNavVer = gameState.constructionSystem ? (gameState.constructionSystem.structureNavVersion | 0) : 0;
 
     for (let i = 0; i < sortedIds.length; i++) {
       const ent = entitiesMap.get(sortedIds[i]);
@@ -84,10 +93,13 @@ export const unitLocomotionStepperMethods = {
           worldMaxFx
         );
 
-        if (this.navGrid.isWalkableWorldFx(kbX, kbZ)) {
+        const canKbStep = ent.navLayer === 'wallTop' && sng
+          ? sng.isPointOnWallTopFx(kbX, kbZ)
+          : this.navGrid.isWalkableWorldFx(kbX, kbZ);
+        if (canKbStep) {
           ent.x = kbX;
           ent.z = kbZ;
-          ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
+          ent.y = this.navGrid.sampleEffectiveHeightAtWorldFx(ent.x, ent.z, ent.navLayer, buildingsMap);
           const totalSlide = Math.max(1, ent.knockbackTotalSlideTicks || 8);
           const slideProgress = 1 - ent.knockbackSlideTicks / totalSlide;
           const peakAltFx = ent.knockbackPeakHeightFx || Math.round(1.05 * FX_ONE);
@@ -221,10 +233,13 @@ export const unitLocomotionStepperMethods = {
             const stepSpd = Math.min(effectiveSpeedFx, 165);
             const nx = fxClamp((ent.x + mulDiv(stepSpd, yVx, FX_ONE)) | 0, worldMinFx, worldMaxFx);
             const nz = fxClamp((ent.z + mulDiv(stepSpd, yVz, FX_ONE)) | 0, worldMinFx, worldMaxFx);
-            if (this.navGrid.isWalkableWorldFx(nx, nz)) {
+            const canYieldStep = ent.navLayer === 'wallTop' && sng
+              ? sng.isPointOnWallTopFx(nx, nz)
+              : this.navGrid.isWalkableWorldFx(nx, nz);
+            if (canYieldStep) {
               ent.x = nx;
               ent.z = nz;
-              ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
+              ent.y = this.navGrid.sampleEffectiveHeightAtWorldFx(ent.x, ent.z, ent.navLayer, buildingsMap);
               const stepDir = fxAtan2(yVz, yVx);
               let dAng = ((stepDir - ent.dir + 512) & ANGLE_MASK) - 512;
               if (dAng > 64) dAng = 64;
@@ -325,11 +340,21 @@ export const unitLocomotionStepperMethods = {
             distToSlot <= effectiveSpeedFx
               ? ent.targetZ | 0
               : (ent.z + mulDiv(dzGoal, stepIn, distToSlot)) | 0;
-          if (this.navGrid.isWalkableWorldFx(nx, nz)) {
+          const canStepIn = ent.navLayer === 'wallTop' && sng
+            ? sng.isPointOnWallTopFx(nx, nz)
+            : this.navGrid.isWalkableWorldFx(nx, nz);
+          if (canStepIn) {
             ent.x = nx;
             ent.z = nz;
-            ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
+            ent.y = this.navGrid.sampleEffectiveHeightAtWorldFx(ent.x, ent.z, ent.navLayer, buildingsMap);
             actualStepInFx = distToSlot <= 90 ? 0 : stepIn;
+          }
+        }
+        if (Array.isArray(ent.pathWaypoints) && ent.pathIndex < ent.pathWaypoints.length) {
+          const finalWp = ent.pathWaypoints[ent.pathWaypoints.length - 1];
+          if (finalWp?.transitionToLayer && ent.navLayer !== finalWp.transitionToLayer) {
+            ent.navLayer = finalWp.transitionToLayer;
+            ent.y = this.navGrid.sampleEffectiveHeightAtWorldFx(ent.x, ent.z, ent.navLayer, buildingsMap);
           }
         }
         ent.pathWaypoints = null;
@@ -388,9 +413,25 @@ export const unitLocomotionStepperMethods = {
 
       let steerTargetX = ent.targetX | 0;
       let steerTargetZ = ent.targetZ | 0;
+      let activeAccessBuildingId = -1;
+
+      const targetOnWallTop = Boolean(sng && sng.sortedNodeIds.length > 0 && sng.findWallTopNodeAtWorldFx(ent.targetX, ent.targetZ));
+      const compOnWallTop = Boolean(comp && (comp.anchorNavLayer === 'wallTop' || comp.targetNavLayer === 'wallTop'));
+      const wpHasLayerSteps = Boolean(
+        Array.isArray(ent.pathWaypoints) &&
+        ent.pathWaypoints.some((w) => w.navLayer === 'wallTop' || w.transitionToLayer)
+      );
+      const involvesWallTop = Boolean(ent.navLayer === 'wallTop' || compOnWallTop || targetOnWallTop || wpHasLayerSteps);
+
+      if (involvesWallTop && Array.isArray(ent.pathWaypoints) && (ent._routeNavVer | 0) !== curNavVer) {
+        ent.pathWaypoints = null;
+        ent.pathIndex = 0;
+      }
 
       if (Array.isArray(ent.pathWaypoints) && ent.pathIndex < ent.pathWaypoints.length) {
-        const clearNow = this.astar.hasClearLineWorldFx(ent.x, ent.z, ent.targetX, ent.targetZ);
+        const clearNow = involvesWallTop
+          ? false
+          : this.astar.hasClearLineWorldFx(ent.x, ent.z, ent.targetX, ent.targetZ);
         if (!clearNow) {
           const wpsNow = ent.pathWaypoints;
           const lastWp = wpsNow[wpsNow.length - 1];
@@ -410,44 +451,64 @@ export const unitLocomotionStepperMethods = {
         if (clearNow) {
           ent.pathWaypoints = null;
           ent.pathIndex = 0;
-        } else {
-          const wp = ent.pathWaypoints[ent.pathIndex];
-          const wpDist = fxHypot(wp.xFx - ent.x, wp.zFx - ent.z);
-          if (wpDist <= effectiveSpeedFx + 1536 && ent.pathIndex < ent.pathWaypoints.length - 1) {
-            ent.pathIndex = (ent.pathIndex + 1) | 0;
+        } else if (Array.isArray(ent.pathWaypoints) && ent.pathIndex < ent.pathWaypoints.length) {
+          let wp = ent.pathWaypoints[ent.pathIndex];
+          let wpDist = fxHypot(wp.xFx - ent.x, wp.zFx - ent.z);
+          while (wpDist <= effectiveSpeedFx + 1536) {
+            if (wp.transitionToLayer) {
+              ent.navLayer = wp.transitionToLayer;
+            }
+            if (ent.pathIndex < ent.pathWaypoints.length - 1) {
+              ent.pathIndex = (ent.pathIndex + 1) | 0;
+              wp = ent.pathWaypoints[ent.pathIndex];
+              wpDist = fxHypot(wp.xFx - ent.x, wp.zFx - ent.z);
+            } else {
+              break;
+            }
           }
           const activeWp = ent.pathWaypoints[ent.pathIndex];
           steerTargetX = activeWp.xFx | 0;
           steerTargetZ = activeWp.zFx | 0;
+          activeAccessBuildingId = (activeWp.accessBuildingId | 0) || -1;
         }
       } else if ((ent.doorExitTicks | 0) <= 0) {
-        const stx = this.navGrid.worldFxToTileX(ent.x);
-        const stz = this.navGrid.worldFxToTileZ(ent.z);
-        const gtx = this.navGrid.worldFxToTileX(ent.targetX);
-        const gtz = this.navGrid.worldFxToTileZ(ent.targetZ);
-        let clear = true;
-        if (
-          ent._clearStx === stx &&
-          ent._clearStz === stz &&
-          ent._clearGtx === gtx &&
-          ent._clearGtz === gtz &&
-          ent._clearBldSig === this.astar._bSig
-        ) {
-          clear = ent._clearCached !== false;
+        if (involvesWallTop) {
+          this.assignUnitAStarRoute(ent, ent.targetX, ent.targetZ, comp, true);
+          if (Array.isArray(ent.pathWaypoints) && ent.pathWaypoints.length > 0) {
+            const firstWp = ent.pathWaypoints[0];
+            steerTargetX = firstWp.xFx | 0;
+            steerTargetZ = firstWp.zFx | 0;
+            activeAccessBuildingId = (firstWp.accessBuildingId | 0) || -1;
+          }
         } else {
-          clear = this.astar.hasClearLineWorldFx(ent.x, ent.z, ent.targetX, ent.targetZ);
-          ent._clearStx = stx;
-          ent._clearStz = stz;
-          ent._clearGtx = gtx;
-          ent._clearGtz = gtz;
-          ent._clearBldSig = this.astar._bSig;
-          ent._clearCached = clear;
-        }
-        if (!clear) {
-          this.assignUnitAStarRoute(ent, ent.targetX, ent.targetZ, comp);
-          if (ent.pathWaypoints && ent.pathWaypoints.length > 0) {
-            steerTargetX = ent.pathWaypoints[0].xFx;
-            steerTargetZ = ent.pathWaypoints[0].zFx;
+          const stx = this.navGrid.worldFxToTileX(ent.x);
+          const stz = this.navGrid.worldFxToTileZ(ent.z);
+          const gtx = this.navGrid.worldFxToTileX(ent.targetX);
+          const gtz = this.navGrid.worldFxToTileZ(ent.targetZ);
+          let clear = true;
+          if (
+            ent._clearStx === stx &&
+            ent._clearStz === stz &&
+            ent._clearGtx === gtx &&
+            ent._clearGtz === gtz &&
+            ent._clearBldSig === this.astar._bSig
+          ) {
+            clear = ent._clearCached !== false;
+          } else {
+            clear = this.astar.hasClearLineWorldFx(ent.x, ent.z, ent.targetX, ent.targetZ);
+            ent._clearStx = stx;
+            ent._clearStz = stz;
+            ent._clearGtx = gtx;
+            ent._clearGtz = gtz;
+            ent._clearBldSig = this.astar._bSig;
+            ent._clearCached = clear;
+          }
+          if (!clear) {
+            this.assignUnitAStarRoute(ent, ent.targetX, ent.targetZ, comp);
+            if (ent.pathWaypoints && ent.pathWaypoints.length > 0) {
+              steerTargetX = ent.pathWaypoints[0].xFx;
+              steerTargetZ = ent.pathWaypoints[0].zFx;
+            }
           }
         }
       }
@@ -460,6 +521,9 @@ export const unitLocomotionStepperMethods = {
       if (distSteer > 0) {
         const rawVxFx = mulDiv(dxSteer, FX_ONE, distSteer);
         const rawVzFx = mulDiv(dzSteer, FX_ONE, distSteer);
+        const ignoreBldId = activeAccessBuildingId > 0
+          ? activeAccessBuildingId
+          : ((ent.doorExitTicks | 0) > 0 ? (ent.doorExitBuildingId | 0) : ((comp?.doorPassBuildingId | 0) > 0 ? comp.doorPassBuildingId : -1));
         const avoided = this.collisionSystem.computeBuildingAvoidanceSteerFx(
           ent.x,
           ent.z,
@@ -467,9 +531,10 @@ export const unitLocomotionStepperMethods = {
           rawVxFx,
           rawVzFx,
           distSteer,
-          gameState.constructionSystem?.buildings,
+          buildingsMap,
           gameState.constructionSystem?.sortedBuildingIds,
-          (ent.doorExitTicks | 0) > 0 ? (ent.doorExitBuildingId | 0) : ((comp?.doorPassBuildingId | 0) > 0 ? comp.doorPassBuildingId : -1)
+          ignoreBldId,
+          ent.navLayer
         );
         seekVxFx = avoided.vxFx;
         seekVzFx = avoided.vzFx;
@@ -663,18 +728,31 @@ export const unitLocomotionStepperMethods = {
       const candX = fxClamp(ent.x + stepVx, worldMinFx, worldMaxFx);
       const candZ = fxClamp(ent.z + stepVz, worldMinFx, worldMaxFx);
 
-      if (this.navGrid.isWalkableWorldFx(candX, candZ)) {
+      const activeWpNow = Array.isArray(ent.pathWaypoints) && ent.pathIndex < ent.pathWaypoints.length
+        ? ent.pathWaypoints[ent.pathIndex]
+        : null;
+      const canStepPos = (tx, tz) => {
+        if (activeWpNow && (activeWpNow.accessBuildingId || activeWpNow.transitionToLayer)) {
+          return this.navGrid.isWalkableWorldFx(tx, tz) || Boolean(sng && sng.isPointOnWallTopFx(tx, tz));
+        }
+        if (ent.navLayer === 'wallTop' && sng) {
+          return sng.isPointOnWallTopFx(tx, tz);
+        }
+        return this.navGrid.isWalkableWorldFx(tx, tz);
+      };
+
+      if (canStepPos(candX, candZ)) {
         ent.x = candX;
         ent.z = candZ;
-      } else if (this.navGrid.isWalkableWorldFx(candX, ent.z)) {
+      } else if (canStepPos(candX, ent.z)) {
         ent.x = candX;
-      } else if (this.navGrid.isWalkableWorldFx(ent.x, candZ)) {
+      } else if (canStepPos(ent.x, candZ)) {
         ent.z = candZ;
       } else {
         this.assignUnitAStarRoute(ent, ent.targetX, ent.targetZ, comp, true);
       }
 
-      ent.y = this.navGrid.sampleHeightAtWorldFx(ent.x, ent.z);
+      ent.y = this.navGrid.sampleEffectiveHeightAtWorldFx(ent.x, ent.z, ent.navLayer, buildingsMap);
 
       const instVxFx = (ent.x - (ent.preMoveX ?? ent.x)) | 0;
       const instVzFx = (ent.z - (ent.preMoveZ ?? ent.z)) | 0;
