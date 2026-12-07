@@ -252,6 +252,10 @@
       {
         "id": "block",
         "label": "Block / Defence"
+      },
+      {
+        "id": "builds",
+        "label": "Builds"
       }
     ]
   },
@@ -278,8 +282,16 @@
       "iconKey": "swordsman",
       "stow": {
         "socket": "stow_hip_R",
-        "gripOffset": [0.02, -0.12, 0.02],
-        "gripRotation": [3.1416, 0, 0.12]
+        "gripOffset": [
+          0.02,
+          -0.12,
+          0.02
+        ],
+        "gripRotation": [
+          3.1416,
+          0,
+          0.12
+        ]
       }
     },
     "melee_two_hand": {
@@ -304,8 +316,16 @@
       "iconKey": "axe",
       "stow": {
         "socket": "stow_back",
-        "gripOffset": [0.06, -0.3, -0.05],
-        "gripRotation": [3.1416, 0, 0.42]
+        "gripOffset": [
+          0.06,
+          -0.3,
+          -0.05
+        ],
+        "gripRotation": [
+          3.1416,
+          0,
+          0.42
+        ]
       }
     },
     "ranged": {
@@ -332,8 +352,16 @@
       "iconKey": "archer",
       "stow": {
         "socket": "stow_back",
-        "gripOffset": [-0.04, 0.05, -0.03],
-        "gripRotation": [0, 0, 0.5]
+        "gripOffset": [
+          -0.04,
+          0.05,
+          -0.03
+        ],
+        "gripRotation": [
+          0,
+          0,
+          0.5
+        ]
       }
     },
     "shield": {
@@ -357,8 +385,16 @@
       "iconKey": "shield",
       "stow": {
         "socket": "stow_back",
-        "gripOffset": [0, 0.08, -0.1],
-        "gripRotation": [0, 3.1416, 0]
+        "gripOffset": [
+          0,
+          0.08,
+          -0.1
+        ],
+        "gripRotation": [
+          0,
+          3.1416,
+          0
+        ]
       }
     },
     "hybrid_melee_throw": {
@@ -385,8 +421,16 @@
       "iconKey": "archer",
       "stow": {
         "socket": "stow_hip_L",
-        "gripOffset": [0, -0.06, 0.02],
-        "gripRotation": [3.1416, 0, -0.1]
+        "gripOffset": [
+          0,
+          -0.06,
+          0.02
+        ],
+        "gripRotation": [
+          3.1416,
+          0,
+          -0.1
+        ]
       }
     },
     "melee_long_one_hand": {
@@ -413,8 +457,16 @@
       "iconKey": "spearman",
       "stow": {
         "socket": "stow_back",
-        "gripOffset": [0.06, -0.3, -0.05],
-        "gripRotation": [3.1416, 0, 0.42]
+        "gripOffset": [
+          0.06,
+          -0.3,
+          -0.05
+        ],
+        "gripRotation": [
+          3.1416,
+          0,
+          0.42
+        ]
       }
     },
     "melee_long_two_hand": {
@@ -441,8 +493,16 @@
       "iconKey": "spearman",
       "stow": {
         "socket": "stow_back",
-        "gripOffset": [0.06, -0.3, -0.05],
-        "gripRotation": [3.1416, 0, 0.42]
+        "gripOffset": [
+          0.06,
+          -0.3,
+          -0.05
+        ],
+        "gripRotation": [
+          3.1416,
+          0,
+          0.42
+        ]
       }
     },
     "melee_medium": {
@@ -466,8 +526,16 @@
       "iconKey": "spearman",
       "stow": {
         "socket": "stow_back",
-        "gripOffset": [0.06, -0.3, -0.05],
-        "gripRotation": [3.1416, 0, 0.42]
+        "gripOffset": [
+          0.06,
+          -0.3,
+          -0.05
+        ],
+        "gripRotation": [
+          3.1416,
+          0,
+          0.42
+        ]
       }
     },
     "work_tools": {
@@ -482,12 +550,22 @@
       ],
       "opensFormations": [],
       "opensModes": [],
-      "parameterGroups": [],
+      "parameterGroups": [
+        "builds"
+      ],
       "iconKey": "axe",
       "stow": {
         "socket": "stow_hip_R",
-        "gripOffset": [0.02, -0.12, 0.02],
-        "gripRotation": [3.1416, 0, 0.12]
+        "gripOffset": [
+          0.02,
+          -0.12,
+          0.02
+        ],
+        "gripRotation": [
+          3.1416,
+          0,
+          0.12
+        ]
       }
     },
     "accessories": {
@@ -502,8 +580,16 @@
       "iconKey": "shield",
       "stow": {
         "socket": "stow_hip_L",
-        "gripOffset": [0, -0.06, 0.02],
-        "gripRotation": [3.1416, 0, -0.1]
+        "gripOffset": [
+          0,
+          -0.06,
+          0.02
+        ],
+        "gripRotation": [
+          3.1416,
+          0,
+          -0.1
+        ]
       }
     }
   }

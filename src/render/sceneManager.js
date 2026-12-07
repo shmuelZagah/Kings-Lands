@@ -61,6 +61,7 @@ export class SceneManager {
       antialias: true,
       powerPreference: 'high-performance'
     });
+    this.renderer.localClippingEnabled = true;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     this.renderer.setSize(initWidth, initHeight);
     this.renderer.shadowMap.enabled = true;
@@ -511,6 +512,7 @@ export class SceneManager {
       } else {
         actor.bodyGroup.scale.set(1, progress, 1);
       }
+      this._updateSegmentCornerClipping(actor, b, buildings);
 
       const isSelected = selectedBldIds.has(b.id);
       let highlightVal = 0;
@@ -603,6 +605,80 @@ export class SceneManager {
     this._updateMultiBuildingRallyVisuals(selectedBlds);
   }
 
+
+  _updateSegmentCornerClipping(actor, b, allBuildings) {
+    if (!actor?.bodyGroup) return;
+    const isLinearSeg = Boolean(b?.spanMeta && !b.spanMeta.isAnchor);
+    if (!isLinearSeg) {
+      if (actor._hasCornerClip) {
+        actor.bodyGroup.traverse((obj) => {
+          if (obj.isMesh && obj.material) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) m.clippingPlanes = null;
+          }
+        });
+        actor._hasCornerClip = false;
+      }
+      return;
+    }
+
+    const bDefs = dataRegistry.getBuildings()?.buildings || {};
+    const segLen = Number(b.stretchLengthMeters) || Number(bDefs[b.type]?.footprintLength) || 5;
+    const maxCheckDist = segLen * 0.5 + 2.0;
+    const planes = [];
+
+    for (let i = 0; i < allBuildings.length; i++) {
+      const anc = allBuildings[i];
+      if (!anc || anc.hp <= 0 || anc.id === b.id) continue;
+      if (anc.spanMeta && !anc.spanMeta.isAnchor) continue;
+      const dx = b.x - anc.x;
+      const dz = b.z - anc.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 0.2 || dist > maxCheckDist) continue;
+
+      const ux = dx / dist;
+      const uz = dz / dist;
+      const aDef = bDefs[anc.type] || {};
+      const halfL = (Number(aDef.footprintLength) || (Number(aDef.footprintRadiusMeters) || 3) * 2) * 0.5;
+      const halfW = (Number(aDef.footprintWidth) || (Number(aDef.footprintRadiusMeters) || 3) * 2) * 0.5;
+      const aYaw = this._facingDirToThreeYaw(anc.facingDir ?? 256);
+      const cosA = Math.cos(-aYaw);
+      const sinA = Math.sin(-aYaw);
+      const locUx = Math.abs(ux * cosA - uz * sinA);
+      const locUz = Math.abs(ux * sinA + uz * cosA);
+      const rEdge = Math.min(
+        halfW / Math.max(0.05, locUx),
+        halfL / Math.max(0.05, locUz)
+      );
+      const rCut = Math.max(0.4, rEdge - 0.15);
+      if (dist - segLen * 0.5 < rCut) {
+        planes.push(new THREE.Plane(new THREE.Vector3(ux, 0, uz), -(anc.x * ux + anc.z * uz + rCut)));
+      }
+    }
+
+    if (planes.length > 0) {
+      actor.bodyGroup.traverse((obj) => {
+        if (obj.isMesh && obj.material) {
+          if (!obj.userData._clonedClipMat) {
+            obj.material = Array.isArray(obj.material) ? obj.material.map((m) => m.clone()) : obj.material.clone();
+            obj.userData._clonedClipMat = true;
+          }
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) m.clippingPlanes = planes;
+        }
+      });
+      actor._hasCornerClip = true;
+    } else if (actor._hasCornerClip) {
+      actor.bodyGroup.traverse((obj) => {
+        if (obj.isMesh && obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) m.clippingPlanes = null;
+        }
+      });
+      actor._hasCornerClip = false;
+    }
+  }
+
   _getOrCreateSlotPadAt(index) {
     while (this._slotPadPool.length <= index) {
       const grp = new THREE.Group();
@@ -626,7 +702,7 @@ export class SceneManager {
 
       grp.visible = false;
       this.slotPadsGroup.add(grp);
-      this._slotPadPool.push({ group: grp, rimMat });
+      this._slotPadPool.push({ group: grp, baseMat, rimMat });
     }
     return this._slotPadPool[index];
   }
@@ -663,12 +739,12 @@ export class SceneManager {
             (hoveredSlot && hoveredSlot.hostBuilding?.id === host.id && hoveredSlot.slotDef?.id === slot.id && hoveredSlot.slotIndex === idx) ||
             (hostSelected && activeSlotRef && activeSlotRef.slotId === slot.id && activeSlotRef.slotIndex === idx)
           );
-          pads.push({ x: pos.x, z: pos.z, highlight: isFocused || (hostSelected && host.team === 1) });
+          pads.push({ x: pos.x, z: pos.z, highlight: isFocused || (hostSelected && host.team === 1), slotSkinId: slot.slotSkinId || 'default' });
         }
       }
     }
 
-    const key = pads.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)},${p.highlight ? 1 : 0}`).join('|');
+    const key = pads.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)},${p.highlight ? 1 : 0},${p.slotSkinId}`).join('|');
     if (this._lastSlotPadsKey === key) return;
     this._lastSlotPadsKey = key;
 
@@ -677,7 +753,16 @@ export class SceneManager {
       const entry = this._getOrCreateSlotPadAt(i);
       const gy = this._sampleGroundHeightFast(p.x, p.z);
       entry.group.position.set(p.x, gy, p.z);
-      entry.rimMat.color.setHex(p.highlight ? 0x2dd4bf : 0xf59e0b);
+      const padColors = {
+        default: [0x334155, 0xf59e0b],
+        stone_pad: [0x64748b, 0xcbd5e1],
+        wood_platform: [0x78350f, 0xd97706],
+        marble_pad: [0xcbd5e1, 0x38bdf8],
+        gold_trim: [0x451a03, 0xfbbf24]
+      };
+      const [baseCol, rimCol] = padColors[p.slotSkinId] || padColors.default;
+      if (entry.baseMat) entry.baseMat.color.setHex(baseCol);
+      entry.rimMat.color.setHex(p.highlight ? 0x2dd4bf : rimCol);
       entry.rimMat.opacity = p.highlight ? 0.9 : 0.42;
       entry.group.visible = true;
     }

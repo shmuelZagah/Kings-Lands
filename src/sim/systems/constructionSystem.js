@@ -713,6 +713,10 @@ export class ConstructionSystem {
         endZFx: ez,
         structDef
       });
+      if (single.clamped) {
+        const maxL = structDef.maxLength ?? structDef.anchors?.maxSpan ?? 25;
+        return { valid: false, reason: `Exceeds max ${structDef.label || typeId} length (${maxL}m) — cannot reach end` };
+      }
       layout = single;
       slots = [];
       if (startBld) {

@@ -1773,9 +1773,71 @@ export const studioGearAndPoseMethods = {
         </div>
         <div class="text-[11px] text-slate-300">Select a building joint (${shownJoints}) to animate construction (level entry), idle and destruction.</div>
       </div>
-      ${this._skinsGridHtml()}`;
+      ${this._skinsGridHtml()}
+      ${(() => {
+        const rawSlots = bDef?.slots;
+        const slotObj = rawSlots && !Array.isArray(rawSlots) ? rawSlots : null;
+        if (!slotObj) return '';
+        const bMap = this.ubStateManager?.buildingsData?.buildings || {};
+        const allSkins = dataRegistry.getBuildingSkins?.() || {};
+        const curSlotSkin = slotObj.slotSkinId || 'default';
+        const allowed = Array.isArray(slotObj.allowed) ? slotObj.allowed : [];
+        const padSkinOpts = [
+          ['default', 'Default Slate'],
+          ['stone_pad', 'Stone Pad'],
+          ['wood_platform', 'Wood Platform'],
+          ['marble_pad', 'Marble Pad'],
+          ['gold_trim', 'Gold Trim']
+        ];
+        return `<div class="mt-2 rounded-lg border border-teal-500/40 bg-slate-950/80 p-2.5 text-xs text-left flex flex-col gap-2">
+          <div class="font-bold text-teal-300">Slot Skins</div>
+          <label class="flex items-center justify-between gap-2">
+            <span class="text-[10.5px] text-slate-300 font-semibold shrink-0">Slot Pad Skin</span>
+            <select id="st-slot-pad-skin" class="flex-1 min-w-0 rounded bg-slate-900 border border-slate-700 px-2 py-1 text-[11px] font-bold text-slate-100">
+              ${padSkinOpts.map(([id, lbl]) => `<option value="${id}" ${curSlotSkin === id ? 'selected' : ''}>${lbl}</option>`).join('')}
+            </select>
+          </label>
+          ${allowed.length ? `<div class="border-t border-slate-800 pt-2 flex flex-col gap-1.5">
+            <span class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Add-on Building Skins in Slots</span>
+            ${allowed.map((entry, aIdx) => {
+              const targetName = bMap[entry.buildingId]?.name || entry.buildingId;
+              const skinDoc = allSkins[entry.buildingId];
+              const skinItems = Object.entries(skinDoc?.items || {});
+              const chosen = entry.skinId || '';
+              return `<label class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-amber-200 truncate max-w-[110px]">${targetName}</span>
+                <select data-st-slot-addon-skin="${aIdx}" class="flex-1 min-w-0 rounded bg-slate-900 border border-slate-700 px-2 py-1 text-[11px] font-bold text-slate-100">
+                  <option value="" ${chosen === '' ? 'selected' : ''}>Follow active skin</option>
+                  <option value="default" ${chosen === 'default' ? 'selected' : ''}>Default look (Built-in)</option>
+                  ${skinItems.map(([sid, sk]) => `<option value="${sid}" ${chosen === sid ? 'selected' : ''}>${sk?.name || sid}</option>`).join('')}
+                </select>
+              </label>`;
+            }).join('')}
+          </div>` : ''}
+        </div>`;
+      })()}`;
       const tabBtn = this.rootContainer.querySelector('#tab-gear'); if (tabBtn) tabBtn.textContent = 'Skins';
       this._bindSkinsGrid(host);
+      host.querySelector('#st-slot-pad-skin')?.addEventListener('change', (e) => {
+        const bDefNow = this.ubStateManager?.buildingsData?.buildings?.[this.currentUnitId];
+        if (!bDefNow?.slots || Array.isArray(bDefNow.slots)) return;
+        const val = String(e.target.value || 'default');
+        if (val && val !== 'default') bDefNow.slots.slotSkinId = val;
+        else delete bDefNow.slots.slotSkinId;
+        this.ubStateManager?.saveAll?.();
+      });
+      host.querySelectorAll('[data-st-slot-addon-skin]').forEach((sel) => {
+        sel.addEventListener('change', () => {
+          const aIdx = Number(sel.getAttribute('data-st-slot-addon-skin'));
+          const bDefNow = this.ubStateManager?.buildingsData?.buildings?.[this.currentUnitId];
+          const entry = !Array.isArray(bDefNow?.slots) ? bDefNow?.slots?.allowed?.[aIdx] : null;
+          if (!entry) return;
+          const val = String(sel.value || '').trim();
+          if (val) entry.skinId = val;
+          else delete entry.skinId;
+          this.ubStateManager?.saveAll?.();
+        });
+      });
       host.querySelector('#st-bld-lv-select')?.addEventListener('change', (e) => {
         this.buildingPreviewLevel = Number(e.target.value) || 1;
         this._spawnStudioUnit();

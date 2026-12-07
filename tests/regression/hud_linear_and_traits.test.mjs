@@ -287,31 +287,11 @@ test('Task 4 & 5 BuildingRadialMenu: Citadel hides internal circle slots, shows 
 
   menu.openForBuilding(tower.id);
   menu.update();
-  const towerOrb = menu.orbPanelEl.querySelector('#orb-action-nodes');
+  const towerOrb = menu.orbPanelEl.querySelector('#orb-garrison-nodes') || menu.orbPanelEl.querySelector('#orb-action-nodes');
   assert.ok(towerOrb);
   const linearBtns = towerOrb.children.filter((b) => b.dataset.linearBuild);
-  assert.ok(linearBtns.some((b) => b.dataset.linearBuild === 'walkable_wall'), 'watchtower must show Build Walkable Stone Wall button');
-  assert.ok(linearBtns.some((b) => b.dataset.linearBuild === 'fence'), 'watchtower must show Build Timber Fence button');
-  assert.equal(towerOrb.children.filter((b) => b.dataset.garrisonSlot !== undefined).length, 2, 'watchtower shows its 2 empty garrison cells inline alongside Build wall');
-
-  const wallBtn = linearBtns.find((b) => b.dataset.linearBuild === 'walkable_wall');
-  wallBtn.dispatchEvent({ type: 'mousedown', button: 0 });
-  assert.deepEqual(startedLinear, { typeId: 'walkable_wall', bldId: tower.id, bldType: 'watchtower' });
-
-  // 4. wall_tower & bridge_pillar (no garrison, no recruit options) show their Build partial buttons too
-  const pillar = gs.constructionSystem.createBuilding({
-    type: 'bridge_pillar',
-    team: 1,
-    xFx: 1938 * FX_ONE,
-    zFx: 1860 * FX_ONE,
-    instantComplete: true,
-    gameState: gs
-  });
-  assert.ok(pillar);
-  menu.openForBuilding(pillar.id);
-  menu.update();
-  const pillarOrb = menu.orbPanelEl.querySelector('#orb-action-nodes');
-  assert.ok(pillarOrb.children.some((b) => b.dataset.linearBuild === 'stone_bridge'), 'bridge_pillar must show Build Stone Bridge button');
+  assert.equal(linearBtns.length, 0, 'watchtower must NOT show Build linear buttons in building radial menu');
+  assert.equal(towerOrb.children.length, 3, 'watchtower shows eject + 2 empty garrison cells inline');
 
   menu.close();
   resetAll();

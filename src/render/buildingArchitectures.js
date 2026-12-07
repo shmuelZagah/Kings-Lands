@@ -754,17 +754,25 @@ export function populateArchitectureByType(type, r, mats, body, doorSign) {
     }
 
     case 'bridge_pillar': {
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(r * 1.6, 0.7, r * 1.6), mats.darkStone);
-      plinth.position.y = 0.35;
-      body.add(plinth);
+      // Two gate-like bridgehead pillars with an open central passage matching bridge deck width
+      const threshold = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.16, Math.max(2.2, r * 1.1)), mats.stone);
+      threshold.position.y = 0.08;
+      body.add(threshold);
 
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(r * 1.25, 2.2, r * 1.25), mats.stone);
-      pier.position.y = 1.6;
-      body.add(pier);
+      const sideX = 2.85;
+      for (const sx of [-sideX, sideX]) {
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.55, 1.35), mats.darkStone);
+        plinth.position.set(sx, 0.275, 0);
+        body.add(plinth);
 
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(r * 1.45, 0.45, r * 1.45), mats.whiteStone);
-      cap.position.y = 2.85;
-      body.add(cap);
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(0.85, 2.35, 1.05), mats.stone);
+        pier.position.set(sx, 1.72, 0);
+        body.add(pier);
+
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.36, 1.25), mats.whiteStone);
+        cap.position.set(sx, 3.05, 0);
+        body.add(cap);
+      }
       break;
     }
 

@@ -31,26 +31,6 @@ function modeIcon(st) {
   return '🚧';
 }
 
-function renderTagChipList(tags, delAttr, placeholder, addAttr, addInputId, suggestions = []) {
-  const chips = (Array.isArray(tags) ? tags : [])
-    .map(
-      (t) => `<span class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 mono">${esc(t)}<button type="button" data-${delAttr}="${esc(t)}" class="text-rose-400 hover:text-rose-200 cursor-pointer font-black leading-none">×</button></span>`
-    )
-    .join('');
-  const listId = `${addInputId}-list`;
-  const datalist = suggestions.length
-    ? `<datalist id="${listId}">${suggestions.map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>`
-    : '';
-  return `
-    <div class="flex flex-wrap gap-1">${chips || '<span class="text-[10px] text-slate-500">None</span>'}</div>
-    <div class="flex items-center gap-1.5">
-      <input type="text" id="${addInputId}" ${suggestions.length ? `list="${listId}"` : ''} placeholder="${esc(placeholder)}" class="flex-1 rounded bg-slate-900 border border-slate-700 focus:border-amber-400 px-2 py-1 text-xs font-bold text-slate-100 mono outline-none" />
-      <button type="button" data-${addAttr}="1" class="rounded bg-emerald-600 hover:bg-emerald-500 px-2 py-1 text-[11px] font-black text-slate-950 cursor-pointer">+ Add</button>
-    </div>
-    ${datalist}
-  `;
-}
-
 export function renderLinearStructuresLeftListHtml(stateManager, selectedId, deleteError = '') {
   const typesMap = stateManager.linearStructuresData?.types || {};
   const typesList = Object.values(typesMap).filter(Boolean);
@@ -190,6 +170,43 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
             : ''
         }
       </div>
+
+      <!-- Segment Building General Stats (edited directly on the segment building) -->
+      ${(() => {
+        const segBld = bMap[st.segmentBuildingId];
+        if (!segBld) return '';
+        const segBuildSec = Math.round(((segBld.buildTimeTicks || 600) / 20) * 10) / 10;
+        const segArrowProt = Math.round((segBld.arrowProtectionPermille ?? 700) / 10);
+        const segMeleeProt = Math.round((segBld.meleeProtectionPermille ?? 350) / 10);
+        const segNum = (field, label, val, step = 1, min = 0, max = 99999) => `
+          <label class="flex flex-col gap-0.5">
+            <span class="text-[10px] font-semibold text-slate-400 truncate">${label}</span>
+            <input type="number" data-ls-seg-field="${field}" value="${val ?? 0}" step="${step}" min="${min}" max="${max}" class="w-full rounded bg-slate-900 border border-slate-700 focus:border-amber-400 px-2 py-1 text-xs font-bold text-slate-100 mono outline-none" />
+          </label>`;
+        return `
+          <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
+            <span class="text-xs font-black text-amber-300">Segment Building Stats (General)</span>
+            <label class="flex flex-col gap-0.5">
+              <span class="text-[10px] font-semibold text-slate-400">Building Name</span>
+              <input type="text" data-ls-seg-str="name" value="${esc(segBld.name || st.segmentBuildingId)}" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100" />
+            </label>
+            <div class="grid grid-cols-3 gap-2">
+              ${segNum('buildTimeSec', 'Build Time (s)', segBuildSec, 1, 1, 600)}
+              ${segNum('maxHp', 'Max HP', segBld.maxHp ?? 800, 50, 50, 20000)}
+              ${segNum('footprintLength', 'Length (m)', segBld.footprintLength ?? (segBld.footprintRadiusMeters ?? 2.5) * 2, 0.5, 1, 30)}
+              ${segNum('footprintWidth', 'Width (m)', segBld.footprintWidth ?? (segBld.footprintRadiusMeters ?? 2.5) * 2, 0.5, 1, 30)}
+              ${segNum('arrowProtectionPct', 'Arrow Prot (%)', segArrowProt, 5, 0, 95)}
+              ${segNum('meleeProtectionPct', 'Melee Prot (%)', segMeleeProt, 5, 0, 95)}
+            </div>
+            <div class="grid grid-cols-4 gap-1.5 pt-1">
+              ${segNum('cost.coins', '🪙 Coins', segBld.cost?.coins ?? 0, 10, 0, 10000)}
+              ${segNum('cost.wood', '🪵 Wood', segBld.cost?.wood ?? 0, 10, 0, 10000)}
+              ${segNum('cost.stone', '🪨 Stone', segBld.cost?.stone ?? 0, 10, 0, 10000)}
+              ${segNum('cost.iron', '⛓️ Iron', segBld.cost?.iron ?? 0, 10, 0, 10000)}
+            </div>
+          </div>
+        `;
+      })()}
 
       <!-- Pieces & Collapse -->
       <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">

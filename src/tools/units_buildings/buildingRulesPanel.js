@@ -89,7 +89,7 @@ export function renderBuildingRulesHtml(bDef, buildingId, buildingsData, ui = {}
       }
     </div>`;
 
-  const garrisonHtml = `
+  const garrisonHtml = `<!--Garrison-->
     <div class="${BOX}">
       <label class="flex items-center gap-2 text-xs font-black text-amber-300 cursor-pointer">
         <input type="checkbox" data-rule-can-enter ${enter ? 'checked' : ''} class="accent-amber-400" />
@@ -146,6 +146,64 @@ export function renderBuildingRulesHtml(bDef, buildingId, buildingsData, ui = {}
     </div>`;
 
   return `${categoryHtml}${requiresHtml}${garrisonHtml}${abilitiesHtml}`;
+}
+
+export function renderBuildingCategoryAndRequiresHtml(bDef, buildingId, buildingsData, ui = {}) {
+  const full = renderBuildingRulesHtml(bDef, buildingId, buildingsData, ui);
+  const idx = full.indexOf('<!--Garrison-->');
+  return idx >= 0 ? full.slice(0, idx) : full;
+}
+
+export function renderGarrisonBlockHtml(bDef) {
+  const enterOn = canGarrison(bDef);
+  return `
+    <div class="flex flex-col gap-2">
+      <label class="flex items-center justify-between gap-2 cursor-pointer">
+        <span class="text-[11px] font-bold text-slate-200">Units can enter building</span>
+        <input type="checkbox" data-rule-can-enter ${enterOn ? 'checked' : ''} class="accent-amber-400" />
+      </label>
+      ${enterOn
+        ? `<div class="grid grid-cols-3 gap-2 pt-1 border-t border-slate-800/70">
+            ${numField('data-bld-field="maxGarrison"', 'Squads', bDef.maxGarrison | 0, { min: 1, max: 6 })}
+            ${numField('data-bld-field="garrisonRangeBonusMeters"', 'Range bonus (m)', garrisonRangeBonusMeters(bDef), { min: 0, max: 40 })}
+            <label class="flex flex-col gap-0.5 justify-end pb-1 cursor-pointer">
+              <input type="checkbox" data-bld-bool="garrisonCanShoot" ${garrisonCanShoot(bDef) ? 'checked' : ''} class="accent-amber-400" />
+              <span class="text-[10px] font-bold text-slate-300">Can shoot</span>
+            </label>
+          </div>`
+        : ''}
+    </div>`;
+}
+
+export function renderEnvironmentAbilitiesHtml(bDef, ui = {}) {
+  const abilities = getBuildingAbilities(bDef);
+  const usedTypes = new Set(abilities.map((a) => a.type));
+  const availTypes = Object.keys(ABILITY_TYPES).filter((t) => !usedTypes.has(t));
+  const openMap = ui.openAbilities || {};
+  return `
+    <div class="flex flex-col gap-2">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[10px] font-semibold text-slate-400">Add environment effect</span>
+        ${availTypes.length
+          ? `<select data-rule-ability-add class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-[11px] font-bold text-emerald-300 cursor-pointer">
+              <option value="">+ Add Ability…</option>
+              ${availTypes.map((t) => `<option value="${t}">${esc(ABILITY_TYPES[t].label)}</option>`).join('')}
+            </select>`
+          : '<span class="text-[10px] text-slate-500">All added</span>'}
+      </div>
+      ${abilities.length === 0 ? '<span class="text-[10px] text-slate-500">No environment abilities yet.</span>' : ''}
+      ${abilities
+        .map((a) => `<details data-rule-ability-fold="${a.type}" ${openMap[a.type] ? 'open' : ''} class="rounded-lg border border-slate-800 bg-slate-900/80 p-2">
+          <summary class="flex items-center justify-between gap-2 cursor-pointer select-none">
+            <span class="text-xs font-extrabold text-amber-200">${esc(ABILITY_TYPES[a.type].label)}</span>
+            <button type="button" data-rule-ability-del="${a.type}" class="rounded bg-rose-950/80 hover:bg-rose-800 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 cursor-pointer">×</button>
+          </summary>
+          <div class="mt-2 flex flex-col gap-2">
+            ${ABILITY_TYPES[a.type].fields.map((f) => abilityRow(`data-rule-ability-field="${a.type}:${f.key}"`, f.label, Number.isFinite(Number(a[f.key])) ? a[f.key] : f.def, f)).join('')}
+          </div>
+        </details>`)
+        .join('')}
+    </div>`;
 }
 
 /**

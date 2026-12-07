@@ -9,6 +9,10 @@
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { getOrderedBuildingsList } from './buildingsTabRenderer.js';
 import { normalizeSlotSet } from '../../data/slotRules.js';
+import { renderChipPickerHtml } from './chipPicker.js';
+import { renderFirePointsHtml, firePointsOf } from './firePointsPanel.js';
+import { renderGarrisonBlockHtml, renderEnvironmentAbilitiesHtml } from './buildingRulesPanel.js';
+import { getBuildingAbilities, canGarrison } from '../../data/buildingRules.js';
 
 function esc(val) {
   return String(val ?? '')
@@ -57,7 +61,7 @@ export function renderAddonsLeftListHtml(stateManager, selectedBuildingId) {
   `;
 }
 
-export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId) {
+export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId, uiState = {}) {
   const bMap = stateManager.buildingsData?.buildings || {};
   const bDef = bMap[selectedBuildingId];
   if (!bDef) {
@@ -65,7 +69,6 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId)
   }
 
   const allBuildings = getOrderedBuildingsList(stateManager.buildingsData);
-  const allSkins = dataRegistry.getBuildingSkins?.() || {};
   const setNorm = normalizeSlotSet(bDef.slots);
   const slots = setNorm ? [setNorm] : [];
   const cardsHtml =
@@ -80,9 +83,6 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId)
             const allowedRows = allowed
               .map((entry, aIdx) => {
                 const targetDef = bMap[entry.buildingId];
-                const skinDoc = allSkins[entry.buildingId];
-                const skinItems = Object.entries(skinDoc?.items || {});
-                const chosenSkin = entry.skinId || '';
 
                 return `
                   <div class="rounded-lg border border-slate-800 bg-slate-900/90 p-2 flex flex-col gap-1.5">
@@ -111,22 +111,6 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId)
                     </label>`
                         : ''
                     }
-                    <label class="flex items-center justify-between gap-2" data-tip="Skin used when this add-on is built on ${esc(bDef.name || bDef.id)}.">
-                      <span class="text-[10px] font-semibold text-slate-400 shrink-0">Host Skin</span>
-                      <select
-                        data-addon-allowed-skin="${sIdx}:${aIdx}"
-                        class="flex-1 min-w-0 rounded bg-slate-950 border border-slate-700 focus:border-amber-400 px-2 py-1 text-[11px] font-bold text-slate-100 outline-none cursor-pointer"
-                      >
-                        <option value="" ${chosenSkin === '' ? 'selected' : ''}>Follow active skin</option>
-                        <option value="default" ${chosenSkin === 'default' ? 'selected' : ''}>Default look (Built-in)</option>
-                        ${skinItems
-                          .map(
-                            ([sid, sk]) =>
-                              `<option value="${esc(sid)}" ${chosenSkin === sid ? 'selected' : ''}>${esc(sk?.name || sid)}</option>`
-                          )
-                          .join('')}
-                      </select>
-                    </label>
                   </div>
                 `;
               })
@@ -172,7 +156,7 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId)
                 </div>
 
                 <div class="flex flex-col gap-1.5 border-t border-slate-800/80 pt-2">
-                  <span class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Allowed Buildings & Host Skin</span>
+                  <span class="text-[10px] font-bold uppercase tracking-wide text-slate-400">Allowed Buildings</span>
                   ${allowedRows}
                   <select
                     data-addon-add-allowed="${sIdx}"
@@ -207,6 +191,55 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId)
       </div>
 
       ${cardsHtml}
+
+      ${(() => {
+        const partials = Object.values(stateManager.linearStructuresData?.types || dataRegistry.getLinearStructures()?.types || {}).map((pt) => ({ id: pt.id, name: pt.label || pt.id }));
+        const hasFirePoints = firePointsOf(bDef).length > 0 || Boolean(uiState.enabledFeatures?.firePoints);
+        const hasPartialBases = (Array.isArray(bDef.partialBases) && bDef.partialBases.length > 0) || Boolean(uiState.enabledFeatures?.partialBases);
+        const hasGarrison = canGarrison(bDef) || Boolean(uiState.enabledFeatures?.garrison);
+        const hasEnvAbilities = getBuildingAbilities(bDef).length > 0 || Boolean(uiState.enabledFeatures?.envAbilities);
+
+        const featureDefs = [
+          { key: 'firePoints', label: 'Fire Points (Shooting)', active: hasFirePoints },
+          { key: 'partialBases', label: 'Partial Buildings (Built from here)', active: hasPartialBases },
+          { key: 'garrison', label: 'Enterable / Garrison', active: hasGarrison },
+          { key: 'envAbilities', label: 'Environment Abilities', active: hasEnvAbilities }
+        ];
+        const available = featureDefs.filter((f) => !f.active);
+        const openMap = uiState.openFeatureCards || {};
+        const isOpen = (k) => openMap[k] !== false;
+
+        const featureCard = (key, title, bodyHtml) => `
+          <details data-addon-feature-fold="${key}" ${isOpen(key) ? 'open' : ''} class="rounded-xl border border-slate-800 bg-slate-950/85 p-3">
+            <summary class="flex items-center justify-between gap-2 cursor-pointer select-none">
+              <span class="text-xs font-black text-sky-300">${title}</span>
+              <button type="button" data-addon-del-feature="${key}" title="Remove ${title}" class="rounded bg-rose-950/80 hover:bg-rose-800 border border-rose-500/40 px-1.5 py-0.5 text-[10px] font-bold text-rose-200 cursor-pointer">×</button>
+            </summary>
+            <div class="mt-2.5 flex flex-col gap-2">
+              ${bodyHtml}
+            </div>
+          </details>`;
+
+        return `
+          <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
+            <span class="text-xs font-black text-sky-300">Building Features & Abilities</span>
+            ${
+              available.length
+                ? `<div class="flex items-center gap-1.5">
+                    <select id="ub-addon-feature-select" class="flex-1 rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 outline-none cursor-pointer">
+                      ${available.map((f) => `<option value="${f.key}">${f.label}</option>`).join('')}
+                    </select>
+                    <button type="button" id="ub-addon-feature-add" class="rounded bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-xs font-black text-slate-950 cursor-pointer">+ Add</button>
+                  </div>`
+                : '<span class="text-[10px] text-slate-500">All feature blocks added.</span>'
+            }
+          </div>
+          ${hasFirePoints ? featureCard('firePoints', 'Fire Points', renderFirePointsHtml(bDef, null, uiState.selectedFirePointId, uiState.fpScope || 'base')) : ''}
+          ${hasPartialBases ? featureCard('partialBases', 'Partial Buildings (Built from here)', renderChipPickerHtml('bld-base', partials, bDef.partialBases, { emptyText: 'None', tip: 'Partial buildings (fence, wall, bridge...) this building can start or end.' })) : ''}
+          ${hasGarrison ? featureCard('garrison', 'Enterable / Garrison', renderGarrisonBlockHtml(bDef)) : ''}
+          ${hasEnvAbilities ? featureCard('envAbilities', 'Environment Abilities', renderEnvironmentAbilitiesHtml(bDef, uiState.rules || {})) : ''}
+        `;
+      })()}
     </div>
   `;
 }

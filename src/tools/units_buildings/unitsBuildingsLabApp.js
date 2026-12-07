@@ -569,7 +569,18 @@ export class UnitsBuildingsLabApp {
       this._spawnPreview3D({ preserveCamera });
     } else if (this.activeTab === 'addons') {
       leftEl.innerHTML = renderAddonsLeftListHtml(this.stateManager, this.selectedBuildingId);
-      rightEl.innerHTML = renderAddonsRightInspectorHtml(this.stateManager, this.selectedBuildingId);
+      const bId = this.selectedBuildingId;
+      const fpSt = this.fpState || (this.fpState = { selectedFirePointId: null });
+      const rulesUi = fpSt.rules || (fpSt.rules = { reqIdx: 0 });
+      const enMap = this.addonsEnabledFeatures || (this.addonsEnabledFeatures = {});
+      const openMap = this.addonsOpenFeatures || (this.addonsOpenFeatures = {});
+      rightEl.innerHTML = renderAddonsRightInspectorHtml(this.stateManager, bId, {
+        selectedFirePointId: fpSt.selectedFirePointId,
+        fpScope: 'base',
+        rules: rulesUi,
+        enabledFeatures: enMap[bId] || {},
+        openFeatureCards: openMap
+      });
       this._bindAddonsEvents();
       this._spawnPreview3D({ preserveCamera });
     } else if (this.activeTab === 'linearStructures') {
@@ -1967,25 +1978,6 @@ export class UnitsBuildingsLabApp {
       this._renderWorkspace();
     });
 
-    rightEl?.querySelector('#ub-bld-toggle-has-fp')?.addEventListener('click', () => {
-      const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
-      if (!bDef) return;
-      const fps = firePointsOf(bDef);
-      if (fps.length === 0) {
-        if (!Array.isArray(bDef.parts)) bDef.parts = [];
-        const p = newPart('fire_point', { id: 'fire', name: 'Fire point', pos: [0, 6.5, 0] }, bDef.parts);
-        bDef.parts.push(p);
-        this.fpState.selectedFirePointId = p.id;
-      } else {
-        if (!window.confirm(`Delete ${fps.length} fire point(s) of this building? It will stop shooting.`)) return;
-        bDef.parts = bDef.parts.filter((q) => q.kind !== 'fire_point');
-        for (const q of bDef.parts) if (q.parent && !bDef.parts.some((x) => x.id === q.parent)) q.parent = null;
-        this.fpState.selectedFirePointId = null;
-      }
-      this.stateManager.saveAll();
-      this._renderWorkspace();
-    });
-
     rightEl?.querySelector('[data-bld-hitbox]')?.addEventListener('click', () => {
       const id = this.selectedBuildingId;
       const bDef = this.stateManager.buildingsData.buildings[id];
@@ -2050,7 +2042,7 @@ export class UnitsBuildingsLabApp {
         this._renderWorkspace({ preserveCamera: true });
       }
     });
-    bindChipPickers(rightEl, { 'bld-base': chipHandlers('partialBases'), 'bld-req': chipHandlers('buildRequirements') });
+    bindChipPickers(rightEl, { 'bld-req': chipHandlers('buildRequirements') });
 
     rightEl?.querySelectorAll('[data-bld-field]').forEach((inp) => {
       inp.addEventListener('input', () => {
@@ -2254,17 +2246,122 @@ export class UnitsBuildingsLabApp {
       });
     });
 
-    rightEl?.querySelectorAll('[data-addon-allowed-skin]').forEach((sel) => {
-      sel.addEventListener('change', () => {
-        const [sIdxStr, aIdxStr] = sel.getAttribute('data-addon-allowed-skin').split(':');
-        const bDef = this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
-        const entry = !Array.isArray(bDef?.slots) ? bDef?.slots?.allowed?.[Number(aIdxStr)] : null;
-        if (!entry) return;
-        const val = String(sel.value || '').trim();
-        if (val) entry.skinId = val;
-        else delete entry.skinId;
+    const getBDef = () => this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
+    const fpSt = this.fpState || (this.fpState = { selectedFirePointId: null });
+    const rulesUi = fpSt.rules || (fpSt.rules = { reqIdx: 0 });
+    const enMap = this.addonsEnabledFeatures || (this.addonsEnabledFeatures = {});
+    const openMap = this.addonsOpenFeatures || (this.addonsOpenFeatures = {});
+
+    rightEl?.querySelector('#ub-addon-feature-add')?.addEventListener('click', () => {
+      const sel = rightEl.querySelector('#ub-addon-feature-select');
+      const key = sel?.value;
+      const bDef = getBDef();
+      if (!key || !bDef) return;
+      const bId = this.selectedBuildingId;
+      if (!enMap[bId]) enMap[bId] = {};
+      enMap[bId][key] = true;
+      openMap[key] = true;
+      if (key === 'firePoints' && firePointsOf(bDef).length === 0) {
+        if (!Array.isArray(bDef.parts)) bDef.parts = [];
+        const np = newPart('fire_point', { id: 'fire', name: 'Fire point', pos: [0, 6.5, 0] }, bDef.parts);
+        bDef.parts.push(np);
+        fpSt.selectedFirePointId = np.id;
+      } else if (key === 'garrison' && !(bDef.maxGarrison > 0)) {
+        bDef.maxGarrison = 2;
+      }
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
+    });
+
+    rightEl?.querySelectorAll('[data-addon-del-feature]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const key = btn.getAttribute('data-addon-del-feature');
+        const bDef = getBDef();
+        if (!key || !bDef) return;
+        const bId = this.selectedBuildingId;
+        if (enMap[bId]) delete enMap[bId][key];
+        if (key === 'firePoints') {
+          if (Array.isArray(bDef.parts)) {
+            bDef.parts = bDef.parts.filter((q) => q.kind !== 'fire_point');
+            for (const q of bDef.parts) if (q.parent && !bDef.parts.some((x) => x.id === q.parent)) q.parent = null;
+          }
+          fpSt.selectedFirePointId = null;
+        } else if (key === 'partialBases') {
+          delete bDef.partialBases;
+        } else if (key === 'garrison') {
+          bDef.maxGarrison = 0;
+        } else if (key === 'envAbilities') {
+          delete bDef.abilities;
+          delete bDef.abilityRadiusMeters;
+        }
         this.stateManager.saveAll();
         this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-addon-feature-fold]').forEach((d) => {
+      d.addEventListener('toggle', () => {
+        openMap[d.getAttribute('data-addon-feature-fold')] = d.open;
+      });
+    });
+
+    bindChipPickers(rightEl, {
+      'bld-base': {
+        add: (id) => {
+          const bDef = getBDef();
+          if (!bDef) return;
+          bDef.partialBases = Array.from(new Set([...normalizeIdList(bDef.partialBases), id]));
+          this.stateManager.saveAll();
+          this._renderWorkspace({ preserveCamera: true });
+        },
+        remove: (id) => {
+          const bDef = getBDef();
+          if (!bDef) return;
+          const next = normalizeIdList(bDef.partialBases).filter((x) => x !== id);
+          if (next.length) bDef.partialBases = next;
+          else delete bDef.partialBases;
+          this.stateManager.saveAll();
+          this._renderWorkspace({ preserveCamera: true });
+        }
+      }
+    });
+
+    bindFirePointsEvents(rightEl, {
+      getState: () => fpSt,
+      getDef: getBDef,
+      save: () => { this.stateManager.saveAll(); },
+      saveSoon: () => { this.stateManager.scheduleSave(); },
+      render: () => { this._renderWorkspace({ preserveCamera: true }); }
+    });
+
+    bindBuildingRulesPanel(rightEl, {
+      getBDef,
+      getBuildingsData: () => this.stateManager.buildingsData,
+      getBuildingId: () => this.selectedBuildingId,
+      ui: rulesUi,
+      save: () => this.stateManager.saveAll(),
+      saveSoon: () => this.stateManager.scheduleSave(),
+      render: () => this._renderWorkspace({ preserveCamera: true }),
+      previewChanged: () => this._spawnPreview3D()
+    });
+
+    rightEl?.querySelectorAll('[data-bld-field]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const bDef = getBDef();
+        const val = Number(inp.value);
+        if (!bDef || !Number.isFinite(val)) return;
+        setNestedField(bDef, inp.getAttribute('data-bld-field'), val);
+        this.stateManager.scheduleSave();
+      });
+    });
+    rightEl?.querySelectorAll('[data-bld-bool]').forEach((chk) => {
+      chk.addEventListener('change', () => {
+        const bDef = getBDef();
+        if (!bDef) return;
+        bDef[chk.getAttribute('data-bld-bool')] = Boolean(chk.checked);
+        this.stateManager.scheduleSave();
       });
     });
   }
@@ -2523,6 +2620,42 @@ export class UnitsBuildingsLabApp {
         else st[field] = Math.round(n);
         this.stateManager.saveAll();
         this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    const getSegBld = () => {
+      const st = getSt();
+      return st ? this.stateManager.buildingsData?.buildings?.[st.segmentBuildingId] : null;
+    };
+    rightEl?.querySelectorAll('[data-ls-seg-str]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const bDef = getSegBld();
+        const st = getSt();
+        if (!bDef) return;
+        const key = inp.getAttribute('data-ls-seg-str');
+        bDef[key] = inp.value;
+        if (key === 'name' && st) st.label = inp.value || st.id;
+        this.stateManager.scheduleSave();
+      });
+    });
+    rightEl?.querySelectorAll('[data-ls-seg-field]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const bDef = getSegBld();
+        const val = Number(inp.value);
+        if (!bDef || !Number.isFinite(val)) return;
+        const field = inp.getAttribute('data-ls-seg-field');
+        if (field === 'buildTimeSec') bDef.buildTimeTicks = Math.max(20, Math.round(val * 20));
+        else if (field === 'arrowProtectionPct') bDef.arrowProtectionPermille = Math.max(0, Math.min(950, Math.round(val * 10)));
+        else if (field === 'meleeProtectionPct') bDef.meleeProtectionPermille = Math.max(0, Math.min(950, Math.round(val * 10)));
+        else if (field === 'footprintLength' || field === 'footprintWidth') {
+          bDef[field] = Math.max(1, val);
+          const l = Number(bDef.footprintLength) || 5;
+          const w = Number(bDef.footprintWidth) || 5;
+          bDef.footprintRadiusMeters = Math.max(l, w) * 0.5;
+        } else {
+          setNestedField(bDef, field, val);
+        }
+        this.stateManager.scheduleSave();
       });
     });
   }

@@ -1,9 +1,8 @@
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { ANIMATION_LAB_NAME } from '../../data/labNames.js';
 import { renderChipPickerHtml } from './chipPicker.js';
-import { renderFirePointsHtml, firePointsOf } from './firePointsPanel.js';
 import { getBuildingLevelCount } from '../../data/buildingParts.js';
-import { renderBuildingRulesHtml } from './buildingRulesPanel.js';
+import { renderBuildingCategoryAndRequiresHtml } from './buildingRulesPanel.js';
 import { renderUpgradesHtml } from './upgradesPanel.js';
 import { iconControlHtml } from './iconPicker.js';
 /**
@@ -42,14 +41,9 @@ const escHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<':
  *  - which partial buildings (fence, wall, bridge...) this building can be the base of (it starts / ends them from its centre)
  *  - which build traits a unit must have to build it (the unit lists the traits it has in the Units tab)
  */
-function renderBaseAndRequirementEditor(bDef, buildingsData, linearData) {
-  const partials = Object.values(linearData?.types || dataRegistry.getLinearStructures()?.types || {}).map((p) => ({ id: p.id, name: p.label || p.id }));
+function renderBaseAndRequirementEditor(bDef, buildingsData) {
   const traits = (Array.isArray(buildingsData?.buildTraits) ? buildingsData.buildTraits : []).map((t) => ({ id: t.id, name: t.name || t.id }));
   return `
-        <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800/80">
-          <span class="text-[10px] font-semibold text-slate-400">Base for partial buildings</span>
-          ${renderChipPickerHtml('bld-base', partials, bDef.partialBases, { emptyText: 'None', tip: 'Partial buildings (fence, wall, bridge...) this building can be the start or end of. They extend out of its centre.' })}
-        </div>
         <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800/80">
           <span class="text-[10px] font-semibold text-slate-400">Build requirements</span>
           ${renderChipPickerHtml('bld-req', traits, bDef.buildRequirements, { emptyText: 'Any builder', tip: 'A unit can build this only if it has every trait listed (set on the unit, Units tab). Empty = any builder. Traits are created in the Weapons & Tools tab.' })}
@@ -183,7 +177,6 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
   const meleeProtPct = Math.round((bDef.meleeProtectionPermille ?? 350) / 10);
   const options = Array.isArray(bDef.options) ? bDef.options : [];
   const hasLevels = Boolean(bDef.canAutoLevel);
-  const hasFirePoints = firePointsOf(bDef).length > 0;
   const levelCount = getBuildingLevelCount(bDef);
 
   return `
@@ -223,14 +216,14 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
           ${bldNumInput('cost.stone', '🪨 Stone', bDef.cost?.stone ?? 0, 10, 0, 10000)}
           ${bldNumInput('cost.iron', '⛓️ Iron', bDef.cost?.iron ?? 0, 10, 0, 10000)}
         </div>
-        ${renderBaseAndRequirementEditor(bDef, stateManager.buildingsData, stateManager.linearStructuresData)}
+        ${renderBaseAndRequirementEditor(bDef, stateManager.buildingsData)}
         <button type="button" data-bld-hitbox title="Hitbox: the collision boxes of this building (units cannot walk through them)" class="mt-1 rounded border border-slate-600 bg-slate-900 py-1 text-[11px] font-bold text-slate-200 hover:bg-slate-700 cursor-pointer">▣ Hitbox${Array.isArray(bDef.colliders) && bDef.colliders.length ? ` (${bDef.colliders.length})` : ''}</button>
       </div>
 
       <!-- Two Explicit Toggles: Has Levels & Has fire points -->
       <div class="rounded-xl border border-sky-500/40 bg-slate-950/75 p-2.5 flex flex-col gap-2">
-        <span class="text-xs font-black text-sky-300">Levels & Fire Points</span>
-        <div class="grid grid-cols-2 gap-2">
+        <span class="text-xs font-black text-sky-300">Levels</span>
+        <div class="grid grid-cols-1 gap-2">
           <button
             type="button"
             id="ub-bld-toggle-has-levels"
@@ -242,18 +235,6 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
           >
             <span>⬆ Has Levels</span>
             <span class="rounded px-1.5 py-0.5 text-[10px] ${hasLevels ? 'bg-sky-400 text-slate-950' : 'bg-slate-800 text-slate-400'}">${hasLevels ? 'ON' : 'OFF'}</span>
-          </button>
-          <button
-            type="button"
-            id="ub-bld-toggle-has-fp"
-            class="flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs font-extrabold transition cursor-pointer ${
-              hasFirePoints
-                ? 'border-amber-400 bg-amber-500/20 text-amber-200 shadow'
-                : 'border-slate-700 bg-slate-900 text-slate-400'
-            }"
-          >
-            <span>🏹 Has fire points</span>
-            <span class="rounded px-1.5 py-0.5 text-[10px] ${hasFirePoints ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-400'}">${hasFirePoints ? 'ON' : 'OFF'}</span>
           </button>
         </div>
 
@@ -288,8 +269,6 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
         }
 
       </div>
-
-      ${hasFirePoints ? renderFirePointsHtml(bDef, null, uiState.selectedFirePointId, uiState.fpScope || "base") : ''}
 
       ${(() => {
         const sk = dataRegistry.getBuildingSkin(bDef.id);
@@ -373,7 +352,7 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
 
       ${renderUpgradesHtml(bDef, stateManager.buildingsData, uiState.rules || { reqIdx: 0 })}
 
-      ${renderBuildingRulesHtml(bDef, buildingId, stateManager.buildingsData, uiState.rules || { reqIdx: 0 })}
+      ${renderBuildingCategoryAndRequiresHtml(bDef, buildingId, stateManager.buildingsData, uiState.rules || { reqIdx: 0 })}
 
       ${
         buildingId === 'ballista_tower'

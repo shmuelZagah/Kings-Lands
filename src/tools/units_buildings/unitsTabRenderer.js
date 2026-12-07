@@ -356,6 +356,7 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
   const showRanged = isRangedSet || paramGroupSet.has('ranged');
   const showMelee = paramGroupSet.has('melee') || (!showRanged && paramGroupSet.size === 0 && !uStat.isSiege);
   const showBlock = paramGroupSet.has('block');
+  const showBuilds = paramGroupSet.has('builds');
   const showAntiCharge = openedFormationsSet.has('spearWall') || openedFormationsSet.has('pikePhalanx');
 
   const wg = uStat.workerGathering || {
@@ -602,14 +603,6 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
         </div>
       `)}
 
-      <!-- Build traits: what this unit can build (a building lists the traits it requires) -->
-      ${statSection('Builds', 'amber', renderChipPickerHtml(
-        'unit-trait',
-        (Array.isArray(stateManager.buildingsData?.buildTraits) ? stateManager.buildingsData.buildTraits : []).map((t) => ({ id: t.id, name: t.name || t.id })),
-        uStat.buildTraits,
-        { emptyText: 'Cannot build', tip: 'This unit can build every building whose required traits are all listed here. Empty = cannot build. Traits are created in the Weapons & Tools tab.' }
-      ))}
-
       <!-- General: what every unit has, whatever it holds -->
       ${statSection('General', 'amber', `
         <div class="grid grid-cols-3 gap-2">
@@ -642,6 +635,14 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
       `)}
 
       <!-- Weapon panels follow the active types' parameterGroups -->
+      ${showBuilds
+        ? statSection('Builds', 'amber', renderChipPickerHtml(
+            'unit-trait',
+            (Array.isArray(stateManager.buildingsData?.buildTraits) ? stateManager.buildingsData.buildTraits : []).map((t) => ({ id: t.id, name: t.name || t.id })),
+            uStat.buildTraits,
+            { emptyText: 'Cannot build', tip: 'This unit can build every building whose required traits are all listed here. Empty = cannot build. Traits are created in the Weapons & Tools tab.' }
+          ))
+        : ''}
       ${showMelee
         ? statSection('Melee Weapon', 'rose', `
         <div class="grid grid-cols-3 gap-2">

@@ -433,6 +433,11 @@ export class WorkerPlacementController {
         structDef
       });
       clamped = Boolean(layout.clamped);
+      if (clamped && valid) {
+        valid = false;
+        const maxL = structDef.maxLength ?? structDef.anchors?.maxSpan ?? 25;
+        reason = `Exceeds max ${structDef.label || structDef.id} length (${maxL}m) — cannot reach end`;
+      }
       stretchMeters = layout.stretchLengthMeters;
       slots = layout.slots.map((s) => ({ ...s }));
     } else {

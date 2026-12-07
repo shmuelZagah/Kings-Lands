@@ -103,6 +103,7 @@ export function normalizeSlotSet(raw) {
   if (!first) return null;
   const shape = first.shape === 'onSpan' ? 'onSpan' : 'circle';
   const out = { shape };
+  if (typeof first.slotSkinId === 'string' && first.slotSkinId.trim()) out.slotSkinId = first.slotSkinId.trim();
   if (shape === 'circle') {
     out.count = Math.max(1, Math.round(Number(first.count) || 1));
     const rad = Number(first.radiusMeters);
