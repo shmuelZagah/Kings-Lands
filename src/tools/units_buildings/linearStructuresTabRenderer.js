@@ -6,6 +6,7 @@
  * (called "Partial Buildings" in the lab). Tooltips (`data-tip`) only, 100% English.
  */
 
+import { renderChipPickerHtml } from './chipPicker.js';
 import {
   LINEAR_STRUCTURE_MODES,
   LINEAR_HP_SCOPES,
@@ -106,9 +107,9 @@ export function renderLinearStructuresLeftListHtml(stateManager, selectedId, del
         type="button"
         id="ub-btn-create-linear-structure"
         class="w-full rounded-lg border border-dashed border-amber-400/80 bg-amber-500/15 hover:bg-amber-500/25 py-1.5 px-2 text-xs font-extrabold text-amber-300 transition cursor-pointer"
-        data-tip="Add a new linear structure type (wall, fence, bridge, etc.)."
+        data-tip="Add a new partial building (wall, fence, bridge, etc.)."
       >
-        + New Linear Structure
+        + New Partial Building
       </button>
       ${
         selectedType && totalCount > 1
@@ -130,7 +131,7 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
   const typesMap = stateManager.linearStructuresData?.types || {};
   const st = typesMap[selectedId] || Object.values(typesMap)[0];
   if (!st) {
-    return `<div class="p-4 text-xs text-slate-400">Select or create a linear structure type.</div>`;
+    return `<div class="p-4 text-xs text-slate-400">Select or create a partial building.</div>`;
   }
 
   const bMap = stateManager.buildingsData?.buildings || {};
@@ -158,18 +159,7 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
     <div class="p-3.5 flex flex-col gap-3 text-left" dir="ltr">
       <!-- Identity & Mode -->
       <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
-        <span class="text-xs font-black text-amber-300">Linear Structure</span>
-        <div class="grid grid-cols-2 gap-2">
-          <label class="flex flex-col gap-0.5" data-tip="Unique data ID (lowercase letters, numbers, underscores).">
-            <span class="text-[10px] font-semibold text-slate-400">Type ID</span>
-            <input type="text" id="ub-ls-id-input" value="${esc(st.id)}" class="rounded bg-slate-900 border border-slate-700 focus:border-amber-400 px-2 py-1 text-xs font-bold text-slate-100 mono outline-none" />
-          </label>
-          <label class="flex flex-col gap-0.5" data-tip="Display label in build menus and lab.">
-            <span class="text-[10px] font-semibold text-slate-400">Label</span>
-            <input type="text" data-ls-str="label" value="${esc(st.label || st.id)}" class="rounded bg-slate-900 border border-slate-700 focus:border-amber-400 px-2 py-1 text-xs font-bold text-slate-100 outline-none" />
-          </label>
-        </div>
-
+        <span class="text-xs font-black text-amber-300">Partial Building</span>
         <div class="grid grid-cols-2 gap-2">
           <label class="flex flex-col gap-0.5" data-tip="stretch: drag line placing repeated segments; single: placed once.">
             <span class="text-[10px] font-semibold text-slate-400">Placement Mode</span>
@@ -267,11 +257,6 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
                   <span class="text-[11px] font-bold text-slate-200">Free Entry At Ends</span>
                 </label>
               </div>
-              <div class="flex flex-col gap-1" data-tip="Terrain blockers overridden beneath completed segments (e.g. water).">
-                <span class="text-[10px] font-semibold text-slate-400">Overrides Blockers</span>
-                ${renderTagChipList(walkable.overridesBlockers, 'ls-del-walkable-tag="overridesBlockers" data-ls-tag-val', 'e.g. water', 'ls-add-walkable-tag="overridesBlockers" data-ls-tag-input="ub-ls-ov-tag-input', 'ub-ls-ov-tag-input', ['water'])}
-              </div>
-              <div class="text-[10px] text-slate-500" data-tip="Staircases are buildings with accessPoints that are a base for this partial building.">Access: base buildings that have accessPoints (a stairs tower).</div>
             `
             : '<span class="text-[10px] text-slate-500">Units cannot walk on top of this structure.</span>'
         }
@@ -280,15 +265,15 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
       <!-- Cost Override & Builder Rules -->
       <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
         <span class="text-xs font-black text-amber-200">Builders & Piece Cost Override</span>
-        <div class="flex flex-col gap-1" data-tip="A unit can build this only if it has every ticked trait (set on the unit). No ticks = any builder.">
+        <div class="flex flex-col gap-1" data-tip="A unit can build this only if it has every trait listed (set on the unit). Empty = any builder.">
           <span class="text-[10px] font-semibold text-slate-400">Build requirements</span>
-          <div class="flex flex-wrap gap-1">${traits.length ? traits.map((t) => `<label class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 cursor-pointer"><input type="checkbox" data-ls-req="${esc(t.id)}" ${reqSet.has(t.id) ? 'checked' : ''} class="accent-amber-400" />${esc(t.name || t.id)}</label>`).join('') : '<span class="text-[10px] text-slate-500">No build traits yet (add one in the Buildings tab)</span>'}</div>
+          ${renderChipPickerHtml('ls-req', traits.map((t) => ({ id: t.id, name: t.name || t.id })), st.buildRequirements, { emptyText: 'Any builder' })}
         </div>
         <div class="grid grid-cols-2 gap-2">
-          <label class="flex flex-col gap-0.5" data-tip="Heaviest single unit (mass) the structure carries. 0 or empty = no limit. Bridges only.">
+          ${walkable ? `          <label class="flex flex-col gap-0.5" data-tip="Heaviest single unit (mass) the structure carries. 0 or empty = no limit. Bridges only.">
             <span class="text-[10px] font-semibold text-slate-400">Max Unit Mass</span>
             <input type="number" data-ls-opt-num="maxUnitMass" value="${st.maxUnitMass ?? ''}" placeholder="No limit" step="10" min="0" max="5000" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
-          </label>
+          </label>` : ''}
           <label class="flex flex-col gap-0.5" data-tip="Optional build time override per segment in seconds (leave empty to use building default).">
             <span class="text-[10px] font-semibold text-slate-400">Build Time Override (s)</span>
             <input type="number" id="ub-ls-build-time-sec" value="${buildTimeSec}" placeholder="Default" step="1" min="5" max="600" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />

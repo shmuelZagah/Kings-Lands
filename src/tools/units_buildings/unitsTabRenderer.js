@@ -3,6 +3,7 @@ import {
   renderVisualIconPickerGridHtml,
   BUILT_IN_ICON_KEYS
 } from '../../ui/hud/unitIconsCatalog.js';
+import { renderChipPickerHtml } from './chipPicker.js';
 import { ANIMATION_LAB_NAME } from '../../data/labNames.js';
 import { computeCapabilitiesForLoadout } from '../../sim/combatCapabilitiesRegistry.js';
 /**
@@ -602,14 +603,12 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
       `)}
 
       <!-- Build traits: what this unit can build (a building lists the traits it requires) -->
-      ${statSection('Builds', 'amber', (() => {
-        const traits = Array.isArray(stateManager.buildingsData?.buildTraits) ? stateManager.buildingsData.buildTraits : [];
-        const have = new Set(Array.isArray(uStat.buildTraits) ? uStat.buildTraits : []);
-        if (!traits.length) return '<span class="text-[10px] text-slate-500">No build traits yet (add one in the Buildings tab)</span>';
-        return `<div class="flex flex-wrap gap-1" data-tip="This unit can build every building whose requirements are all ticked here. Leave all unticked for a unit that cannot build.">${traits
-          .map((t) => `<label class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 cursor-pointer"><input type="checkbox" data-unit-trait="${String(t.id).replace(/"/g, '&quot;')}" ${have.has(t.id) ? 'checked' : ''} class="accent-amber-400" />${String(t.name || t.id).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</label>`)
-          .join('')}</div>`;
-      })())}
+      ${statSection('Builds', 'amber', renderChipPickerHtml(
+        'unit-trait',
+        (Array.isArray(stateManager.buildingsData?.buildTraits) ? stateManager.buildingsData.buildTraits : []).map((t) => ({ id: t.id, name: t.name || t.id })),
+        uStat.buildTraits,
+        { emptyText: 'Cannot build', tip: 'This unit can build every building whose required traits are all listed here. Empty = cannot build. Traits are created in the Weapons & Tools tab.' }
+      ))}
 
       <!-- General: what every unit has, whatever it holds -->
       ${statSection('General', 'amber', `

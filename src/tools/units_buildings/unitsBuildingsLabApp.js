@@ -62,11 +62,12 @@ import {
   renderLinearStructuresRightInspectorHtml
 } from './linearStructuresTabRenderer.js';
 import { listBaseBuildingIds } from '../../data/linearStructureRules.js';
-import { getCircleSlots, normalizeIdList, normalizeBuildTraits, resolveSlotPositionMeters } from '../../data/slotRules.js';
+import { bindChipPickers } from './chipPicker.js';
+import { renderBuildTraitsPanelHtml, bindBuildTraitsPanel } from './buildTraitsPanel.js';
+import { getCircleSlots, normalizeIdList, resolveSlotPositionMeters } from '../../data/slotRules.js';
 import {
   computeStretchSpanLayoutFx,
-  computeSingleStretchLayoutFx,
-  normalizeAccessPoints
+  computeSingleStretchLayoutFx
 } from '../../data/linearStructureRules.js';
 import { ANGLE_MASK, ANGLE_STEPS, FX_ONE } from '../../core/fx.js';
 
@@ -227,12 +228,12 @@ export class UnitsBuildingsLabApp {
               <button type="button" id="ub-tab-linear-structures" class="rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
                 this.activeTab === 'linearStructures' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
               }">
-                📏 Linear Structures
+                🧱 Partial Buildings
               </button>
               <button type="button" id="ub-tab-weapons" class="rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
                 this.activeTab === 'weapons' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
               }">
-                🗡️ Weapons
+                🗡️ Weapons & Tools
               </button>
               <button type="button" id="ub-tab-simulation" class="rounded-md px-3.5 py-1 text-xs font-extrabold transition cursor-pointer ${
                 this.activeTab === 'simulation' ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'
@@ -597,13 +598,14 @@ export class UnitsBuildingsLabApp {
         this.stateManager,
         this.selectedWeaponTypeId,
         this.weaponDeleteError
-      );
+      ) + renderBuildTraitsPanelHtml(this.stateManager);
       rightEl.innerHTML = renderWeaponsRightInspectorHtml(
         this.stateManager,
         this.selectedWeaponTypeId,
         this.selectedWeaponPreviewSkinId
       );
       this._bindWeaponsEvents();
+      bindBuildTraitsPanel(leftEl, this.stateManager, () => this._renderWorkspace({ preserveCamera: true }), (m, ms) => this._toast(m, ms));
       this._spawnPreview3D({ preserveCamera });
     } else {
       this._renderSimulationWorkspace(leftEl, rightEl);
@@ -1722,18 +1724,20 @@ export class UnitsBuildingsLabApp {
       });
     });
 
-    rightEl?.querySelectorAll('[data-unit-trait]').forEach((chk) => {
-      chk.addEventListener('change', () => {
-        const uStat = this.stateManager.unitStatsData.units[this.selectedUnitId];
-        if (!uStat) return;
-        const cur = new Set(normalizeIdList(uStat.buildTraits));
-        const id = chk.getAttribute('data-unit-trait');
-        if (chk.checked) cur.add(id);
-        else cur.delete(id);
-        if (cur.size) uStat.buildTraits = Array.from(cur);
-        else delete uStat.buildTraits;
-        this.stateManager.saveAll();
-      });
+    const unitTraitChange = (fn) => {
+      const uStat = this.stateManager.unitStatsData.units[this.selectedUnitId];
+      if (!uStat) return;
+      const next = fn(new Set(normalizeIdList(uStat.buildTraits)));
+      if (next.size) uStat.buildTraits = Array.from(next);
+      else delete uStat.buildTraits;
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
+    };
+    bindChipPickers(rightEl, {
+      'unit-trait': {
+        add: (id) => unitTraitChange((cur) => cur.add(id)),
+        remove: (id) => unitTraitChange((cur) => (cur.delete(id), cur))
+      }
     });
 
     rightEl?.querySelectorAll('[data-worker-bool]').forEach((chk) => {
@@ -2028,87 +2032,25 @@ export class UnitsBuildingsLabApp {
     });
 
     // Which partial buildings this building is a base for, and which build traits it needs.
-    const bindToggleList = (attr, field) => {
-      rightEl?.querySelectorAll(`[${attr}]`).forEach((box) => {
-        box.addEventListener('change', () => {
-          const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
-          if (!bDef) return;
-          const id = box.getAttribute(attr);
-          const cur = new Set(normalizeIdList(bDef[field]));
-          if (box.checked) cur.add(id);
-          else cur.delete(id);
-          if (cur.size) bDef[field] = Array.from(cur);
-          else delete bDef[field];
-          this.stateManager.saveAll();
-        });
-      });
-    };
-    bindToggleList('data-bld-base', 'partialBases');
-    bindToggleList('data-bld-req', 'buildRequirements');
-
-    const addBuildTraitFromInput = () => {
-      const inp = rightEl?.querySelector('#ub-bld-new-trait-input');
-      if (!inp) return;
-      const raw = String(inp.value || '').trim();
-      const id = raw.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-      if (!id) return;
-      const bd = this.stateManager.buildingsData;
-      bd.buildTraits = normalizeBuildTraits([...(bd.buildTraits || []), { id, name: raw }]);
-      inp.value = '';
-      this.stateManager.saveAll();
-      this._renderWorkspace({ preserveCamera: true });
-    };
-    rightEl?.querySelector('#ub-btn-add-build-trait')?.addEventListener('click', addBuildTraitFromInput);
-    rightEl?.querySelector('#ub-bld-new-trait-input')?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        addBuildTraitFromInput();
-      }
-    });
-
-    rightEl?.querySelector('#ub-btn-add-bld-ap')?.addEventListener('click', () => {
-      const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
-      if (!bDef) return;
-      if (!Array.isArray(bDef.accessPoints)) bDef.accessPoints = [];
-      bDef.accessPoints.push({ ground: [0, 5], top: [0, 0], layer: 'wallTop' });
-      bDef.accessPoints = normalizeAccessPoints(bDef.accessPoints);
-      this.stateManager.saveAll();
-      this._renderWorkspace({ preserveCamera: true });
-    });
-    rightEl?.querySelectorAll('[data-bld-del-ap]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-bld-del-ap'));
+    const chipHandlers = (field) => ({
+      add: (id) => {
         const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
-        if (!bDef || !Array.isArray(bDef.accessPoints)) return;
-        bDef.accessPoints.splice(idx, 1);
+        if (!bDef) return;
+        bDef[field] = Array.from(new Set([...normalizeIdList(bDef[field]), id]));
         this.stateManager.saveAll();
         this._renderWorkspace({ preserveCamera: true });
-      });
-    });
-    rightEl?.querySelectorAll('[data-bld-ap-layer]').forEach((sel) => {
-      sel.addEventListener('change', () => {
-        const idx = Number(sel.getAttribute('data-bld-ap-layer'));
+      },
+      remove: (id) => {
         const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
-        const ap = bDef?.accessPoints?.[idx];
-        if (!ap) return;
-        ap.layer = sel.value === 'ground' ? 'ground' : 'wallTop';
+        if (!bDef) return;
+        const next = normalizeIdList(bDef[field]).filter((x) => x !== id);
+        if (next.length) bDef[field] = next;
+        else delete bDef[field];
         this.stateManager.saveAll();
-      });
+        this._renderWorkspace({ preserveCamera: true });
+      }
     });
-    rightEl?.querySelectorAll('[data-bld-ap-num]').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        const [idxStr, endKey, axisStr] = inp.getAttribute('data-bld-ap-num').split(':');
-        const idx = Number(idxStr);
-        const axis = Number(axisStr);
-        const val = Number(inp.value);
-        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
-        const ap = bDef?.accessPoints?.[idx];
-        if (!ap || !Number.isFinite(val)) return;
-        if (!Array.isArray(ap[endKey])) ap[endKey] = [0, 0];
-        ap[endKey][axis] = Math.round(val * 100) / 100;
-        this.stateManager.saveAll();
-      });
-    });
+    bindChipPickers(rightEl, { 'bld-base': chipHandlers('partialBases'), 'bld-req': chipHandlers('buildRequirements') });
 
     rightEl?.querySelectorAll('[data-bld-field]').forEach((inp) => {
       inp.addEventListener('input', () => {
@@ -2342,13 +2284,13 @@ export class UnitsBuildingsLabApp {
 
     leftEl?.querySelector('#ub-btn-create-linear-structure')?.addEventListener('click', () => {
       const count = Object.keys(this.stateManager.linearStructuresData?.types || {}).length + 1;
-      const newId = this.stateManager.createLinearStructureType({ label: `Structure ${count}` });
+      const newId = this.stateManager.createLinearStructureType();
       if (newId) {
         this.selectedLinearStructureId = newId;
         this.lsDeleteError = '';
         this.lsTagBuildingId = null;
         this._renderWorkspace({ preserveCamera: false });
-        this._toast(`Created linear structure "${newId}"`);
+        this._toast(`Created partial building "${newId}"`);
       }
     });
 
@@ -2368,37 +2310,11 @@ export class UnitsBuildingsLabApp {
           this.selectedLinearStructureId = Object.keys(this.stateManager.linearStructuresData?.types || {})[0] || '';
         }
         this._renderWorkspace({ preserveCamera: false });
-        this._toast(`Deleted linear structure "${delId}"`);
+        this._toast(`Deleted partial building "${delId}"`);
       });
     });
 
     const getSt = () => this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId] || null;
-
-    rightEl?.querySelector('#ub-ls-id-input')?.addEventListener('change', (e) => {
-      const oldId = this.selectedLinearStructureId;
-      const res = this.stateManager.renameLinearStructureId(oldId, e.target.value);
-      if (!res.ok) {
-        this._toast(res.error, 4000);
-        this._renderWorkspace({ preserveCamera: true });
-        return;
-      }
-      this.selectedLinearStructureId = res.id;
-      this._renderWorkspace({ preserveCamera: true });
-    });
-
-    rightEl?.querySelectorAll('[data-ls-str]').forEach((inp) => {
-      inp.addEventListener('input', () => {
-        const st = getSt();
-        if (!st) return;
-        const field = inp.getAttribute('data-ls-str');
-        st[field] = inp.value;
-        this.stateManager.scheduleSave();
-        if (field === 'label') {
-          const rowLabel = leftEl?.querySelector(`[data-select-linear-structure="${st.id}"] .text-xs`);
-          if (rowLabel) rowLabel.textContent = inp.value.trim() || st.id;
-        }
-      });
-    });
 
     rightEl?.querySelectorAll('[data-ls-select]').forEach((sel) => {
       sel.addEventListener('change', () => {
@@ -2407,6 +2323,11 @@ export class UnitsBuildingsLabApp {
         const field = sel.getAttribute('data-ls-select');
         const prev = st[field];
         st[field] = sel.value;
+        // A partial building has no name of its own: it is called after the building its segments are made of.
+        if (field === 'segmentBuildingId') {
+          const sb = this.stateManager.buildingsData?.buildings?.[sel.value];
+          st.label = sb?.name || sel.value || st.id;
+        }
         if (field === 'mode' && sel.value === 'single' && !st.maxLength) {
           st.maxLength = st.anchors?.maxSpan || 24;
         }
@@ -2570,18 +2491,25 @@ export class UnitsBuildingsLabApp {
       });
     });
 
-    rightEl?.querySelectorAll('[data-ls-req]').forEach((box) => {
-      box.addEventListener('change', () => {
-        const st = getSt();
-        if (!st) return;
-        const cur = new Set(normalizeIdList(st.buildRequirements));
-        const id = box.getAttribute('data-ls-req');
-        if (box.checked) cur.add(id);
-        else cur.delete(id);
-        if (cur.size) st.buildRequirements = Array.from(cur);
-        else delete st.buildRequirements;
-        this.stateManager.saveAll();
-      });
+    bindChipPickers(rightEl, {
+      'ls-req': {
+        add: (id) => {
+          const st = getSt();
+          if (!st) return;
+          st.buildRequirements = Array.from(new Set([...normalizeIdList(st.buildRequirements), id]));
+          this.stateManager.saveAll();
+          this._renderWorkspace({ preserveCamera: true });
+        },
+        remove: (id) => {
+          const st = getSt();
+          if (!st) return;
+          const next = normalizeIdList(st.buildRequirements).filter((x) => x !== id);
+          if (next.length) st.buildRequirements = next;
+          else delete st.buildRequirements;
+          this.stateManager.saveAll();
+          this._renderWorkspace({ preserveCamera: true });
+        }
+      }
     });
 
     rightEl?.querySelectorAll('[data-ls-opt-num]').forEach((inp) => {

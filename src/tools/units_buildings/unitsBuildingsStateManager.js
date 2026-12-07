@@ -1013,6 +1013,33 @@ export class UnitsBuildingsStateManager {
     }
   }
 
+  /** Create a build trait from a free name. Returns {ok, id} or {ok:false, error}. */
+  addBuildTrait(rawName) {
+    const name = String(rawName || '').trim();
+    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    if (!id) return { ok: false, error: 'Trait name cannot be empty.' };
+    const list = (this.buildingsData.buildTraits ||= []);
+    if (list.some((t) => t.id === id)) return { ok: false, error: `Trait "${id}" already exists.` };
+    list.push({ id, name });
+    this.saveAll();
+    return { ok: true, id };
+  }
+
+  /** Delete a build trait and remove it from every unit, building and partial building that used it. */
+  deleteBuildTrait(id) {
+    const bd = this.buildingsData;
+    bd.buildTraits = (bd.buildTraits || []).filter((t) => t.id !== id);
+    const strip = (obj, field) => {
+      if (!Array.isArray(obj?.[field])) return;
+      obj[field] = obj[field].filter((x) => x !== id);
+      if (!obj[field].length) delete obj[field];
+    };
+    for (const b of Object.values(bd.buildings || {})) strip(b, 'buildRequirements');
+    for (const t of Object.values(this.linearStructuresData?.types || {})) strip(t, 'buildRequirements');
+    for (const u of Object.values(this.unitStatsData?.units || {})) strip(u, 'buildTraits');
+    return this.saveAll();
+  }
+
   saveAll() {
     if (this._isSavingAll) return { ok: true };
     this._isSavingAll = true;
@@ -1322,14 +1349,15 @@ export class UnitsBuildingsStateManager {
 
   // ---- Linear Structures ----
 
-  createLinearStructureType({ label = 'New Structure' } = {}) {
+  createLinearStructureType() {
     if (!this.linearStructuresData) this.linearStructuresData = dataRegistry.getLinearStructures();
     const typesMap = (this.linearStructuresData.types ||= {});
     const bMap = this.buildingsData?.buildings || {};
     const bIds = Object.keys(bMap);
     const defaultSeg = bMap.wall_segment ? 'wall_segment' : (bMap.fence_segment ? 'fence_segment' : (bIds[0] || ''));
-    const baseLabel = String(label || 'New Structure').trim() || 'New Structure';
-    const rawSlug = baseLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'structure';
+    // No id/label to type: the id is generated and the name is the segment building's name.
+    const baseLabel = String(bMap[defaultSeg]?.name || defaultSeg || 'Partial building').trim();
+    const rawSlug = `${defaultSeg || 'partial'}_line`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
     let id = rawSlug;
     let n = 2;
     while (typesMap[id]) id = `${rawSlug}_${n++}`;
