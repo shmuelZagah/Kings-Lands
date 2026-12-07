@@ -31,7 +31,7 @@ import {
   VisionSystem,
   VictorySystem
 } from './systems/moraleStaminaSystem.js';
-import { Company, resolveDefaultFormation } from './formations/company.js';
+import { Company, SlotConstraints, resolveDefaultFormation } from './formations/company.js';
 import { HeroSystem } from './systems/heroSystem.js';
 import { processSimCommands } from './commandHandlers.js';
 import { EnemyAiController } from './ai/enemyAiController.js';
@@ -329,6 +329,12 @@ export class GameState {
       this.sortedEntityIds.push(id);
     }
 
+    // SlotConstraints is a module-level handle that the movement step sets; bind it to THIS match first, otherwise the
+    // spawn slots are clamped against the structure graph of whichever match stepped last (breaks determinism across matches).
+    // The building clamp hook belongs to the match that installed it, so another match's hook is dropped (a live match reinstalls its own every tick).
+    if (SlotConstraints.constructionSystem !== this.constructionSystem) SlotConstraints.clampOutsideBuildings = null;
+    SlotConstraints.structureNavGraph = this.structureNavGraph;
+    SlotConstraints.constructionSystem = this.constructionSystem;
     company.updateSlotTargets(this.navGrid, this.entities);
     for (let i = 0; i < company.memberIds.length; i++) {
       const ent = this.entities.get(company.memberIds[i]);
@@ -580,8 +586,7 @@ export class GameState {
         walkable: sp.walkable
           ? {
               ...sp.walkable,
-              overridesBlockers: [...(sp.walkable.overridesBlockers || [])],
-              accessTags: [...(sp.walkable.accessTags || [])]
+              overridesBlockers: [...(sp.walkable.overridesBlockers || [])]
             }
           : null,
         slots: Array.isArray(sp.slots) ? sp.slots.map((s) => ({ ...s })) : []
@@ -704,8 +709,7 @@ export class GameState {
           walkable: sp.walkable
             ? {
                 ...sp.walkable,
-                overridesBlockers: [...(sp.walkable.overridesBlockers || [])],
-                accessTags: [...(sp.walkable.accessTags || [])]
+                overridesBlockers: [...(sp.walkable.overridesBlockers || [])]
               }
             : null,
           slots: Array.isArray(sp.slots) ? sp.slots.map((s) => ({ ...s })) : []

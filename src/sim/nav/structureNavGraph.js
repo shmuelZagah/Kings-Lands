@@ -21,7 +21,7 @@ import {
   fxHypot
 } from '../../core/fx.js';
 import { GROUND_PLAN_EXTRA_FX } from './obstacleField.js';
-import { buildingMatchesAnyTag, normalizeAccessPoints } from '../../data/linearStructureRules.js';
+import { canBeBaseOf, normalizeAccessPoints } from '../../data/linearStructureRules.js';
 
 const CELL_SHIFT_FX = 14; // 16m cells (16 * 1024 = 16384 = 2^14)
 const SEAM_PAD_LEN_FX = 460;
@@ -132,7 +132,6 @@ export class StructureNavGraph {
         boundFx: ((halfLenFx + halfWidthFx) + SEAM_PAD_LEN_FX) | 0,
         topHeightFx,
         spanIds: [],
-        accessTags: new Set(),
         freeEntryAtEnds: false
       };
       this.wallTopNodes.set(node.id, node);
@@ -142,11 +141,6 @@ export class StructureNavGraph {
     if (span) {
       if (!node.spanIds.includes(span.id | 0)) {
         node.spanIds.push(span.id | 0);
-      }
-      if (Array.isArray(span.walkable?.accessTags)) {
-        for (const tag of span.walkable.accessTags) {
-          if (tag) node.accessTags.add(tag);
-        }
       }
       if (span.walkable?.freeEntryAtEnds) {
         node.freeEntryAtEnds = true;
@@ -207,7 +201,7 @@ export class StructureNavGraph {
 
     if (activeWallTopSpans.length === 0) return;
 
-    // Collect accessPoints from active completed buildings that match at least one wallTop span's accessTags
+    // Collect accessPoints from active completed buildings that are a base of at least one wallTop span
     const allSortedBIds = (constructionSystem.sortedBuildingIds || []).slice().sort((a, b) => a - b);
     let nextApId = 1;
 
@@ -220,9 +214,8 @@ export class StructureNavGraph {
 
       const matchingSpans = activeWallTopSpans.filter((sp) => {
         if ((sp.team | 0) !== (b.team | 0)) return false;
-        const reqTags = Array.isArray(sp.walkable?.accessTags) ? sp.walkable.accessTags : [];
-        if (reqTags.length === 0) return Boolean(sp.walkable?.freeEntryAtEnds);
-        return buildingMatchesAnyTag(bDef, reqTags);
+        // A building with accessPoints gives access to the partial buildings it is a base of.
+        return canBeBaseOf(bDef, sp.typeId) || Boolean(sp.walkable?.freeEntryAtEnds);
       });
       if (matchingSpans.length === 0) continue;
 
@@ -535,7 +528,7 @@ export class StructureNavGraph {
   /**
    * Computes a multi-layer route between `'ground'` and `'wallTop'`.
    * Ground <-> wallTop transitions happen ONLY through registered `accessPoints`
-   * matching the structure's `walkable.accessTags`.
+   * of a base building of the structure.
    */
   planLayerRoute({
     startXFx,
@@ -549,6 +542,7 @@ export class StructureNavGraph {
     navGrid,
     radiusFx = 0,
     isCavalry = false,
+    mass = 0,
     maxIterations = 32768
   }) {
     const sx = startXFx | 0;
@@ -558,7 +552,7 @@ export class StructureNavGraph {
     const planRad = radiusFx > 0 ? radiusFx | 0 : ((navGrid?.defaultPlanRadiusFx || 700) + GROUND_PLAN_EXTRA_FX) | 0;
 
     if (startLayer !== 'wallTop' && goalLayer !== 'wallTop') {
-      const groundWps = astar.findPath(sx, sz, gx, gz, { isCavalry, radiusFx: planRad, maxIterations });
+      const groundWps = astar.findPath(sx, sz, gx, gz, { isCavalry, mass, radiusFx: planRad, maxIterations });
       const out = (groundWps || []).map((w) => ({
         xFx: w.xFx | 0,
         zFx: w.zFx | 0,
@@ -612,6 +606,7 @@ export class StructureNavGraph {
           if (!topEnterPath) continue;
           const groundLeg = astar.findPath(exitAp.groundXFx, exitAp.groundZFx, enterAp.groundXFx, enterAp.groundZFx, {
             isCavalry,
+            mass,
             radiusFx: planRad,
             maxIterations
           });
@@ -681,6 +676,7 @@ export class StructureNavGraph {
         if (!wallPath) continue;
         const groundLeg = astar.findPath(sx, sz, ap.groundXFx, ap.groundZFx, {
           isCavalry,
+          mass,
           radiusFx: planRad,
           maxIterations
         });
@@ -746,6 +742,7 @@ export class StructureNavGraph {
         if (!wallPath) continue;
         const groundLeg = astar.findPath(ap.groundXFx, ap.groundZFx, gx, gz, {
           isCavalry,
+          mass,
           radiusFx: planRad,
           maxIterations
         });

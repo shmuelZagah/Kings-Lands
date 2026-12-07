@@ -75,14 +75,28 @@ function buildWallScenario({ withStairs = true, startX = 1920, z = 1860, lengthM
   });
   assert.ok(startAnchor);
 
+  // The wall ends on the base it is dragged to. Without one, the end base would default to the start building's type
+  // (a stairs tower), which would give the far end its own staircase.
+  const endAnchor = gs.constructionSystem.createBuilding({
+    type: 'wall_tower',
+    team: 1,
+    xFx: (startX + lengthMeters) * FX_ONE,
+    zFx: z * FX_ONE,
+    facingDir: 256,
+    instantComplete: true,
+    gameState: gs
+  });
+  assert.ok(endAnchor);
+
   const wallRes = gs.constructionSystem.placeLinearStructure({
     typeId: 'walkable_wall',
     team: 1,
     startXFx: startAnchor.xFx,
     startZFx: startAnchor.zFx,
-    endXFx: (startX + lengthMeters) * FX_ONE,
-    endZFx: z * FX_ONE,
+    endXFx: endAnchor.xFx,
+    endZFx: endAnchor.zFx,
     startAnchorBuildingId: startAnchor.id,
+    endAnchorBuildingId: endAnchor.id,
     instantComplete: true,
     gameState: gs
   });
@@ -94,7 +108,7 @@ function buildWallScenario({ withStairs = true, startX = 1920, z = 1860, lengthM
   return { gs, startAnchor, span };
 }
 
-test('units can reach wallTop ONLY through buildings matching walkable.accessTags with accessPoints', () => {
+test('units can reach wallTop ONLY through base buildings that have accessPoints', () => {
   // 1. Wall built solely from wall_tower anchors (no stairs_tower / wall_access) -> wallTop unreachable from ground
   {
     const { gs, span } = buildWallScenario({ withStairs: false, startX: 1920, z: 1860, lengthMeters: 20 });
@@ -133,10 +147,10 @@ test('units can reach wallTop ONLY through buildings matching walkable.accessTag
         payload: {
           team: 1,
           companyIds: [archerComp.id],
-          startXFx: endBld.xFx,
-          startZFx: endBld.zFx,
-          endXFx: endBld.xFx,
-          endZFx: endBld.zFx,
+          dragStartXFx: endBld.xFx,
+          dragStartZFx: endBld.zFx,
+          dragEndXFx: endBld.xFx,
+          dragEndZFx: endBld.zFx,
           targetNavLayer: 'wallTop'
         }
       }
@@ -170,14 +184,14 @@ test('units can reach wallTop ONLY through buildings matching walkable.accessTag
 
     gs.processCommands([
       {
-        type: CommandTypes.MOVE_DRAG,
+        type: CommandTypes.MOVE_COMPANIES,
         payload: {
           team: 1,
           companyIds: [archerComp.id],
-          startXFx: farSeg.xFx,
-          startZFx: farSeg.zFx,
-          endXFx: farSeg.xFx,
-          endZFx: farSeg.zFx,
+          dragStartXFx: farSeg.xFx,
+          dragStartZFx: farSeg.zFx,
+          dragEndXFx: farSeg.xFx,
+          dragEndZFx: farSeg.zFx,
           targetNavLayer: 'wallTop'
         }
       }
@@ -202,14 +216,14 @@ test('units can reach wallTop ONLY through buildings matching walkable.accessTag
     });
     gs.processCommands([
       {
-        type: CommandTypes.MOVE_DRAG,
+        type: CommandTypes.MOVE_COMPANIES,
         payload: {
           team: 1,
           companyIds: [groundUnitComp.id],
-          startXFx: 1932 * FX_ONE,
-          startZFx: 1850 * FX_ONE,
-          endXFx: 1932 * FX_ONE,
-          endZFx: 1850 * FX_ONE,
+          dragStartXFx: 1932 * FX_ONE,
+          dragStartZFx: 1850 * FX_ONE,
+          dragEndXFx: 1932 * FX_ONE,
+          dragEndZFx: 1850 * FX_ONE,
           targetNavLayer: 'ground'
         }
       }
@@ -272,14 +286,14 @@ test('destroying a middle wall segment cuts the wallTop layer so units cannot wa
   });
   gs.processCommands([
     {
-      type: CommandTypes.MOVE_DRAG,
+      type: CommandTypes.MOVE_COMPANIES,
       payload: {
         team: 1,
         companyIds: [runner.id],
-        startXFx: midBld.xFx,
-        startZFx: (midBld.zFx - 10 * FX_ONE) | 0,
-        endXFx: midBld.xFx,
-        endZFx: (midBld.zFx - 10 * FX_ONE) | 0
+        dragStartXFx: midBld.xFx,
+        dragStartZFx: (midBld.zFx - 10 * FX_ONE) | 0,
+        dragEndXFx: midBld.xFx,
+        dragEndZFx: (midBld.zFx - 10 * FX_ONE) | 0
       }
     }
   ]);
@@ -296,7 +310,7 @@ test('wall_gate passability lets ground units walk through wall line while remai
   const gate = gs.constructionSystem.buildInSlot({
     team: 1,
     hostBuildingId: midSeg.id,
-    slotId: 'wall_gate_conversion',
+    slotId: 'slots_x2',
     buildingType: 'wall_gate',
     instantComplete: true,
     bypassRequirements: true,
@@ -317,14 +331,14 @@ test('wall_gate passability lets ground units walk through wall line while remai
   });
   gs.processCommands([
     {
-      type: CommandTypes.MOVE_DRAG,
+      type: CommandTypes.MOVE_COMPANIES,
       payload: {
         team: 1,
         companyIds: [walker.id],
-        startXFx: gate.xFx,
-        startZFx: (gate.zFx - 10 * FX_ONE) | 0,
-        endXFx: gate.xFx,
-        endZFx: (gate.zFx - 10 * FX_ONE) | 0
+        dragStartXFx: gate.xFx,
+        dragStartZFx: (gate.zFx - 10 * FX_ONE) | 0,
+        dragEndXFx: gate.xFx,
+        dragEndZFx: (gate.zFx - 10 * FX_ONE) | 0
       }
     }
   ]);
@@ -420,14 +434,14 @@ test('stone_bridge overrides water blockers to make river crossable and blocks a
   });
   gs.processCommands([
     {
-      type: CommandTypes.MOVE_DRAG,
+      type: CommandTypes.MOVE_COMPANIES,
       payload: {
         team: 1,
         companyIds: [squad.id],
-        startXFx: midXFx,
-        startZFx: (riverZCenter - 22 * FX_ONE) | 0,
-        endXFx: midXFx,
-        endZFx: (riverZCenter - 22 * FX_ONE) | 0
+        dragStartXFx: midXFx,
+        dragStartZFx: (riverZCenter - 22 * FX_ONE) | 0,
+        dragEndXFx: midXFx,
+        dragEndZFx: (riverZCenter - 22 * FX_ONE) | 0
       }
     }
   ]);
@@ -502,14 +516,14 @@ test('path determinism and StructureNavGraph caching sanity (no per-query full r
 
     gs.processCommands([
       {
-        type: CommandTypes.MOVE_DRAG,
+        type: CommandTypes.MOVE_COMPANIES,
         payload: {
           team: 1,
           companyIds: [comp.id],
-          startXFx: farSeg.xFx,
-          startZFx: farSeg.zFx,
-          endXFx: farSeg.xFx,
-          endZFx: farSeg.zFx,
+          dragStartXFx: farSeg.xFx,
+          dragStartZFx: farSeg.zFx,
+          dragEndXFx: farSeg.xFx,
+          dragEndZFx: farSeg.zFx,
           targetNavLayer: 'wallTop'
         }
       }

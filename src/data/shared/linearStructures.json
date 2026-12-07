@@ -10,14 +10,13 @@
       "segmentLength": 5,
       "hpScope": "perSegment",
       "anchors": {
-        "startTags": ["wall_anchor"],
-        "endTags": ["wall_anchor"],
-        "maxSpan": 20,
-        "defaultAnchorBuildingId": "guard_tower"
+        "maxSpan": 20
       },
       "collapseWhen": "never",
       "walkable": null,
-      "whoCanBuild": "worker"
+      "buildRequirements": [
+        "builder"
+      ]
     },
     "walkable_wall": {
       "id": "walkable_wall",
@@ -28,19 +27,17 @@
       "segmentLength": 5,
       "hpScope": "perSegment",
       "anchors": {
-        "startTags": ["wall_anchor"],
-        "endTags": ["wall_anchor"],
-        "maxSpan": 25,
-        "defaultAnchorBuildingId": "wall_tower"
+        "maxSpan": 25
       },
       "collapseWhen": "never",
       "walkable": {
         "layer": "wallTop",
         "overridesBlockers": [],
-        "accessTags": ["wall_access"],
         "freeEntryAtEnds": false
       },
-      "whoCanBuild": "worker"
+      "buildRequirements": [
+        "builder"
+      ]
     },
     "stone_bridge": {
       "id": "stone_bridge",
@@ -52,19 +49,19 @@
       "segmentLength": 10,
       "hpScope": "perSegment",
       "anchors": {
-        "startTags": ["bridge_pillar"],
-        "endTags": ["bridge_pillar"],
-        "maxSpan": 56,
-        "defaultAnchorBuildingId": "bridge_pillar"
+        "maxSpan": 56
       },
       "collapseWhen": "allAnchors",
       "walkable": {
         "layer": "ground",
-        "overridesBlockers": ["water"],
-        "accessTags": [],
+        "overridesBlockers": [
+          "water"
+        ],
         "freeEntryAtEnds": true
       },
-      "whoCanBuild": "worker"
+      "buildRequirements": [
+        "builder"
+      ]
     }
   }
 }

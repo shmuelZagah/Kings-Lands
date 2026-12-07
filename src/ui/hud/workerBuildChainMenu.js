@@ -10,6 +10,7 @@ import { BUILDING_SVG_ICONS } from './hudIcons.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { groupBuildingsByCategory } from '../../data/buildingRules.js';
 import { resolvePieceCostAndTime } from '../../data/linearStructureRules.js';
+import { canBuildWithTraits, canBeBaseOf } from '../../data/slotRules.js';
 import { isIconData } from '../../data/iconData.js';
 
 const CIRCLE = 'relative z-10 w-9 h-9 rounded-full border-2 flex items-center justify-center overflow-hidden transition select-none';
@@ -42,11 +43,31 @@ export class WorkerBuildChainMenu {
     this.groupEls = new Map();       // group id -> { circle, fan, ids }
     this.openGroupId = null;
     this._isVisible = true;
+    /** Build traits of each selected builder company; a thing is offered when at least one of them can build it. */
+    this._builderTraitSets = null;
+    this._builderSig = '';
     this._buildDom();
   }
 
   _icon(key) {
     return BUILDING_SVG_ICONS[key] || BUILDING_SVG_ICONS.house;
+  }
+
+  /** `traitSets`: array of trait-id arrays, one per selected builder company (null = no filtering). */
+  setBuilderTraits(traitSets) {
+    const sets = Array.isArray(traitSets) ? traitSets : null;
+    const sig = sets ? sets.map((t) => [...t].sort().join('+')).sort().join('|') : '*';
+    if (sig === this._builderSig) return;
+    this._builderSig = sig;
+    this._builderTraitSets = sets;
+    const wasVisible = !this.chainRootEl?.classList.contains('hidden');
+    this._buildDom();
+    if (!wasVisible) this.setVisible(false);
+  }
+
+  _canSelectedBuild(requirements) {
+    if (!this._builderTraitSets) return true;
+    return this._builderTraitSets.some((traits) => canBuildWithTraits(traits, requirements));
   }
 
   updateDefs(buildingDefs, linearStructureDefs) {
@@ -86,7 +107,7 @@ export class WorkerBuildChainMenu {
     const groups = groupBuildingsByCategory(
       this.buildingDefs,
       categories,
-      (_id, def) => def.buildableByWorker !== false && !def.structurePiece
+      (_id, def) => !def.structurePiece && this._canSelectedBuild(def.buildRequirements)
     );
     const hasCategories = groups.some((g) => g.id !== '');
 
@@ -107,7 +128,7 @@ export class WorkerBuildChainMenu {
     }
 
     const linearList = Object.values(this.linearStructureDefs || {}).filter(
-      (st) => st && st.id && (!st.whoCanBuild || st.whoCanBuild === 'worker')
+      (st) => st && st.id && this._canSelectedBuild(st.buildRequirements)
     );
     if (linearList.length > 0) {
       wrapper.appendChild(this._makeLinearGroup(linearList));
@@ -321,15 +342,17 @@ export class WorkerBuildChainMenu {
     const modeLabel = structDef.mode === 'single'
       ? (structDef.stretchToFit ? `Single Stretch (max ${structDef.maxLength || structDef.anchors?.maxSpan || 50}m)` : 'Single Span')
       : `Drag Stretch (anchor every ${structDef.anchors?.maxSpan || 25}m)`;
-    const startTags = (structDef.anchors?.startTags || []).join(', ') || 'Free ground';
-    const endTags = (structDef.anchors?.endTags || []).join(', ') || 'Free ground';
+    const baseNames = Object.values(this.buildingDefs || {})
+      .filter((b) => canBeBaseOf(b, structDef.id))
+      .map((b) => b.name || b.id)
+      .join(', ') || 'none';
 
     this._placeTooltip(anchor);
     this.tooltipEl.innerHTML = `
       <div class="text-xs font-extrabold uppercase tracking-wider text-amber-300">${structDef.label || structDef.id}</div>
       <div class="text-[10px] font-bold text-sky-300 mt-0.5">${modeLabel}</div>
       <div class="text-[10.5px] font-semibold mono mt-0.5">${[...costParts, `<span class="text-teal-300">⏱ ${buildSec}s / piece</span>`].join('<span class="text-slate-500"> • </span>')}</div>
-      <div class="text-[10px] text-slate-300 mt-1">Start: <span class="text-amber-200">${startTags}</span> • End: <span class="text-amber-200">${endTags}</span></div>
+      <div class="text-[10px] text-slate-300 mt-1">Built from: <span class="text-amber-200">${baseNames}</span></div>
       <div class="text-[10px] text-slate-400 mt-0.5">Drag from anchor to destination to build.</div>
     `;
     this.tooltipEl.classList.remove('hidden');

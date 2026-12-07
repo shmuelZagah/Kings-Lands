@@ -35,10 +35,11 @@ import f32 from './shared/buildings.json';
 import f33 from './shared/engineConfig.json';
 import f34 from './shared/gear.json';
 import f35 from './shared/heroesMeta.json';
-import f36 from './shared/order.json';
-import f37 from './shared/unitStatsMeta.json';
-import f38 from './shared/unitsMeta.json';
-import f39 from './shared/weaponTypes.json';
+import f36 from './shared/linearStructures.json';
+import f37 from './shared/order.json';
+import f38 from './shared/unitStatsMeta.json';
+import f39 from './shared/unitsMeta.json';
+import f40 from './shared/weaponTypes.json';
 
 export const DATA_FILES = {
   'bases/almasir_base.json': f0,
@@ -77,8 +78,9 @@ export const DATA_FILES = {
   'shared/engineConfig.json': f33,
   'shared/gear.json': f34,
   'shared/heroesMeta.json': f35,
-  'shared/order.json': f36,
-  'shared/unitStatsMeta.json': f37,
-  'shared/unitsMeta.json': f38,
-  'shared/weaponTypes.json': f39,
+  'shared/linearStructures.json': f36,
+  'shared/order.json': f37,
+  'shared/unitStatsMeta.json': f38,
+  'shared/unitsMeta.json': f39,
+  'shared/weaponTypes.json': f40,
 };

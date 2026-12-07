@@ -409,7 +409,8 @@
     "economy",
     "buildingCategories",
     "upgrades",
-    "buildings"
+    "buildings",
+    "buildTraits"
   ],
   "buildings.buildings": [
     "citadel",
@@ -423,7 +424,15 @@
     "watchtower",
     "ballista_tower",
     "infirmary",
-    "banner_house"
+    "banner_house",
+    "guard_tower",
+    "fence_segment",
+    "wall_tower",
+    "wall_segment",
+    "wall_gate",
+    "stairs_tower",
+    "bridge_pillar",
+    "bridge_segment"
   ],
   "buildingVisuals.top": [
     "version",

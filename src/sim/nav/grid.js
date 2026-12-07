@@ -403,6 +403,8 @@ export class NavGrid {
     this.totalTiles = (this.tilesX * this.tilesZ) | 0;
     this.tiles = new Uint8Array(this.totalTiles);
     this.heightCacheFx = new Int32Array(this.totalTiles);
+    /** Heaviest single unit (mass) allowed on a bridge tile; 0 = no limit. Written by rebuildDynamicStructureOverrides. */
+    this.bridgeMassLimit = new Uint16Array(this.totalTiles);
     this.version = 1;
 
     this._buildInitialGrid(config);
@@ -437,6 +439,7 @@ export class NavGrid {
     }
     this._dynamicDecks.length = 0;
     this._dynamicWallTops.length = 0;
+    this.bridgeMassLimit.fill(0);
 
     if (linearSpans && buildingsMap) {
       const spanIds = Array.from(linearSpans.keys()).sort((a, b) => a - b);
@@ -528,6 +531,7 @@ export class NavGrid {
                 const bt = this._baseTiles[idx];
                 if (bt === NavTileType.BLOCKED || bt === NavTileType.MUD_WATER) {
                   this.tiles[idx] = NavTileType.BRIDGE;
+                  this.bridgeMassLimit[idx] = (span.walkable.maxUnitMass | 0) > 0 ? span.walkable.maxUnitMass | 0 : 0;
                 }
               }
             }

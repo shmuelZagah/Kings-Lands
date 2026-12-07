@@ -33,6 +33,44 @@ function bldNumInput(field, label, value, step = 1, min = 0, max = 99999) {
   `;
 }
 
+
+const escHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/**
+ * Two small pick lists on every building:
+ *  - which partial buildings (fence, wall, bridge...) this building can be the base of (it starts / ends them from its centre)
+ *  - which build traits a unit must have to build it (the unit lists the traits it has in the Units tab)
+ */
+function renderBaseAndRequirementEditor(bDef, buildingsData, linearData) {
+  const partials = Object.values(linearData?.types || dataRegistry.getLinearStructures()?.types || {});
+  const bases = new Set(Array.isArray(bDef.partialBases) ? bDef.partialBases : []);
+  const traits = Array.isArray(buildingsData?.buildTraits) ? buildingsData.buildTraits : [];
+  const reqs = new Set(Array.isArray(bDef.buildRequirements) ? bDef.buildRequirements : []);
+  const box = (attr, id, label, on) =>
+    `<label class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 cursor-pointer"><input type="checkbox" ${attr}="${escHtml(id)}" ${on ? 'checked' : ''} class="accent-amber-400" />${escHtml(label)}</label>`;
+  return `
+        <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800/80" data-tip="Tick the partial buildings (fence, wall, bridge...) this building can be the start or end of. They extend out of its centre.">
+          <span class="text-[10px] font-semibold text-slate-400">Base for partial buildings</span>
+          <div class="flex flex-wrap gap-1">${
+            partials.length
+              ? partials.map((p) => box('data-bld-base', p.id, p.label || p.id, bases.has(p.id))).join('')
+              : '<span class="text-[10px] text-slate-500">No partial buildings defined</span>'
+          }</div>
+        </div>
+        <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800/80" data-tip="A unit can build this only if it has every ticked trait (set on the unit, Units tab). No ticks = any builder.">
+          <span class="text-[10px] font-semibold text-slate-400">Build requirements</span>
+          <div class="flex flex-wrap gap-1">${
+            traits.length
+              ? traits.map((t) => box('data-bld-req', t.id, t.name || t.id, reqs.has(t.id))).join('')
+              : '<span class="text-[10px] text-slate-500">No build traits yet</span>'
+          }</div>
+          <div class="flex items-center gap-1.5">
+            <input type="text" id="ub-bld-new-trait-input" placeholder="New build trait, e.g. tall_builder" class="flex-1 rounded bg-slate-900 border border-slate-700 focus:border-amber-400 px-2 py-1 text-xs font-bold text-slate-100 mono outline-none" />
+            <button type="button" id="ub-btn-add-build-trait" class="rounded bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-xs font-black text-slate-950 cursor-pointer">+ Add trait</button>
+          </div>
+        </div>`;
+}
+
 export function getOrderedBuildingsList(buildingsData) {
   const bMap = buildingsData?.buildings || {};
   return Object.values(bMap).filter(Boolean);
@@ -200,24 +238,7 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
           ${bldNumInput('cost.stone', '🪨 Stone', bDef.cost?.stone ?? 0, 10, 0, 10000)}
           ${bldNumInput('cost.iron', '⛓️ Iron', bDef.cost?.iron ?? 0, 10, 0, 10000)}
         </div>
-        <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800/80" data-tip="Tags matched by linear structures and add-on slots.">
-          <span class="text-[10px] font-semibold text-slate-400">Tags</span>
-          <div class="flex flex-wrap gap-1">
-            ${
-              Array.isArray(bDef.tags) && bDef.tags.length > 0
-                ? bDef.tags
-                    .map(
-                      (t) => `<span class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 mono">${String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))}<button type="button" data-bld-del-tag="${String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))}" class="text-rose-400 hover:text-rose-200 cursor-pointer font-black leading-none">×</button></span>`
-                    )
-                    .join('')
-                : '<span class="text-[10px] text-slate-500">No tags</span>'
-            }
-          </div>
-          <div class="flex items-center gap-1.5">
-            <input type="text" id="ub-bld-new-tag-input" placeholder="e.g. wall_anchor" class="flex-1 rounded bg-slate-900 border border-slate-700 focus:border-amber-400 px-2 py-1 text-xs font-bold text-slate-100 mono outline-none" />
-            <button type="button" id="ub-btn-add-bld-tag" class="rounded bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-xs font-black text-slate-950 cursor-pointer">+ Add</button>
-          </div>
-        </div>
+        ${renderBaseAndRequirementEditor(bDef, stateManager.buildingsData, stateManager.linearStructuresData)}
         <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800/80" data-tip="Local [x, z] ground-to-structure climb entry/exit pairs for walkable structure layers.">
           <div class="flex items-center justify-between gap-2">
             <span class="text-[10px] font-semibold text-slate-400">Access Points</span>

@@ -10,7 +10,7 @@ import {
   resolveSlotPositionFx
 } from '../../data/slotRules.js';
 import {
-  buildingMatchesAnyTag,
+  canBeBaseOf,
   computeStretchSpanLayoutFx,
   computeSingleStretchLayoutFx,
   resolveContiguousSpanSegmentWindow,
@@ -41,6 +41,9 @@ import { ProductionAndRallySystem } from './productionAndRallySystem.js';
 import { BuildingCombatSystem } from './buildingCombatSystem.js';
 
 export const MAX_SLOPE_HEIGHT_DIFF_FX = 2252;
+
+/** Base construction work per tick for slot add-ons with no workers (full-speed builder ~= 1000). */
+const SLOT_AUTO_BUILD_PERMILLE_PER_TICK = 250;
 
 export class ConstructionSystem {
   constructor({ navGrid, economySystem, movementSystem }) {
@@ -657,38 +660,27 @@ export class ConstructionSystem {
       return { valid: false, reason: `Missing segment building "${structDef.segmentBuildingId}"` };
     }
 
-    const anchorsCfg = structDef.anchors || {};
-    const startTags = Array.isArray(anchorsCfg.startTags) ? anchorsCfg.startTags : [];
-    const endTags = Array.isArray(anchorsCfg.endTags) ? anchorsCfg.endTags : [];
-
+    // A partial building starts at (and, for a single piece, ends at) buildings that declare themselves a base for it.
     const startBld = this._findAnchorBuildingAtPoint(t, startXFx, startZFx, startAnchorBuildingId);
-    if (startTags.length > 0) {
-      if (!startBld) {
-        return { valid: false, reason: `Must start from an anchor tagged: ${startTags.join(', ')}` };
-      }
-      const startDef = this.buildingDefs?.[startBld.type];
-      if (!buildingMatchesAnyTag(startDef, startTags)) {
-        return { valid: false, reason: `${startBld.name} does not carry required start tag (${startTags.join(', ')})` };
-      }
+    if (!startBld) {
+      return { valid: false, reason: `${structDef.label || typeId} must start from a building that can be its base` };
+    }
+    const startDef = this.buildingDefs?.[startBld.type];
+    if (!canBeBaseOf(startDef, typeId)) {
+      return { valid: false, reason: `${startBld.name} cannot be a base for ${structDef.label || typeId}` };
     }
 
     const endBld = this._findAnchorBuildingAtPoint(t, endXFx, endZFx, endAnchorBuildingId, startBld?.id ?? null);
-    if (endBld && endTags.length > 0) {
+    if (endBld) {
       const endDef = this.buildingDefs?.[endBld.type];
-      if (!buildingMatchesAnyTag(endDef, endTags)) {
-        return { valid: false, reason: `${endBld.name} does not carry required end tag (${endTags.join(', ')})` };
+      if (!canBeBaseOf(endDef, typeId)) {
+        return { valid: false, reason: `${endBld.name} cannot be a base for ${structDef.label || typeId}` };
       }
-    } else if (!endBld && endTags.length > 0) {
-      if (structDef.mode === 'single') {
-        return { valid: false, reason: `Requires an existing end anchor tagged: ${endTags.join(', ')}` };
-      }
-      const defAnchorId = anchorsCfg.defaultAnchorBuildingId;
-      const defAnchorDef = defAnchorId ? this.buildingDefs?.[defAnchorId] : null;
-      if (!placeEndAnchorIfMissing || !defAnchorDef || !buildingMatchesAnyTag(defAnchorDef, endTags)) {
-        return { valid: false, reason: `Must end on an anchor tagged: ${endTags.join(', ')}` };
-      }
+    } else if (structDef.mode === 'single') {
+      return { valid: false, reason: `${structDef.label || typeId} needs an existing base at both ends` };
+    } else if (!placeEndAnchorIfMissing) {
+      return { valid: false, reason: `${structDef.label || typeId} must end on a base building` };
     }
-
     const sx = startBld ? startBld.xFx : (startXFx | 0);
     const sz = startBld ? startBld.zFx : (startZFx | 0);
     const ex = endBld ? endBld.xFx : (endXFx | 0);
@@ -978,8 +970,8 @@ export class ConstructionSystem {
         ? {
             layer: structDef.walkable.layer || 'ground',
             overridesBlockers: Array.isArray(structDef.walkable.overridesBlockers) ? [...structDef.walkable.overridesBlockers] : [],
-            accessTags: Array.isArray(structDef.walkable.accessTags) ? [...structDef.walkable.accessTags] : [],
-            freeEntryAtEnds: Boolean(structDef.walkable.freeEntryAtEnds)
+            freeEntryAtEnds: Boolean(structDef.walkable.freeEntryAtEnds),
+            maxUnitMass: Number(structDef.maxUnitMass) > 0 ? Number(structDef.maxUnitMass) | 0 : 0
           }
         : null,
       slots: spanSlots
@@ -2132,6 +2124,9 @@ export class ConstructionSystem {
           }
           workStepPermille = (workStepPermille + builderContribution) | 0;
         }
+
+        // Slot add-ons build themselves at a slow base rate; workers only speed it up.
+        if (b.slotMeta) workStepPermille = (workStepPermille + SLOT_AUTO_BUILD_PERMILLE_PER_TICK) | 0;
 
         if (workStepPermille > 0) {
           b.workDonePermille = Math.min(

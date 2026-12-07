@@ -8,7 +8,7 @@
 
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { getOrderedBuildingsList } from './buildingsTabRenderer.js';
-import { getCircleSlots } from '../../data/slotRules.js';
+import { normalizeSlotSet } from '../../data/slotRules.js';
 
 function esc(val) {
   return String(val ?? '')
@@ -23,8 +23,9 @@ export function renderAddonsLeftListHtml(stateManager, selectedBuildingId) {
   const rows = list
     .map((b) => {
       const active = b.id === selectedBuildingId;
-      const circleSlots = getCircleSlots(b);
-      const totalPos = circleSlots.reduce((sum, s) => sum + Math.max(1, (s.count | 0) || 1), 0);
+      const set = normalizeSlotSet(b.slots);
+      const circleSlots = set ? [set] : [];
+      const totalPos = set ? (set.shape === 'onSpan' ? set.allowed.length : set.count) : 0;
       return `
         <button
           type="button"
@@ -43,7 +44,7 @@ export function renderAddonsLeftListHtml(stateManager, selectedBuildingId) {
             circleSlots.length > 0
               ? 'border border-teal-500/50 bg-teal-500/15 text-teal-300 font-bold'
               : 'text-slate-500'
-          }">${circleSlots.length > 0 ? `${circleSlots.length}r • ${totalPos}` : '—'}</span>
+          }">${set ? (set.shape === 'onSpan' ? `span • ${totalPos}` : `ring • ${totalPos}`) : '—'}</span>
         </button>
       `;
     })
@@ -65,8 +66,8 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId)
 
   const allBuildings = getOrderedBuildingsList(stateManager.buildingsData);
   const allSkins = dataRegistry.getBuildingSkins?.() || {};
-  const slots = Array.isArray(bDef.slots) ? bDef.slots : [];
-
+  const setNorm = normalizeSlotSet(bDef.slots);
+  const slots = setNorm ? [setNorm] : [];
   const cardsHtml =
     slots.length === 0
       ? `<div class="rounded-xl border border-slate-800 bg-slate-950/75 p-3 text-xs text-slate-400">No add-on slots on this building.</div>`
@@ -101,6 +102,15 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId)
                         }"
                       >×</button>
                     </div>
+                    ${
+                      slot.shape === 'onSpan'
+                        ? `<label class="flex items-center justify-between gap-2" data-tip="How many wall segments this add-on replaces.">
+                      <span class="text-[10px] font-semibold text-slate-400 shrink-0">Segments</span>
+                      <input type="number" min="1" max="6" step="1" data-addon-allowed-segs="${sIdx}:${aIdx}" value="${Math.max(1, (entry.occupiesSegments | 0) || 1)}"
+                        class="w-20 rounded bg-slate-950 border border-slate-700 focus:border-amber-400 px-2 py-1 text-[11px] font-bold text-slate-100 mono outline-none" />
+                    </label>`
+                        : ''
+                    }
                     <label class="flex items-center justify-between gap-2" data-tip="Skin used when this add-on is built on ${esc(bDef.name || bDef.id)}.">
                       <span class="text-[10px] font-semibold text-slate-400 shrink-0">Host Skin</span>
                       <select
@@ -125,34 +135,16 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId)
             return `
               <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2.5">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-xs font-black text-teal-300">Circle Slot #${sIdx + 1}</span>
+                  <span class="text-xs font-black text-teal-300">${slot.shape === 'onSpan' ? 'Add-on slots (on a wall span)' : 'Add-on slots (ring around the building)'}</span>
                   <button
                     type="button"
                     data-addon-del-slot="${sIdx}"
-                    data-tip="Delete this slot ring"
+                    data-tip="Remove all add-on slots from this building"
                     class="rounded bg-rose-950/80 hover:bg-rose-800 border border-rose-500/40 px-2 py-0.5 text-[10px] font-bold text-rose-200 cursor-pointer"
-                  >Delete Ring</button>
+                  >Remove Slots</button>
                 </div>
 
-                <div class="grid grid-cols-2 gap-2">
-                  <label class="flex flex-col gap-0.5" data-tip="Unique slot identifier on this host building.">
-                    <span class="text-[10px] font-semibold text-slate-400">Slot ID</span>
-                    <input
-                      type="text"
-                      data-addon-slot-str="${sIdx}:id"
-                      value="${esc(slot.id || '')}"
-                      class="w-full rounded bg-slate-900 border border-slate-700 focus:border-amber-400 px-2 py-1 text-xs font-bold text-slate-100 mono outline-none"
-                    />
-                  </label>
-                  <label class="flex flex-col gap-0.5" data-tip="Display name shown in the build menu.">
-                    <span class="text-[10px] font-semibold text-slate-400">Label</span>
-                    <input
-                      type="text"
-                      data-addon-slot-str="${sIdx}:label"
-                      value="${esc(slot.label || '')}"
-                      class="w-full rounded bg-slate-900 border border-slate-700 focus:border-amber-400 px-2 py-1 text-xs font-bold text-slate-100 outline-none"
-                    />
-                  </label>
+                <div class="grid grid-cols-2 gap-2 ${slot.shape === 'onSpan' ? 'hidden' : ''}">
                   <label class="flex flex-col gap-0.5" data-tip="Number of evenly spaced positions around the host ring.">
                     <span class="text-[10px] font-semibold text-slate-400">Positions</span>
                     <input
@@ -208,9 +200,10 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId)
         <button
           type="button"
           id="ub-btn-addon-add-slot"
-          data-tip="Add a circular ring of add-on slots around this host building."
-          class="shrink-0 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1.5 text-xs font-black text-slate-950 shadow cursor-pointer"
-        >+ Add Circle Slot</button>
+          data-tip="Give this building add-on slots (one set per building). Add-ons build themselves; workers only speed them up."
+          ${slots.length ? 'disabled' : ''}
+          class="shrink-0 rounded-lg ${slots.length ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-500 text-slate-950 cursor-pointer'} px-2.5 py-1.5 text-xs font-black shadow"
+        >+ Add Slots</button>
       </div>
 
       ${cardsHtml}

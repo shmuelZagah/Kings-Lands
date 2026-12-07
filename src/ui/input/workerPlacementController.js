@@ -1,5 +1,6 @@
 import { unmetRequirements } from '../../data/buildingRules.js';
-import { buildingMatchesAnyTag, computeSingleStretchLayoutFx, computeStretchSpanLayoutFx, resolvePieceCostAndTime } from '../../data/linearStructureRules.js';
+import { canBeBaseOf, getPartialBases } from '../../data/slotRules.js';
+import { computeSingleStretchLayoutFx, computeStretchSpanLayoutFx, resolvePieceCostAndTime } from '../../data/linearStructureRules.js';
 import * as THREE from 'three';
 import { FX_ONE, ANGLE_STEPS, ANGLE_MASK, mulDiv, fxAtan2, fxHypot, toFx, toFloat } from '../../core/fx.js';
 import { CommandTypes } from '../../core/commandBus.js';
@@ -10,6 +11,7 @@ import { modelProvider } from '../../render/modelProvider.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { TopResourceBar } from '../hud/topResourceBar.js';
 import { WorkerBuildChainMenu } from '../hud/workerBuildChainMenu.js';
+import { unitBuildTraits } from './unitSelectionController.js';
 import { WorldPicker } from './worldPicker.js';
 
 const MAX_SLOPE_HEIGHT_DIFF_FX = 2252;
@@ -233,12 +235,11 @@ export class WorkerPlacementController {
     this.buildingRadialMenu?.close();
     this.buildChainMenu.refreshStyles(null, this.activeLinearStructureId);
     this.formationPreview?.syncCursorState?.();
-    const startTags = (structDef.anchors?.startTags || []).join(', ');
     this._setLinearBadge(
       true,
       `${structDef.label || typeId} — Drag from start anchor`,
       true,
-      startTags ? `Start on building tagged: ${startTags}` : 'Click & drag to place'
+      'Hover a base building and drag'
     );
   }
 
@@ -263,7 +264,8 @@ export class WorkerPlacementController {
     this.linearPreviewGroup.visible = false;
   }
 
-  _findTeamAnchorNearMeters(xMeters, zMeters, requiredTags = [], excludeBuildingId = null) {
+  /** The team building near a point that can be a base for partial building `baseOfId` (any building when null). */
+  _findTeamAnchorNearMeters(xMeters, zMeters, baseOfId = null, excludeBuildingId = null) {
     const buildings = this.simBridge.getInterpolatedBuildings?.() || [];
     let best = null;
     let bestDist = Infinity;
@@ -272,7 +274,7 @@ export class WorkerPlacementController {
       if (!b || b.hp <= 0 || b.team !== 1) continue;
       if (excludeBuildingId && b.id === excludeBuildingId) continue;
       const bDef = this.buildingDefs[b.type];
-      if (requiredTags.length > 0 && !buildingMatchesAnyTag(bDef, requiredTags)) continue;
+      if (baseOfId && !canBeBaseOf(bDef, baseOfId)) continue;
       const snapR = Math.max(4.5, (b.footprintRadiusMeters || 3) + 2.5);
       const d = Math.hypot(b.x - xMeters, b.z - zMeters);
       if (d <= snapR && d < bestDist) {
@@ -330,7 +332,7 @@ export class WorkerPlacementController {
       if (!b || b.hp <= 0) continue;
       if (exemptIds && exemptIds.has(b.id)) continue;
       const bDef = this.buildingDefs[b.type];
-      const touchesNeighborSpan = Boolean(b.spanMeta) && buildingMatchesAnyTag(bDef, ['wall_anchor', 'bridge_pillar']);
+      const touchesNeighborSpan = Boolean(b.spanMeta) && getPartialBases(bDef).length > 0;
       const minSep = touchesNeighborSpan
         ? Math.max(2.0, (r + (b.footprintRadiusMeters || 3)) * 0.45)
         : r + (b.footprintRadiusMeters || 3) + 0.5;
@@ -344,16 +346,13 @@ export class WorkerPlacementController {
 
   _evaluateAndRenderLinearDragPreview(structDef, endXFx, endZFx) {
     this._clearLinearPreview();
-    const startTags = structDef.anchors?.startTags || [];
-    const endTags = structDef.anchors?.endTags || [];
-
     const startBld = this._linearStartAnchorId
       ? (this.simBridge.getInterpolatedBuildings?.() || []).find((b) => b.id === this._linearStartAnchorId && b.hp > 0)
       : null;
     const endBld = this._findTeamAnchorNearMeters(
       toFloat(endXFx),
       toFloat(endZFx),
-      endTags,
+      structDef.id,
       startBld?.id ?? null
     );
 
@@ -372,13 +371,13 @@ export class WorkerPlacementController {
     if (distFx < 3 * FX_ONE) {
       valid = false;
       reason = 'Drag distance too short';
-    } else if (startTags.length > 0 && !startBld) {
+    } else if (!startBld) {
       valid = false;
-      reason = `Must start on: ${startTags.join(', ')}`;
+      reason = 'Must start on a building that can be its base';
     } else if (structDef.mode === 'single') {
-      if (endTags.length > 0 && !endBld) {
+      if (!endBld) {
         valid = false;
-        reason = `Requires end anchor: ${endTags.join(', ')}`;
+        reason = 'Needs a base building at both ends';
       }
       const layout = computeSingleStretchLayoutFx({
         startXFx: sx,
@@ -391,12 +390,7 @@ export class WorkerPlacementController {
       stretchMeters = layout.stretchLengthMeters;
       slots = layout.slots.map((s) => ({ ...s }));
     } else {
-      const defAnchorId = structDef.anchors?.defaultAnchorBuildingId;
-      const defAnchorDef = defAnchorId ? this.buildingDefs[defAnchorId] : null;
-      if (!endBld && endTags.length > 0 && (!defAnchorDef || !buildingMatchesAnyTag(defAnchorDef, endTags))) {
-        valid = false;
-        reason = `Must end on: ${endTags.join(', ')}`;
-      }
+      // A free end gets a copy of the building the structure started from (it is always a base for it).
       const layout = computeStretchSpanLayoutFx({
         startXFx: sx,
         startZFx: sz,
@@ -601,6 +595,13 @@ export class WorkerPlacementController {
     return true;
   }
 
+  /** Build traits of the selected builder companies, so the menu only lists what at least one of them can build. */
+  _selectedBuilderTraitSets(workerIds) {
+    const types = this.formationPreview?.selection?.companyUnitTypes;
+    if (!types || !Array.isArray(workerIds) || workerIds.length === 0) return null;
+    return workerIds.map((cid) => unitBuildTraits(types.get(cid)));
+  }
+
   _syncWorkerSelectionState(eventPayload = null) {
     let workerIds = [];
     if (eventPayload && Array.isArray(eventPayload.workerCompanyIds)) {
@@ -610,6 +611,7 @@ export class WorkerPlacementController {
     }
 
     this._selectedWorkerCompanyIds = workerIds;
+    this.buildChainMenu.setBuilderTraits(this._selectedBuilderTraitSets(workerIds));
 
     if (workerIds.length > 0) {
       this.buildChainMenu.setVisible(true);
@@ -737,13 +739,12 @@ export class WorkerPlacementController {
         this._evaluateAndRenderLinearDragPreview(structDef, toFx(hit.x), toFx(hit.z));
         return true;
       }
-      const startTags = structDef.anchors?.startTags || [];
-      const snapAnchor = this._findTeamAnchorNearMeters(hit.x, hit.z, startTags);
-      if (startTags.length > 0) {
+      const snapAnchor = this._findTeamAnchorNearMeters(hit.x, hit.z, structDef.id);
+      {
         if (snapAnchor) {
           this._setLinearBadge(true, `${structDef.label} — Anchor: ${snapAnchor.name}`, true, 'Click & drag to stretch span');
         } else {
-          this._setLinearBadge(true, `${structDef.label}`, false, `Hover & drag from a building tagged: ${startTags.join(', ')}`);
+          this._setLinearBadge(true, `${structDef.label}`, false, 'Hover & drag from a building that can be its base');
         }
       }
       return false;
@@ -848,10 +849,9 @@ export class WorkerPlacementController {
         const structDef = this.linearStructureDefs[this.activeLinearStructureId];
         const hit = this.worldPicker.raycastTerrain(e);
         if (!structDef || !hit) return true;
-        const startTags = structDef.anchors?.startTags || [];
-        const startAnchor = this._findTeamAnchorNearMeters(hit.x, hit.z, startTags);
-        if (startTags.length > 0 && !startAnchor) {
-          this._setLinearBadge(true, `${structDef.label} — Invalid Start`, false, `Must start from: ${startTags.join(', ')}`);
+        const startAnchor = this._findTeamAnchorNearMeters(hit.x, hit.z, structDef.id);
+        if (!startAnchor) {
+          this._setLinearBadge(true, `${structDef.label} — Invalid Start`, false, 'Must start from a building that can be its base');
           return true;
         }
         this._isLinearDragging = true;

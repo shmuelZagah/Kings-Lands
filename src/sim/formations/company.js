@@ -18,6 +18,7 @@ import {
   transformLocalSlotToWorldFx,
   measureChokepointCorridorFx,
   unitRadiusFxOf,
+  unitMassOf,
   formationMinSpacingFx
 } from './formations.js';
 import { GROUND_PLAN_EXTRA_FX } from '../nav/obstacleField.js';
@@ -674,7 +675,8 @@ export class Company {
         astar,
         navGrid,
         radiusFx: ((unitRadiusFxOf(this.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0,
-        isCavalry: this.isCavalry
+        isCavalry: this.isCavalry,
+        mass: unitMassOf(this.unitType)
       });
       this.anchorNavLayer = compStartLayer;
       if (route && route.ok && Array.isArray(route.waypoints) && route.waypoints.length > 0) {
@@ -700,7 +702,7 @@ export class Company {
         this.anchorZFx,
         this.targetXFx,
         this.targetZFx,
-        { isCavalry: this.isCavalry, radiusFx: ((unitRadiusFxOf(this.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
+        { isCavalry: this.isCavalry, mass: unitMassOf(this.unitType), radiusFx: ((unitRadiusFxOf(this.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
       );
       if (this.pathWaypoints && this.pathWaypoints.unreachable && this.pathWaypoints.length > 0) {   // target out of reach for this body size: go to the closest reachable spot
         const end = this.pathWaypoints[this.pathWaypoints.length - 1];

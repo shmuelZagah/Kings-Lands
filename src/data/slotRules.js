@@ -19,12 +19,13 @@ export function isStructurePiece(def) {
   return Boolean(def?.structurePiece);
 }
 
-export function normalizeTags(tags) {
-  if (!Array.isArray(tags)) return [];
+/** Trimmed, de-duplicated list of ids (strings only). */
+export function normalizeIdList(list) {
+  if (!Array.isArray(list)) return [];
   const seen = new Set();
   const out = [];
-  for (let i = 0; i < tags.length; i++) {
-    const t = typeof tags[i] === 'string' ? tags[i].trim() : '';
+  for (let i = 0; i < list.length; i++) {
+    const t = typeof list[i] === 'string' ? list[i].trim() : '';
     if (!t || seen.has(t)) continue;
     seen.add(t);
     out.push(t);
@@ -32,17 +33,42 @@ export function normalizeTags(tags) {
   return out;
 }
 
-export function getBuildingTags(def) {
-  return normalizeTags(def?.tags);
+/**
+ * The global list of build traits (labels such as "builder" or "tall_builder"). A building lists the traits it
+ * REQUIRES (`buildRequirements`); a unit lists the traits it HAS (`buildTraits`). A unit builds a building when it
+ * has every trait that building requires.
+ */
+export function normalizeBuildTraits(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    const id = typeof raw === 'string' ? raw.trim() : typeof raw?.id === 'string' ? raw.id.trim() : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const name = typeof raw === 'object' && typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : id;
+    out.push({ id, name });
+  }
+  return out;
 }
 
-export function hasTag(def, tag) {
-  if (!tag || !Array.isArray(def?.tags)) return false;
-  const target = String(tag).trim();
-  for (let i = 0; i < def.tags.length; i++) {
-    if (typeof def.tags[i] === 'string' && def.tags[i].trim() === target) return true;
-  }
-  return false;
+/** True when a unit with `unitTraits` can build something that needs `requirements` (no requirements = anyone). */
+export function canBuildWithTraits(unitTraits, requirements) {
+  const need = normalizeIdList(requirements);
+  if (need.length === 0) return true;
+  const have = new Set(normalizeIdList(unitTraits));
+  return need.every((t) => have.has(t));
+}
+
+/** Partial buildings (fence, wall, bridge...) this building can be the base of. */
+export function getPartialBases(def) {
+  return normalizeIdList(def?.partialBases);
+}
+
+/** True when `def` declares itself a base for partial building `partialId`. */
+export function canBeBaseOf(def, partialId) {
+  if (!partialId) return false;
+  return getPartialBases(def).includes(String(partialId).trim());
 }
 
 export function normalizeSlotAllowedEntry(entry) {
@@ -54,6 +80,50 @@ export function normalizeSlotAllowedEntry(entry) {
     const s = entry.skinId.trim();
     if (s) out.skinId = s;
   }
+  if (entry.occupiesSegments !== undefined && entry.occupiesSegments !== null) {
+    const segs = Math.round(Number(entry.occupiesSegments));
+    if (Number.isFinite(segs) && segs >= 1) out.occupiesSegments = segs;
+  }
+  return out;
+}
+
+export const SINGLE_SLOT_ID = 'slots';
+
+/**
+ * Normalizes a building's slots into the single-set form:
+ *   { shape:'circle'|'onSpan', count?, radiusMeters?, allowed:[{buildingId, skinId?, occupiesSegments?}] }
+ * Legacy array-of-slots data is merged into one set (first slot's shape/count/radius win;
+ * a slot-level occupiesSegments is pushed down onto each of its allowed entries).
+ * Returns null when there is nothing to build.
+ */
+export function normalizeSlotSet(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const list = Array.isArray(raw) ? raw : [raw];
+  const first = list.find((x) => x && typeof x === 'object');
+  if (!first) return null;
+  const shape = first.shape === 'onSpan' ? 'onSpan' : 'circle';
+  const out = { shape };
+  if (shape === 'circle') {
+    out.count = Math.max(1, Math.round(Number(first.count) || 1));
+    const rad = Number(first.radiusMeters);
+    out.radiusMeters = Number.isFinite(rad) && rad > 0 ? Math.round(rad * 100) / 100 : 10;
+  }
+  const seen = new Set();
+  const allowed = [];
+  for (const slot of list) {
+    if (!slot || typeof slot !== 'object' || (slot.shape === 'onSpan' ? 'onSpan' : 'circle') !== shape) continue;
+    const slotSegs = Math.round(Number(slot.occupiesSegments));
+    for (const a of Array.isArray(slot.allowed) ? slot.allowed : []) {
+      const norm = normalizeSlotAllowedEntry(a);
+      if (!norm || seen.has(norm.buildingId)) continue;
+      if (norm.occupiesSegments === undefined && Number.isFinite(slotSegs) && slotSegs > 1) {
+        norm.occupiesSegments = slotSegs;
+      }
+      seen.add(norm.buildingId);
+      allowed.push(norm);
+    }
+  }
+  out.allowed = allowed;
   return out;
 }
 
@@ -104,8 +174,29 @@ export function normalizeSlots(slots) {
 }
 
 export function getBuildingSlots(def) {
-  if (!Array.isArray(def?.slots) || def.slots.length === 0) return [];
-  return def.slots.filter((s) => s && typeof s.id === 'string' && s.id.trim());
+  const raw = def?.slots;
+  if (!raw || typeof raw !== 'object') return [];
+  if (Array.isArray(raw)) {
+    return raw.filter((s) => s && typeof s.id === 'string' && s.id.trim());
+  }
+  const set = normalizeSlotSet(raw);
+  if (!set || set.allowed.length === 0) return [];
+  if (set.shape !== 'onSpan') return [{ id: SINGLE_SLOT_ID, ...set }];
+  // onSpan: group by how many segments the occupant replaces (1 -> 'slots', 2 -> 'slots_x2', ...)
+  const groups = new Map();
+  for (const a of set.allowed) {
+    const segs = Math.max(1, a.occupiesSegments | 0 || 1);
+    if (!groups.has(segs)) groups.set(segs, []);
+    groups.get(segs).push({ buildingId: a.buildingId, ...(a.skinId ? { skinId: a.skinId } : {}) });
+  }
+  return [...groups.keys()]
+    .sort((x, y) => x - y)
+    .map((segs) => ({
+      id: segs === 1 ? SINGLE_SLOT_ID : `${SINGLE_SLOT_ID}_x${segs}`,
+      shape: 'onSpan',
+      occupiesSegments: segs,
+      allowed: groups.get(segs)
+    }));
 }
 
 export function getCircleSlots(def) {
@@ -113,8 +204,14 @@ export function getCircleSlots(def) {
 }
 
 export function getSlotDef(def, slotId) {
-  if (!slotId || !Array.isArray(def?.slots)) return null;
-  return def.slots.find((s) => s && s.id === slotId) || null;
+  if (!slotId) return null;
+  return getBuildingSlots(def).find((s) => s.id === slotId) || null;
+}
+
+/** Segments an allowed entry occupies on a span (entry value, else slot value, else 1). */
+export function slotOccupiedSegments(slotDef, allowedEntry) {
+  const v = (allowedEntry?.occupiesSegments | 0) || (slotDef?.occupiesSegments | 0) || 1;
+  return Math.max(1, v);
 }
 
 export function getAllowedSlotEntry(def, slotId, buildingId) {
@@ -184,10 +281,10 @@ export function enumerateHostCircleSlotPositionsFx(hostXFx, hostZFx, hostFacingD
 }
 
 /**
- * Validates `tags`, `structurePiece`, and `slots` across all buildings in `buildingsMap`
+ * Validates `partialBases`, `buildRequirements`, `structurePiece`, and `slots` across all buildings in `buildingsMap`
  * against `buildingSkins`. Returns `Array<{ level, area, message, goto? }>`.
  */
-export function validateBuildingSlotsAndTags(buildingsMap = {}, buildingSkins = null) {
+export function validateBuildingSlotsAndPartials(buildingsMap = {}, buildingSkins = null) {
   const issues = [];
   const add = (level, message, building) =>
     issues.push({ level, area: 'cross-ref', message, ...(building ? { goto: { building } } : {}) });
@@ -199,34 +296,37 @@ export function validateBuildingSlotsAndTags(buildingsMap = {}, buildingSkins = 
       add('error', `Building "${bid}": structurePiece must be true or false`, bid);
     }
 
-    if (bDef.tags !== undefined) {
-      if (!Array.isArray(bDef.tags)) {
-        add('error', `Building "${bid}": tags must be an array of strings`, bid);
-      } else {
-        const seenTags = new Set();
-        for (let i = 0; i < bDef.tags.length; i++) {
-          const raw = bDef.tags[i];
-          if (typeof raw !== 'string' || !raw.trim()) {
-            add('error', `Building "${bid}": tags[${i}] must be a non-empty string`, bid);
-            continue;
-          }
-          const trimmed = raw.trim();
-          if (seenTags.has(trimmed)) {
-            add('warn', `Building "${bid}": duplicate tag "${trimmed}"`, bid);
-          }
-          seenTags.add(trimmed);
+    for (const field of ['partialBases', 'buildRequirements']) {
+      if (bDef[field] === undefined) continue;
+      if (!Array.isArray(bDef[field])) {
+        add('error', `Building "${bid}": ${field} must be an array of strings`, bid);
+        continue;
+      }
+      const seen = new Set();
+      for (let i = 0; i < bDef[field].length; i++) {
+        const raw = bDef[field][i];
+        if (typeof raw !== 'string' || !raw.trim()) {
+          add('error', `Building "${bid}": ${field}[${i}] must be a non-empty string`, bid);
+          continue;
         }
+        if (seen.has(raw.trim())) add('warn', `Building "${bid}": duplicate ${field} entry "${raw.trim()}"`, bid);
+        seen.add(raw.trim());
       }
     }
 
     if (bDef.slots !== undefined) {
-      if (!Array.isArray(bDef.slots)) {
-        add('error', `Building "${bid}": slots must be an array`, bid);
+      const slotList = Array.isArray(bDef.slots)
+        ? bDef.slots
+        : bDef.slots && typeof bDef.slots === 'object'
+          ? [{ id: SINGLE_SLOT_ID, ...bDef.slots }]
+          : null;
+      if (!slotList) {
+        add('error', `Building "${bid}": slots must be an object (or legacy array)`, bid);
         continue;
       }
       const seenSlotIds = new Set();
-      for (let sIdx = 0; sIdx < bDef.slots.length; sIdx++) {
-        const slot = bDef.slots[sIdx];
+      for (let sIdx = 0; sIdx < slotList.length; sIdx++) {
+        const slot = slotList[sIdx];
         if (!slot || typeof slot !== 'object') {
           add('error', `Building "${bid}": slots[${sIdx}] must be an object`, bid);
           continue;
@@ -288,6 +388,12 @@ export function validateBuildingSlotsAndTags(buildingsMap = {}, buildingSkins = 
             add('warn', `Building "${bid}" slot "${slotId || sIdx}": duplicate allowed building "${targetId}"`, bid);
           }
           seenAllowedIds.add(targetId);
+          if (entry.occupiesSegments !== undefined && entry.occupiesSegments !== null) {
+            const sg = Number(entry.occupiesSegments);
+            if (!Number.isInteger(sg) || sg < 1) {
+              add('error', `Building "${bid}" slot "${slotId || sIdx}": occupiesSegments for "${targetId}" must be an integer >= 1`, bid);
+            }
+          }
 
           if (entry.skinId !== undefined && entry.skinId !== null && entry.skinId !== '') {
             if (typeof entry.skinId !== 'string') {

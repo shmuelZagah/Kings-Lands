@@ -108,6 +108,11 @@ export function unitRadiusFxOf(unitType) {
   return Math.round(r * FX_ONE) | 0;
 }
 
+/** A unit's mass from its stats (0 = unknown). Used by bridge weight limits. */
+export function unitMassOf(unitType) {
+  return Math.max(0, Math.round(Number(simUnitStats()?.units?.[unitType]?.mass) || 0)) | 0;
+}
+
 /** Smallest centre-to-centre distance two units of this radius may be given: their two bodies plus an 8% gap. */
 export function formationMinSpacingFx(unitRadiusFx) {
   return unitRadiusFx > 0 ? Math.ceil((unitRadiusFx * 2 * 1080) / 1000) | 0 : 0;

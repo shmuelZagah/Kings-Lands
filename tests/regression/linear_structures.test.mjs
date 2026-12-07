@@ -84,13 +84,10 @@ test('linearStructureRules & dataRegistry: validation, warnings, circular refs, 
           hpScope: 'bogus_scope',
           collapseWhen: 'sometimes',
           anchors: {
-            startTags: ['unmatched_start_tag'],
-            endTags: ['wall_anchor'],
-            maxSpan: -5,
-            defaultAnchorBuildingId: 'ghost_anchor'
+            maxSpan: -5
           },
           parentId: 'bad_struct',
-          walkable: { layer: 'wallTop', overridesBlockers: [], accessTags: [], freeEntryAtEnds: false }
+          walkable: { layer: 'wallTop', overridesBlockers: [], freeEntryAtEnds: false }
         }
       }
     },
@@ -102,10 +99,9 @@ test('linearStructureRules & dataRegistry: validation, warnings, circular refs, 
   assert.match(text, /error:.*hpScope "bogus_scope" must be perSegment or shared/);
   assert.match(text, /error:.*collapseWhen "sometimes"/);
   assert.match(text, /error:.*anchors\.maxSpan must be > 0/);
-  assert.match(text, /error:.*unknown defaultAnchorBuildingId "ghost_anchor"/);
   assert.match(text, /error:.*circular self-reference/);
-  assert.match(text, /warn:.*tag "unmatched_start_tag".*not carried by any building/);
-  assert.match(text, /warn:.*wallTop has no accessTags/);
+  assert.match(text, /warn:.*no building declares itself a base for it/);
+  assert.match(text, /warn:.*walkable top, but no base building has accessPoints/);
 
   // Circular slot conversion reference detection
   const cyclicBuildings = {
@@ -115,13 +111,14 @@ test('linearStructureRules & dataRegistry: validation, warnings, circular refs, 
   const cycIssues = validateLinearStructures({ version: 1, types: {} }, cyclicBuildings);
   assert.ok(cycIssues.some((i) => i.level === 'error' && /Circular slot replacement reference/i.test(i.message)));
 
-  // Unused-tag warning succeeds save, while error fails save
+  // A partial building nobody can be a base for only warns (save succeeds), while an error fails the save
   const lsWarn = dataRegistry.getLinearStructures();
-  lsWarn.types.fence.anchors.startTags.push('rare_custom_tag');
+  lsWarn.types.orphan_fence = JSON.parse(JSON.stringify(lsWarn.types.fence));
+  lsWarn.types.orphan_fence.id = 'orphan_fence';
   const warnSave = dataRegistry.saveLinearStructures(lsWarn);
   assert.equal(warnSave.ok, true);
   const report = dataRegistry.getLastValidationReport();
-  assert.ok(report?.issues?.some((w) => w.level === 'warn' && w.message.includes('rare_custom_tag')));
+  assert.ok(report?.issues?.some((w) => w.level === 'warn' && w.message.includes('orphan_fence')));
 
   resetAll();
   const lsBad = dataRegistry.getLinearStructures();
@@ -132,7 +129,7 @@ test('linearStructureRules & dataRegistry: validation, warnings, circular refs, 
   const delPiece = dataRegistry.deleteBuilding('fence_segment');
   assert.equal(delPiece.ok, false);
   assert.match(delPiece.error, /referenced by/i);
-  assert.ok(findBuildingUsages('wall_tower', bMap, dataRegistry.getLinearStructures()).length >= 1);
+  assert.ok(findBuildingUsages('fence_segment', bMap, dataRegistry.getLinearStructures()).length >= 1);
 
   // hpScope: 'shared' validates cleanly & survives simSnapshot
   resetAll();
@@ -152,7 +149,7 @@ test('stretch anchor rules, auto-anchors every maxSpan, and starting wall from c
   const citadel = getTeamBuildings(gs, 1).find((b) => b.type === 'citadel');
   assert.ok(citadel);
 
-  // Cannot start fence on untagged ground or untagged building (house)
+  // Cannot start a fence on bare ground or on a building that is not a base for it (house)
   const house = gs.constructionSystem.createBuilding({
     type: 'house',
     team: 1,
@@ -172,7 +169,7 @@ test('stretch anchor rules, auto-anchors every maxSpan, and starting wall from c
     endZFx: 1800 * FX_ONE
   });
   assert.equal(badGround.valid, false);
-  assert.match(badGround.reason, /start from an anchor/i);
+  assert.match(badGround.reason, /start from a building that can be its base/i);
 
   const badHouse = gs.constructionSystem.validateLinearStructurePlacement({
     typeId: 'fence',
@@ -184,7 +181,7 @@ test('stretch anchor rules, auto-anchors every maxSpan, and starting wall from c
     startAnchorBuildingId: house.id
   });
   assert.equal(badHouse.valid, false);
-  assert.match(badHouse.reason, /required start tag/i);
+  assert.match(badHouse.reason, /cannot be a base for/i);
 
   // Place a guard_tower anchor and drag a 50m fence -> auto mid-anchors every 20m (`maxSpan: 20`)
   const towerStart = gs.constructionSystem.createBuilding({
@@ -249,7 +246,7 @@ test('stretch anchor rules, auto-anchors every maxSpan, and starting wall from c
   const bastionWatchtower = gs.constructionSystem.buildInSlot({
     team: 1,
     hostBuildingId: citadel.id,
-    slotId: 'bastion',
+    slotId: 'slots',
     slotIndex: 0,
     buildingType: 'watchtower',
     instantComplete: true,
@@ -326,7 +323,7 @@ test('onSpan slot conversions (tower & 2-seg gate atomically, NO refund), partia
       payload: {
         team: 1,
         hostBuildingId: seg0Id,
-        slotId: 'wall_tower_conversion',
+        slotId: 'slots',
         slotIndex: 0,
         buildingType: 'guard_tower',
         workerCompanyIds: []
@@ -345,7 +342,7 @@ test('onSpan slot conversions (tower & 2-seg gate atomically, NO refund), partia
       payload: {
         team: 1,
         hostBuildingId: seg0Id,
-        slotId: 'wall_tower_conversion',
+        slotId: 'slots',
         slotIndex: 0,
         buildingType: 'guard_tower',
         autoPickWorker: true
@@ -374,7 +371,7 @@ test('onSpan slot conversions (tower & 2-seg gate atomically, NO refund), partia
       payload: {
         team: 1,
         hostBuildingId: firstGateTarget,
-        slotId: 'wall_gate_conversion',
+        slotId: 'slots_x2',
         slotIndex: 0,
         buildingType: 'wall_gate',
         autoPickWorker: true

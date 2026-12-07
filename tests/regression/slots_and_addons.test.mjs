@@ -35,15 +35,16 @@ if (typeof globalThis.document === 'undefined') {
 }
 
 import {
-  normalizeTags,
-  hasTag,
+  normalizeIdList,
+  canBeBaseOf,
+  canBuildWithTraits,
   isStructurePiece,
   normalizeSlotDef,
   normalizeSlots,
   resolveSlotPositionFx,
   resolveSlotPositionMeters,
   resolveSlotSkinId,
-  validateBuildingSlotsAndTags
+  validateBuildingSlotsAndPartials
 } from '../../src/data/slotRules.js';
 import { dataRegistry } from '../../src/data/dataRegistry.js';
 import { FX_ONE } from '../../src/core/fx.js';
@@ -64,16 +65,20 @@ function getTeamBuildings(gs, team = 1) {
   return Array.from(gs.constructionSystem.buildings.values()).filter((b) => b && !b.isDestroyed && b.team === team);
 }
 
-test('slotRules: tag normalization, structurePiece helper, and slot position math', () => {
-  assert.deepEqual(normalizeTags([' wall_anchor ', 'wall_anchor', '', 42, 'gate']), ['wall_anchor', 'gate']);
-  assert.equal(hasTag({ tags: ['wall_anchor', 'stone'] }, ' wall_anchor '), true);
-  assert.equal(hasTag({ tags: ['wall_anchor'] }, 'wood'), false);
+test('slotRules: id lists, base/requirement helpers, structurePiece helper, and slot position math', () => {
+  assert.deepEqual(normalizeIdList([' fence ', 'fence', '', 42, 'gate']), ['fence', 'gate']);
+  assert.equal(canBeBaseOf({ partialBases: ['fence', 'bridge'] }, ' fence '), true);
+  assert.equal(canBeBaseOf({ partialBases: ['fence'] }, 'bridge'), false);
+  assert.equal(canBeBaseOf({}, 'fence'), false);
+  assert.equal(canBuildWithTraits(['builder'], ['builder']), true);
+  assert.equal(canBuildWithTraits(['builder'], ['builder', 'tall_builder']), false);
+  assert.equal(canBuildWithTraits([], []), true, 'no requirement = anyone');
   assert.equal(isStructurePiece({ structurePiece: true }), true);
   assert.equal(isStructurePiece({}), false);
 
   const norm = normalizeSlots([
-    { id: 'bastion', shape: 'circle', count: 6, radiusMeters: 10.5, allowed: [{ buildingId: 'watchtower', skinId: 'iron_skin' }, { buildingId: 'watchtower' }] },
-    { id: 'bastion', shape: 'circle', count: 2, radiusMeters: 5, allowed: [{ buildingId: 'house' }] }
+    { id: 'slots', shape: 'circle', count: 6, radiusMeters: 10.5, allowed: [{ buildingId: 'watchtower', skinId: 'iron_skin' }, { buildingId: 'watchtower' }] },
+    { id: 'slots', shape: 'circle', count: 2, radiusMeters: 5, allowed: [{ buildingId: 'house' }] }
   ]);
   assert.equal(norm.length, 1, 'duplicate slot ids are collapsed deterministically');
   assert.equal(norm[0].allowed.length, 1);
@@ -94,9 +99,9 @@ test('slotRules: tag normalization, structurePiece helper, and slot position mat
   assert.ok(Math.abs(rotated.x - 100) < 0.05 && Math.abs(rotated.z - 110) < 0.05, 'facing rotation rotates slot ring');
 });
 
-test('slotRules: validateBuildingSlotsAndTags rejects invalid configs and warns on duplicate tags', () => {
+test('slotRules: validateBuildingSlotsAndPartials rejects invalid configs and warns on duplicate bases', () => {
   const bMap = {
-    watchtower: { id: 'watchtower', tags: ['tower', 'tower'] },
+    watchtower: { id: 'watchtower', partialBases: ['fence', 'fence'] },
     citadel: {
       id: 'citadel',
       slots: [
@@ -107,9 +112,9 @@ test('slotRules: validateBuildingSlotsAndTags rejects invalid configs and warns 
     }
   };
   const skins = { watchtower: { active: 'default', items: { iron_v1: { label: 'Iron' } } } };
-  const issues = validateBuildingSlotsAndTags(bMap, skins);
+  const issues = validateBuildingSlotsAndPartials(bMap, skins);
   const msgText = issues.map((i) => `${i.level}:${i.message}`).join('\n');
-  assert.match(msgText, /warn:Building "watchtower": duplicate tag "tower"/);
+  assert.match(msgText, /warn:Building "watchtower": duplicate partialBases entry "fence"/);
   assert.match(msgText, /error:Building "citadel" slot "bad_target" references unknown building "ghost_tower"/);
   assert.match(msgText, /error:Building "citadel": duplicate slot id "bad_target"/);
   assert.match(msgText, /error:Building "citadel" slot "bad_target": circle count must be an integer >= 1/);
@@ -118,7 +123,7 @@ test('slotRules: validateBuildingSlotsAndTags rejects invalid configs and warns 
   assert.match(msgText, /error:Building "citadel" slot "bad_skin" references unknown skin "missing_skin" for building "watchtower"/);
 });
 
-test('dataRegistry: validates slots/tags/skins on save and persists through snapshot', () => {
+test('dataRegistry: validates slots/bases/skins on save and persists through snapshot', () => {
   resetAll();
   const skins = dataRegistry.getBuildingSkins();
   skins.watchtower = { active: 'default', items: { obsidian_guard: { label: 'Obsidian', root: { primitives: [] } } } };
@@ -138,22 +143,23 @@ test('dataRegistry: validates slots/tags/skins on save and persists through snap
   assert.equal(dataRegistry.saveBuildings(badSkin).ok, false, 'unknown skinId must fail validation');
 
   const good = dataRegistry.getBuildings();
-  good.buildings.house.tags = ['residential', 'slot_host'];
+  good.buildings.house.buildRequirements = ['builder'];
   good.buildings.house.slots = [
     { id: 'defense', label: 'Defense Ring', shape: 'circle', count: 2, radiusMeters: 9, allowed: [{ buildingId: 'watchtower', skinId: 'obsidian_guard' }] }
   ];
   good.buildings.watchtower.structurePiece = true;
-  good.buildings.watchtower.tags = ['wall_anchor', 'turret'];
+  good.buildings.watchtower.partialBases = ['fence'];
   const goodRes = dataRegistry.saveBuildings(good);
   assert.equal(goodRes.ok, true, `valid save should succeed: ${goodRes.error || ''}`);
 
   const reloaded = dataRegistry.getBuildings();
-  assert.deepEqual(reloaded.buildings.house.tags, ['residential', 'slot_host']);
-  assert.equal(reloaded.buildings.house.slots[0].allowed[0].skinId, 'obsidian_guard');
+  assert.deepEqual(reloaded.buildings.house.buildRequirements, ['builder']);
+  assert.equal(reloaded.buildings.house.slots.allowed[0].skinId, 'obsidian_guard');
   assert.equal(reloaded.buildings.watchtower.structurePiece, true);
 
   const snap = dataRegistry.getSimSnapshot();
-  assert.equal(snap.buildings.buildings.house.slots[0].id, 'defense');
+  assert.equal(snap.buildings.buildings.house.slots.count, 2);
+  assert.equal(snap.buildings.buildings.house.slots.id, undefined, 'legacy array migrated to a single id-less set');
   assert.equal(snap.buildings.buildings.watchtower.structurePiece, true);
   resetAll();
 });
@@ -162,13 +168,16 @@ test('shipped citadel uses generic bastion circle slots with zero legacy citadel
   resetAll();
   const defs = dataRegistry.getBuildings().buildings;
   assert.equal(defs.citadel_slot, undefined, 'legacy citadel_slot must be removed');
-  assert.ok(Array.isArray(defs.citadel.slots) && defs.citadel.slots.length === 1);
-  assert.equal(defs.citadel.slots[0].id, 'bastion');
-  assert.equal(defs.citadel.slots[0].shape, 'circle');
-  assert.equal(defs.citadel.slots[0].count, 6);
-  assert.equal(defs.citadel.slots[0].radiusMeters, 10.5);
+  assert.ok(defs.citadel.slots && !Array.isArray(defs.citadel.slots), 'single slot set, not an array');
+  assert.equal(defs.citadel.slots.id, undefined, 'no slot id in data');
+  assert.equal(defs.citadel.slots.shape, 'circle');
+  assert.equal(defs.citadel.slots.count, 6);
+  assert.equal(defs.citadel.slots.radiusMeters, 10.5);
+  const ws = defs.wall_segment.slots;
+  assert.equal(ws.shape, 'onSpan');
+  assert.equal(ws.allowed.find((a) => a.buildingId === 'wall_gate').occupiesSegments, 2);
   assert.deepEqual(
-    defs.citadel.slots[0].allowed.map((a) => a.buildingId),
+    defs.citadel.slots.allowed.map((a) => a.buildingId),
     ['watchtower', 'ballista_tower']
   );
 
@@ -179,7 +188,7 @@ test('shipped citadel uses generic bastion circle slots with zero legacy citadel
   assert.ok(citadel);
   const slots = gs.constructionSystem.getHostSlotsState(citadel.id);
   assert.equal(slots.length, 6);
-  assert.ok(slots.every((s) => s.occupantBuildingId === null && s.slotId === 'bastion'));
+  assert.ok(slots.every((s) => s.occupantBuildingId === null && s.slotId === 'slots'));
 });
 
 test('sim: BUILD_IN_SLOT builds add-on, replaces atomically with NO refund, and frees slot on demolish', () => {
@@ -204,7 +213,7 @@ test('sim: BUILD_IN_SLOT builds add-on, replaces atomically with NO refund, and 
       payload: {
         team: 1,
         hostBuildingId: citadel.id,
-        slotId: 'bastion',
+        slotId: 'slots',
         slotIndex: 0,
         buildingType: 'watchtower',
         autoPickWorker: true
@@ -212,11 +221,11 @@ test('sim: BUILD_IN_SLOT builds add-on, replaces atomically with NO refund, and 
     }
   ]);
 
-  const afterFirst = gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'bastion', 0);
+  const afterFirst = gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'slots', 0);
   assert.ok(afterFirst, 'watchtower should occupy slot 0');
   assert.equal(afterFirst.type, 'watchtower');
   assert.equal(afterFirst.slotMeta.hostBuildingId, citadel.id);
-  assert.equal(afterFirst.slotMeta.slotId, 'bastion');
+  assert.equal(afterFirst.slotMeta.slotId, 'slots');
   assert.equal(afterFirst.slotMeta.slotIndex, 0);
   assert.equal(ledger.coins, 5000 - (towerCost.coins || 0));
   assert.equal(ledger.wood, 5000 - (towerCost.wood || 0));
@@ -231,7 +240,7 @@ test('sim: BUILD_IN_SLOT builds add-on, replaces atomically with NO refund, and 
   // Snapshot exposes slotMeta & skinId
   const snap1 = gs.packSnapshot();
   const snapFirst = snap1.buildings.find((b) => b.id === afterFirst.id);
-  assert.deepEqual(snapFirst.slotMeta, { hostBuildingId: citadel.id, slotId: 'bastion', slotIndex: 0 });
+  assert.deepEqual(snapFirst.slotMeta, { hostBuildingId: citadel.id, slotId: 'slots', slotIndex: 0 });
 
   // Attempt unaffordable replacement -> atomic no-op (old occupant survives intact)
   const savedCoins = ledger.coins;
@@ -242,7 +251,7 @@ test('sim: BUILD_IN_SLOT builds add-on, replaces atomically with NO refund, and 
       payload: {
         team: 1,
         hostBuildingId: citadel.id,
-        slotId: 'bastion',
+        slotId: 'slots',
         slotIndex: 0,
         buildingType: 'ballista_tower',
         workerCompanyIds: []
@@ -250,7 +259,7 @@ test('sim: BUILD_IN_SLOT builds add-on, replaces atomically with NO refund, and 
     }
   ]);
   assert.equal(
-    gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'bastion', 0)?.id,
+    gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'slots', 0)?.id,
     afterFirst.id,
     'unaffordable replacement must be atomic and keep existing occupant'
   );
@@ -265,7 +274,7 @@ test('sim: BUILD_IN_SLOT builds add-on, replaces atomically with NO refund, and 
       payload: {
         team: 1,
         hostBuildingId: citadel.id,
-        slotId: 'bastion',
+        slotId: 'slots',
         slotIndex: 0,
         buildingType: 'ballista_tower',
         autoPickWorker: true
@@ -273,7 +282,7 @@ test('sim: BUILD_IN_SLOT builds add-on, replaces atomically with NO refund, and 
     }
   ]);
 
-  const afterReplace = gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'bastion', 0);
+  const afterReplace = gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'slots', 0);
   assert.ok(afterReplace, 'ballista_tower should replace watchtower in slot 0');
   assert.notEqual(afterReplace.id, afterFirst.id);
   assert.equal(afterReplace.type, 'ballista_tower');
@@ -295,7 +304,7 @@ test('sim: BUILD_IN_SLOT builds add-on, replaces atomically with NO refund, and 
       payload: {
         team: 1,
         hostBuildingId: citadel.id,
-        slotId: 'bastion',
+        slotId: 'slots',
         slotIndex: 0,
         buildingType: 'watchtower',
         workerCompanyIds: []
@@ -303,7 +312,7 @@ test('sim: BUILD_IN_SLOT builds add-on, replaces atomically with NO refund, and 
     }
   ]);
   assert.equal(
-    gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'bastion', 0)?.id,
+    gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'slots', 0)?.id,
     afterReplace.id,
     'unmet requirements replacement must not destroy existing occupant'
   );
@@ -313,7 +322,7 @@ test('sim: BUILD_IN_SLOT builds add-on, replaces atomically with NO refund, and 
   gs.processCommands([
     { type: CommandTypes.DEMOLISH_BUILDING, payload: { team: 1, buildingId: afterReplace.id } }
   ]);
-  assert.equal(gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'bastion', 0), null);
+  assert.equal(gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'slots', 0), null);
 });
 
 test('per-host skin selection: distinct hosts stamp distinct skinId in sim, snapshot, and BuildingModelFactory', () => {
@@ -329,7 +338,7 @@ test('per-host skin selection: distinct hosts stamp distinct skinId in sim, snap
   assert.equal(dataRegistry.saveBuildingSkins(skins).ok, true);
 
   const bData = dataRegistry.getBuildings();
-  bData.buildings.citadel.slots[0].allowed = [
+  bData.buildings.citadel.slots.allowed = [
     { buildingId: 'watchtower', skinId: 'obsidian_tower' },
     { buildingId: 'ballista_tower' }
   ];
@@ -358,16 +367,16 @@ test('per-host skin selection: distinct hosts stamp distinct skinId in sim, snap
   gs.processCommands([
     {
       type: CommandTypes.BUILD_IN_SLOT,
-      payload: { team: 1, hostBuildingId: citadel.id, slotId: 'bastion', slotIndex: 1, buildingType: 'watchtower', workerCompanyIds: [] }
+      payload: { team: 1, hostBuildingId: citadel.id, slotId: 'slots', slotIndex: 1, buildingType: 'watchtower', workerCompanyIds: [] }
     },
     {
       type: CommandTypes.BUILD_IN_SLOT,
-      payload: { team: 1, hostBuildingId: house.id, slotId: 'yard_tower', slotIndex: 0, buildingType: 'watchtower', workerCompanyIds: [] }
+      payload: { team: 1, hostBuildingId: house.id, slotId: 'slots', slotIndex: 0, buildingType: 'watchtower', workerCompanyIds: [] }
     }
   ]);
 
-  const onCitadel = gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'bastion', 1);
-  const onHouse = gs.constructionSystem.getSlotOccupantBuilding(house.id, 'yard_tower', 0);
+  const onCitadel = gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'slots', 1);
+  const onHouse = gs.constructionSystem.getSlotOccupantBuilding(house.id, 'slots', 0);
   assert.equal(onCitadel.skinId, 'obsidian_tower');
   assert.equal(onHouse.skinId, 'golden_tower');
 
@@ -395,7 +404,7 @@ test('sim determinism and save/load round trip preserve slot occupants, skinId, 
   assert.equal(dataRegistry.saveBuildingSkins(skins).ok, true);
 
   const bData = dataRegistry.getBuildings();
-  bData.buildings.citadel.slots[0].allowed = [
+  bData.buildings.citadel.slots.allowed = [
     { buildingId: 'watchtower', skinId: 'royal_watch' },
     { buildingId: 'ballista_tower' }
   ];
@@ -413,7 +422,7 @@ test('sim determinism and save/load round trip preserve slot occupants, skinId, 
     gs.stepTick([
       {
         type: CommandTypes.BUILD_IN_SLOT,
-        payload: { team: 1, hostBuildingId: citadel.id, slotId: 'bastion', slotIndex: 2, buildingType: 'watchtower', autoPickWorker: true }
+        payload: { team: 1, hostBuildingId: citadel.id, slotId: 'slots', slotIndex: 2, buildingType: 'watchtower', autoPickWorker: true }
       }
     ]);
     for (let t = 0; t < 20; t++) gs.stepTick([]);
@@ -431,21 +440,39 @@ test('sim determinism and save/load round trip preserve slot occupants, skinId, 
   assert.equal(restored.computeStateHash() | 0, runA.hash, 'imported save state hash must match');
 
   const citadelRestored = getTeamBuildings(restored, 1).find((b) => b.type === 'citadel');
-  const occRestored = restored.constructionSystem.getSlotOccupantBuilding(citadelRestored.id, 'bastion', 2);
+  const occRestored = restored.constructionSystem.getSlotOccupantBuilding(citadelRestored.id, 'slots', 2);
   assert.ok(occRestored);
   assert.equal(occRestored.skinId, 'royal_watch');
-  assert.deepEqual(occRestored.slotMeta, { hostBuildingId: citadelRestored.id, slotId: 'bastion', slotIndex: 2 });
+  assert.deepEqual(occRestored.slotMeta, { hostBuildingId: citadelRestored.id, slotId: 'slots', slotIndex: 2 });
 
   // Post-load slot replacement works cleanly without refund
   restored.processCommands([
     {
       type: CommandTypes.BUILD_IN_SLOT,
-      payload: { team: 1, hostBuildingId: citadelRestored.id, slotId: 'bastion', slotIndex: 2, buildingType: 'ballista_tower', autoPickWorker: true }
+      payload: { team: 1, hostBuildingId: citadelRestored.id, slotId: 'slots', slotIndex: 2, buildingType: 'ballista_tower', autoPickWorker: true }
     }
   ]);
-  const replaced = restored.constructionSystem.getSlotOccupantBuilding(citadelRestored.id, 'bastion', 2);
+  const replaced = restored.constructionSystem.getSlotOccupantBuilding(citadelRestored.id, 'slots', 2);
   assert.equal(replaced.type, 'ballista_tower');
   assert.equal(occRestored.isDestroyed, true);
 
   resetAll();
+});
+
+test('slot add-ons build themselves with no workers (workers only speed them up)', () => {
+  resetAll();
+  const gs = new GameState({ ...engineConfig, simSnapshot: dataRegistry.getSimSnapshot() });
+  const citadel = getTeamBuildings(gs, 1).find((b) => b.type === 'citadel');
+  const ledger = gs.economySystem.getTeamLedger(1);
+  Object.assign(ledger, { coins: 9000, wood: 9000, stone: 9000, iron: 9000 });
+  // The AI-free, worker-free order: no workerCompanyIds and no autoPickWorker.
+  gs.processCommands([
+    { type: CommandTypes.BUILD_IN_SLOT, payload: { team: 1, hostBuildingId: citadel.id, slotId: 'slots', slotIndex: 3, buildingType: 'watchtower', workerCompanyIds: [] } }
+  ]);
+  const occ = gs.constructionSystem.getSlotOccupantBuilding(citadel.id, 'slots', 3);
+  assert.ok(occ, 'add-on placed without any worker');
+  assert.equal(occ.isCompleted, false);
+  const need = Math.ceil(occ.totalWorkPermille / 250) + 5;
+  for (let i = 0; i < need && !occ.isCompleted; i++) gs.stepTick([]);
+  assert.equal(occ.isCompleted, true, 'finished by itself');
 });

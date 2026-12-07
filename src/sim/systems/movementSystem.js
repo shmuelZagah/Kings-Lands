@@ -12,7 +12,7 @@ import {
   fxAtan2,
   fxHypot
 } from '../../core/fx.js';
-import { FormationTypes, unitRadiusFxOf } from '../formations/formations.js';
+import { FormationTypes, unitRadiusFxOf, unitMassOf } from '../formations/formations.js';
 import { GROUND_PLAN_EXTRA_FX } from '../nav/obstacleField.js';
 import { isOnBridgeFx } from '../nav/grid.js';
 import { CompanyOrderType, SlotConstraints } from '../formations/company.js';
@@ -523,7 +523,8 @@ export class MovementSystem {
     const prof = this.getPhysicsProfile(ent);
     const planRadiusFx = ((prof.radiusFx | 0) + GROUND_PLAN_EXTRA_FX) | 0;
     const navVer = sng ? (sng._builtVersion | 0) : 0;
-    const cacheKey = `${stx}:${stz}:${gtx}:${gtz}:${prof.isCavalry ? 1 : 0}:${planRadiusFx}:${startLayer}:${goalLayer}:${navVer}:${ent.team | 0}`;
+    const entMass = prof.mass | 0;
+    const cacheKey = `${stx}:${stz}:${gtx}:${gtz}:${prof.isCavalry ? 1 : 0}:${entMass}:${planRadiusFx}:${startLayer}:${goalLayer}:${navVer}:${ent.team | 0}`;
 
     if (this._tickRouteCache && this._tickRouteCache.has(cacheKey)) {
       const cached = this._tickRouteCache.get(cacheKey);
@@ -564,6 +565,7 @@ export class MovementSystem {
         navGrid: this.navGrid,
         radiusFx: planRadiusFx,
         isCavalry: prof.isCavalry,
+        mass: entMass,
         maxIterations: 16384
       });
       waypoints = route.waypoints || [{ xFx: ent.x, zFx: ent.z, navLayer: startLayer }];
@@ -577,6 +579,7 @@ export class MovementSystem {
     } else {
       waypoints = this.astar.findPath(ent.x, ent.z, targetXFx, targetZFx, {
         isCavalry: prof.isCavalry,
+        mass: entMass,
         radiusFx: planRadiusFx,
         maxIterations: 16384
       });
@@ -966,7 +969,7 @@ export class MovementSystem {
               comp.anchorZFx,
               comp.targetXFx,
               comp.targetZFx,
-              { isCavalry: comp.isCavalry, radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
+              { isCavalry: comp.isCavalry, mass: unitMassOf(comp.unitType), radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
             );
             comp.pathIndex = 0;
             this._clampCompanyToReach(comp);
@@ -1005,7 +1008,7 @@ export class MovementSystem {
             if (comp.anchorStallCount === 1 && Array.isArray(wps) && comp.pathIndex < wps.length - 1) {
               comp.pathIndex = (comp.pathIndex + 1) | 0;
             } else {
-              comp.pathWaypoints = this.astar.findPath(comp.anchorXFx, comp.anchorZFx, comp.targetXFx, comp.targetZFx, { isCavalry: comp.isCavalry, radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 });
+              comp.pathWaypoints = this.astar.findPath(comp.anchorXFx, comp.anchorZFx, comp.targetXFx, comp.targetZFx, { isCavalry: comp.isCavalry, mass: unitMassOf(comp.unitType), radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 });
               comp.pathIndex = 0;
               this._clampCompanyToReach(comp);
               if (comp.anchorStallCount > 6) {
@@ -1036,7 +1039,8 @@ export class MovementSystem {
           astar: this.astar,
           navGrid: this.navGrid,
           radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0,
-          isCavalry: comp.isCavalry
+          isCavalry: comp.isCavalry,
+          mass: unitMassOf(comp.unitType)
         });
         comp._routeNavVer = curNavVer;
         if (replanned.ok && replanned.waypoints.length > 0) {
@@ -1131,7 +1135,7 @@ export class MovementSystem {
               comp.anchorZFx,
               comp.targetXFx,
               comp.targetZFx,
-              { isCavalry: comp.isCavalry, radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
+              { isCavalry: comp.isCavalry, mass: unitMassOf(comp.unitType), radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
             );
             comp.pathIndex = 0;
           }

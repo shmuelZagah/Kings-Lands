@@ -15,7 +15,7 @@
 
 import { grantedActions, lockedHand, loadoutsOf, asLoadout, HAND_SOCKETS, weaponTypeOf } from './weaponRules.js';
 import { validateParts } from '../../data/buildingParts.js';
-import { validateBuildingSlotsAndTags } from '../../data/slotRules.js';
+import { validateBuildingSlotsAndPartials } from '../../data/slotRules.js';
 import { validateLinearStructures } from '../../data/linearStructureRules.js';
 import { ACTION_CLIPS, ATTACK_CLIPS, MOVE_CLIPS, baseOfClip, getCombatBase, getLocomotionBase, isAttackClip, isMoveClip, resolveClip, stripVariantSuffix } from './clipResolver.js';
 
@@ -495,7 +495,7 @@ export function validateCrossReferences({
 
   // 7. building tags, structurePiece, add-on slots, accessPoints & linear structures
   if (buildings && Object.keys(bMap).length > 0) {
-    for (const si of validateBuildingSlotsAndTags(bMap, buildingSkins)) {
+    for (const si of validateBuildingSlotsAndPartials(bMap, buildingSkins)) {
       add(si.level, si.area, si.message, si.goto);
     }
     for (const li of validateLinearStructures(linearStructures, bMap)) {

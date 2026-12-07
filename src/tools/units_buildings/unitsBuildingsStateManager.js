@@ -946,7 +946,7 @@ export class UnitsBuildingsStateManager {
       id: cleanId,
       name: name?.trim() || `New Building ${Object.keys(buildingsMap).length + 1}`,
       isCustom: true,
-      buildableByWorker: true,
+      buildRequirements: ['builder'],
       isResourceDropoff: false,
       cost: { coins: 100, wood: 60, stone: 0, iron: 0 },
       description: '',
@@ -1328,7 +1328,6 @@ export class UnitsBuildingsStateManager {
     const bMap = this.buildingsData?.buildings || {};
     const bIds = Object.keys(bMap);
     const defaultSeg = bMap.wall_segment ? 'wall_segment' : (bMap.fence_segment ? 'fence_segment' : (bIds[0] || ''));
-    const defaultAnc = bMap.wall_tower ? 'wall_tower' : (bMap.guard_tower ? 'guard_tower' : (bIds[0] || ''));
     const baseLabel = String(label || 'New Structure').trim() || 'New Structure';
     const rawSlug = baseLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'structure';
     let id = rawSlug;
@@ -1343,15 +1342,10 @@ export class UnitsBuildingsStateManager {
       segmentBuildingId: defaultSeg,
       segmentLength: 5,
       hpScope: 'perSegment',
-      anchors: {
-        startTags: ['wall_anchor'],
-        endTags: ['wall_anchor'],
-        maxSpan: 25,
-        defaultAnchorBuildingId: defaultAnc
-      },
+      anchors: { maxSpan: 25 },
       collapseWhen: 'never',
       walkable: null,
-      whoCanBuild: 'worker'
+      buildRequirements: ['builder']
     };
     const res = this.saveAll();
     if (!res?.ok) {

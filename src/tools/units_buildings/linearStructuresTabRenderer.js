@@ -3,7 +3,7 @@
  * (src/tools/units_buildings/linearStructuresTabRenderer.js)
  *
  * Dark-slate Tailwind editor for data-driven linear structures (`linearStructures.json`)
- * and quick building tag assignment. Tooltips (`data-tip`) only, 100% English.
+ * (called "Partial Buildings" in the lab). Tooltips (`data-tip`) only, 100% English.
  */
 
 import {
@@ -11,7 +11,7 @@ import {
   LINEAR_HP_SCOPES,
   COLLAPSE_WHEN_MODES,
   WALKABLE_LAYERS,
-  collectAllBuildingTags
+  listBaseBuildingIds
 } from '../../data/linearStructureRules.js';
 
 function esc(val) {
@@ -135,16 +135,11 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
 
   const bMap = stateManager.buildingsData?.buildings || {};
   const allBuildings = Object.values(bMap).filter(Boolean);
-  const allTags = Array.from(collectAllBuildingTags(bMap)).sort();
-  const anchors = st.anchors || { startTags: [], endTags: [], maxSpan: 25, defaultAnchorBuildingId: '' };
+  const anchors = st.anchors || { maxSpan: 25 };
   const walkable = st.walkable || null;
-  const tagEditBid =
-    (tagTargetBuildingId && bMap[tagTargetBuildingId] ? tagTargetBuildingId : null) ||
-    (anchors.defaultAnchorBuildingId && bMap[anchors.defaultAnchorBuildingId] ? anchors.defaultAnchorBuildingId : null) ||
-    (st.segmentBuildingId && bMap[st.segmentBuildingId] ? st.segmentBuildingId : null) ||
-    allBuildings[0]?.id ||
-    '';
-  const tagTargetBld = tagEditBid ? bMap[tagEditBid] : null;
+  const baseIds = listBaseBuildingIds(st.id, bMap);
+  const traits = Array.isArray(stateManager.buildingsData?.buildTraits) ? stateManager.buildingsData.buildTraits : [];
+  const reqSet = new Set(Array.isArray(st.buildRequirements) ? st.buildRequirements : []);
   const effectiveMaxLen = st.maxLength ?? anchors.maxSpan ?? 25;
   const buildTimeSec = st.buildTimeTicks ? Math.round((st.buildTimeTicks / 20) * 10) / 10 : '';
 
@@ -233,24 +228,18 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
       <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
         <span class="text-xs font-black text-emerald-300">Anchors & Max Span</span>
         <div class="grid grid-cols-2 gap-2">
-          <label class="flex flex-col gap-0.5" data-tip="Building auto-placed at ends or every maxSpan along a dragged line.">
-            <span class="text-[10px] font-semibold text-slate-400">Default Anchor</span>
-            <select data-ls-anchor-select="defaultAnchorBuildingId" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
-              ${buildingOptionsHtml(anchors.defaultAnchorBuildingId, st.mode === 'single')}
-            </select>
-          </label>
           <label class="flex flex-col gap-0.5" data-tip="Maximum distance (m) between auto-placed anchors along the drag line.">
             <span class="text-[10px] font-semibold text-slate-400">Max Span (m)</span>
             <input type="number" data-ls-anchor-num="maxSpan" value="${anchors.maxSpan ?? 25}" step="1" min="1" max="200" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
           </label>
         </div>
-        <div class="flex flex-col gap-1" data-tip="Buildings carrying any start tag may anchor the start of this span.">
-          <span class="text-[10px] font-semibold text-slate-400">Start Anchor Tags</span>
-          ${renderTagChipList(anchors.startTags, 'ls-del-anchor-tag="startTags" data-ls-tag-val', 'e.g. wall_anchor', 'ls-add-anchor-tag="startTags" data-ls-tag-input="ub-ls-start-tag-input', 'ub-ls-start-tag-input', allTags)}
-        </div>
-        <div class="flex flex-col gap-1" data-tip="Buildings carrying any end tag may anchor the end of this span.">
-          <span class="text-[10px] font-semibold text-slate-400">End Anchor Tags</span>
-          ${renderTagChipList(anchors.endTags, 'ls-del-anchor-tag="endTags" data-ls-tag-val', 'e.g. wall_anchor', 'ls-add-anchor-tag="endTags" data-ls-tag-input="ub-ls-end-tag-input', 'ub-ls-end-tag-input', allTags)}
+        <div class="flex flex-col gap-1" data-tip="Buildings that tick this partial building under 'Base for partial buildings' (Buildings tab). It starts and ends at their centre; a free end gets a copy of the building it started from.">
+          <span class="text-[10px] font-semibold text-slate-400">Built from (bases)</span>
+          <div class="flex flex-wrap gap-1">${
+            baseIds.length
+              ? baseIds.map((bid) => `<span class="inline-flex items-center rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-200">${esc(bMap[bid]?.name || bid)}</span>`).join('')
+              : '<span class="text-[10px] text-slate-500">No building is a base for it yet</span>'
+          }</div>
         </div>
       </div>
 
@@ -282,10 +271,7 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
                 <span class="text-[10px] font-semibold text-slate-400">Overrides Blockers</span>
                 ${renderTagChipList(walkable.overridesBlockers, 'ls-del-walkable-tag="overridesBlockers" data-ls-tag-val', 'e.g. water', 'ls-add-walkable-tag="overridesBlockers" data-ls-tag-input="ub-ls-ov-tag-input', 'ub-ls-ov-tag-input', ['water'])}
               </div>
-              <div class="flex flex-col gap-1" data-tip="Building tags that provide accessPoints between ground and this layer.">
-                <span class="text-[10px] font-semibold text-slate-400">Access Tags</span>
-                ${renderTagChipList(walkable.accessTags, 'ls-del-walkable-tag="accessTags" data-ls-tag-val', 'e.g. wall_access', 'ls-add-walkable-tag="accessTags" data-ls-tag-input="ub-ls-acc-tag-input', 'ub-ls-acc-tag-input', allTags)}
-              </div>
+              <div class="text-[10px] text-slate-500" data-tip="Staircases are buildings with accessPoints that are a base for this partial building.">Access: base buildings that have accessPoints (a stairs tower).</div>
             `
             : '<span class="text-[10px] text-slate-500">Units cannot walk on top of this structure.</span>'
         }
@@ -293,14 +279,15 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
 
       <!-- Cost Override & Builder Rules -->
       <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
-        <span class="text-xs font-black text-amber-200">Builder & Piece Cost Override</span>
+        <span class="text-xs font-black text-amber-200">Builders & Piece Cost Override</span>
+        <div class="flex flex-col gap-1" data-tip="A unit can build this only if it has every ticked trait (set on the unit). No ticks = any builder.">
+          <span class="text-[10px] font-semibold text-slate-400">Build requirements</span>
+          <div class="flex flex-wrap gap-1">${traits.length ? traits.map((t) => `<label class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 cursor-pointer"><input type="checkbox" data-ls-req="${esc(t.id)}" ${reqSet.has(t.id) ? 'checked' : ''} class="accent-amber-400" />${esc(t.name || t.id)}</label>`).join('') : '<span class="text-[10px] text-slate-500">No build traits yet (add one in the Buildings tab)</span>'}</div>
+        </div>
         <div class="grid grid-cols-2 gap-2">
-          <label class="flex flex-col gap-0.5" data-tip="Who may construct pieces of this structure.">
-            <span class="text-[10px] font-semibold text-slate-400">Who Can Build</span>
-            <select data-ls-select="whoCanBuild" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
-              <option value="worker" ${(st.whoCanBuild || 'worker') === 'worker' ? 'selected' : ''}>worker</option>
-              <option value="none" ${st.whoCanBuild === 'none' ? 'selected' : ''}>none</option>
-            </select>
+          <label class="flex flex-col gap-0.5" data-tip="Heaviest single unit (mass) the structure carries. 0 or empty = no limit. Bridges only.">
+            <span class="text-[10px] font-semibold text-slate-400">Max Unit Mass</span>
+            <input type="number" data-ls-opt-num="maxUnitMass" value="${st.maxUnitMass ?? ''}" placeholder="No limit" step="10" min="0" max="5000" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
           </label>
           <label class="flex flex-col gap-0.5" data-tip="Optional build time override per segment in seconds (leave empty to use building default).">
             <span class="text-[10px] font-semibold text-slate-400">Build Time Override (s)</span>
@@ -319,36 +306,6 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
         </div>
       </div>
 
-      <!-- Quick Building Tag Editor -->
-      <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2" data-tip="Assign or inspect tags directly on any building.">
-        <span class="text-xs font-black text-slate-200">Building Tag Editor</span>
-        <select id="ub-ls-tag-bld-select" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
-          ${buildingOptionsHtml(tagEditBid, false)}
-        </select>
-        ${
-          tagTargetBld
-            ? `<div class="flex flex-wrap gap-1">
-                ${
-                  Array.isArray(tagTargetBld.tags) && tagTargetBld.tags.length
-                    ? tagTargetBld.tags
-                        .map(
-                          (t) => `<span class="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-200 mono">${esc(t)}<button type="button" data-ls-bld-del-tag="${esc(t)}" class="text-rose-400 hover:text-rose-200 cursor-pointer font-black leading-none">×</button></span>`
-                        )
-                        .join('')
-                    : '<span class="text-[10px] text-slate-500">No tags on selected building</span>'
-                }
-              </div>
-              <div class="flex items-center gap-1.5">
-                <input type="text" id="ub-ls-bld-tag-input" placeholder="e.g. wall_anchor" class="flex-1 rounded bg-slate-900 border border-slate-700 focus:border-amber-400 px-2 py-1 text-xs font-bold text-slate-100 mono outline-none" />
-                <button type="button" id="ub-ls-btn-add-bld-tag" class="rounded bg-emerald-600 hover:bg-emerald-500 px-2 py-1 text-[11px] font-black text-slate-950 cursor-pointer">+ Tag</button>
-              </div>
-              <label class="flex items-center gap-1.5 cursor-pointer pt-0.5">
-                <input type="checkbox" id="ub-ls-bld-piece-chk" ${tagTargetBld.structurePiece ? 'checked' : ''} class="accent-sky-400" />
-                <span class="text-[10px] font-bold text-sky-300">structurePiece (hidden from normal build menu)</span>
-              </label>`
-            : ''
-        }
-      </div>
     </div>
   `;
 }

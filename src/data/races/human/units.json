@@ -14137,6 +14137,9 @@
       "isRanged": false,
       "isSiege": false,
       "isWorker": true,
+      "buildTraits": [
+        "builder"
+      ],
       "squadSize": 3,
       "popCost": 3,
       "cost": {

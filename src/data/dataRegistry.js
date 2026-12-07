@@ -27,6 +27,7 @@ import { defaultBuildingsData } from './defaults.js';
 import { defaultBuildingVisuals } from './defaults.js';
 import { defaultHeroesData, defaultEngineConfig, defaultWeaponTypes, defaultLinearStructures } from './defaults.js';
 import { normalizeAccessPoints, normalizeLinearStructuresData, findBuildingUsages } from './linearStructureRules.js';
+import { normalizeIdList, normalizeBuildTraits, normalizeSlotSet } from './slotRules.js';
 import { sanitizeUnitsData, registerDefaultUnitsVisuals } from '../tools/studio/clipEditing.js';
 import { restow, loadoutsOf, MAIN_LOADOUT, weaponTypeOf } from '../tools/studio/weaponRules.js';
 import { getEquipmentCombatBase } from '../tools/studio/clipResolver.js';
@@ -414,6 +415,7 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
   if (!buildings.buildings) buildings.buildings = {};
   buildings.buildingCategories = normalizeCategories(buildings.buildingCategories);
   buildings.upgrades = normalizeUpgrades(buildings.upgrades);
+  buildings.buildTraits = normalizeBuildTraits(buildings.buildTraits);
   if (!buildingVisuals.animations) buildingVisuals.animations = { keyframes: {}, procedural: {} };
   if (!heroes.heroes) heroes.heroes = {};
 
@@ -492,22 +494,20 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
 
   for (const bDef of Object.values(buildings.buildings)) {
     if (!bDef || typeof bDef !== 'object') continue;
-    if (Array.isArray(bDef.tags)) {
-      const cleanedTags = [];
-      const seenT = new Set();
-      for (const rawT of bDef.tags) {
-        const t = typeof rawT === 'string' ? rawT.trim() : '';
-        if (t && !seenT.has(t)) {
-          seenT.add(t);
-          cleanedTags.push(t);
-        }
-      }
-      if (cleanedTags.length) bDef.tags = cleanedTags;
-      else delete bDef.tags;
+    // Retired fields (the old tag system and the worker flag) are dropped from every saved bundle.
+    delete bDef.tags;
+    delete bDef.buildableByWorker;
+    for (const field of ['partialBases', 'buildRequirements']) {
+      if (!Array.isArray(bDef[field])) continue;
+      const cleaned = normalizeIdList(bDef[field]);
+      if (cleaned.length) bDef[field] = cleaned;
+      else delete bDef[field];
     }
     if (bDef.structurePiece === false) delete bDef.structurePiece;
-    if (Array.isArray(bDef.slots) && bDef.slots.length === 0) {
-      delete bDef.slots;
+    if (bDef.slots !== undefined) {
+      const set = normalizeSlotSet(bDef.slots);
+      if (set && set.allowed.length) bDef.slots = set;
+      else delete bDef.slots;
     }
     if (Array.isArray(bDef.accessPoints)) {
       if (bDef.accessPoints.length === 0) delete bDef.accessPoints;
@@ -671,6 +671,7 @@ function buildOverridesPayload(bundle) {
   if (!stableEqual(bld.economy, bbld.economy)) bOv.economy = deepClone(bld.economy);
   if (!stableEqual(bld.buildingCategories || [], bbld.buildingCategories || [])) bOv.buildingCategories = deepClone(bld.buildingCategories || []);
   if (!stableEqual(bld.upgrades || [], bbld.upgrades || [])) bOv.upgrades = deepClone(bld.upgrades || []);
+  if (!stableEqual(bld.buildTraits || [], bbld.buildTraits || [])) bOv.buildTraits = deepClone(bld.buildTraits || []);
   if (Object.keys(bOv).length) overrides.buildings = bOv;
 
   // 4. buildingVisuals overrides
@@ -840,6 +841,7 @@ function hydrateBundleFromOverrides(pack) {
     if (bOv.economy) bundle.buildings.economy = deepClone(bOv.economy);
     if (Array.isArray(bOv.buildingCategories)) bundle.buildings.buildingCategories = deepClone(bOv.buildingCategories);
     if (Array.isArray(bOv.upgrades)) bundle.buildings.upgrades = deepClone(bOv.upgrades);
+    if (Array.isArray(bOv.buildTraits)) bundle.buildings.buildTraits = deepClone(bOv.buildTraits);
   }
   cleanLegacyBuildingFields(bundle.buildings);
 

@@ -22,6 +22,12 @@ const engineConfig = dataRegistry.getEngineConfig();
 
 export const SAME_TYPE_SELECT_RADIUS_METERS = 65;
 
+/** Build traits of a unit type (from its stats). */
+export function unitBuildTraits(unitType) {
+  const t = dataRegistry.getUnitStats()?.units?.[unitType]?.buildTraits;
+  return Array.isArray(t) ? t : [];
+}
+
 export class UnitSelectionController {
   constructor({ domElement, camera, simBridge, eventBus, worldPicker }) {
     this.domElement = domElement;
@@ -162,7 +168,8 @@ export class UnitSelectionController {
     for (const cid of this.selectedCompanyIds) {
       const comp = friendly.get(cid);
       const uType = comp ? comp.unitType : this.companyUnitTypes.get(cid);
-      if (uType === 'worker') {
+      // any unit with a build trait can place buildings (the trait list decides what, see slotRules.canBuildWithTraits)
+      if (unitBuildTraits(uType).length > 0) {
         workerIds.push(cid);
       }
     }

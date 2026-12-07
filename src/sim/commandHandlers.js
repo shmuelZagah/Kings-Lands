@@ -3,6 +3,7 @@ import { FX_ONE, fxClamp, fxHypot } from '../core/fx.js';
 import { CommandTypes } from '../core/commandBus.js';
 import { FormationTypes } from './formations/formations.js';
 import { CompanyOrderType } from './formations/company.js';
+import { pickBuilders } from './builderTraits.js';
 
 export function resolveTargetCompanies(gameState, team, companyIds) {
   const selected = [];
@@ -505,30 +506,23 @@ export function processSimCommands(gameState, commands) {
       const placeTeam = (payload.team | 0) || 1;
       // buildings the team must already own (data: building.requires) - enforced here so no client or AI can skip it
       if (placeDef && unmetRequirements(placeDef, gameState.constructionSystem.buildings.values(), placeTeam, gameState.constructionSystem.buildingDefs).length) continue;
+      const workerCompanyIds = pickBuilders(gameState, placeTeam, payload.workerCompanyIds, placeDef?.buildRequirements, false);
+      if (workerCompanyIds === null) continue;
       gameState.constructionSystem.createBuilding({
         type: payload.buildingType,
         team: (payload.team | 0) || 1,
         xFx: payload.xFx | 0,
         zFx: payload.zFx | 0,
         facingDir: payload.facingDir !== undefined ? payload.facingDir | 0 : null,
-        workerCompanyIds: payload.workerCompanyIds || [],
+        workerCompanyIds,
         queueBuild: Boolean(payload.queue),
         instantComplete: false,
         gameState
       });
     } else if (type === CommandTypes.PLACE_LINEAR_STRUCTURE) {
       const targetTeam = (payload.team | 0) || 1;
-      let workerCompanyIds = Array.isArray(payload.workerCompanyIds) ? payload.workerCompanyIds : [];
-      if (workerCompanyIds.length === 0 && payload.autoPickWorker) {
-        const teamWorkers = [];
-        for (const comp of gameState.companies.values()) {
-          if (comp && comp.team === targetTeam && comp.unitType === 'worker' && comp.memberIds.length > 0) {
-            teamWorkers.push(comp.id | 0);
-          }
-        }
-        teamWorkers.sort((a, b) => a - b);
-        workerCompanyIds = teamWorkers;
-      }
+      const workerCompanyIds = pickBuilders(gameState, targetTeam, payload.workerCompanyIds, gameState.constructionSystem.linearStructureDefs?.[payload.typeId]?.buildRequirements, Boolean(payload.autoPickWorker));
+      if (workerCompanyIds === null) continue;
       gameState.constructionSystem.placeLinearStructure({
         typeId: payload.typeId,
         team: targetTeam,
@@ -546,17 +540,8 @@ export function processSimCommands(gameState, commands) {
       });
     } else if (type === CommandTypes.REBUILD_SPAN_GAP) {
       const targetTeam = (payload.team | 0) || 1;
-      let workerCompanyIds = Array.isArray(payload.workerCompanyIds) ? payload.workerCompanyIds : [];
-      if (workerCompanyIds.length === 0 && payload.autoPickWorker) {
-        const teamWorkers = [];
-        for (const comp of gameState.companies.values()) {
-          if (comp && comp.team === targetTeam && comp.unitType === 'worker' && comp.memberIds.length > 0) {
-            teamWorkers.push(comp.id | 0);
-          }
-        }
-        teamWorkers.sort((a, b) => a - b);
-        workerCompanyIds = teamWorkers;
-      }
+      const workerCompanyIds = pickBuilders(gameState, targetTeam, payload.workerCompanyIds, gameState.constructionSystem.linearStructureDefs?.[gameState.constructionSystem.linearSpans.get(payload.spanId | 0)?.typeId]?.buildRequirements, Boolean(payload.autoPickWorker));
+      if (workerCompanyIds === null) continue;
       gameState.constructionSystem.rebuildSpanGap({
         team: targetTeam,
         spanId: payload.spanId | 0,
@@ -570,17 +555,8 @@ export function processSimCommands(gameState, commands) {
       const slotTeam = (payload.team | 0) || 1;
       const targetDef = gameState.constructionSystem.buildingDefs?.[payload.buildingType];
       if (targetDef && unmetRequirements(targetDef, gameState.constructionSystem.buildings.values(), slotTeam, gameState.constructionSystem.buildingDefs).length) continue;
-      let workerCompanyIds = Array.isArray(payload.workerCompanyIds) ? payload.workerCompanyIds : [];
-      if (workerCompanyIds.length === 0 && payload.autoPickWorker) {
-        const teamWorkers = [];
-        for (const comp of gameState.companies.values()) {
-          if (comp && comp.team === slotTeam && comp.unitType === 'worker' && comp.memberIds.length > 0) {
-            teamWorkers.push(comp.id | 0);
-          }
-        }
-        teamWorkers.sort((a, b) => a - b);
-        workerCompanyIds = teamWorkers;
-      }
+      const workerCompanyIds = pickBuilders(gameState, slotTeam, payload.workerCompanyIds, gameState.constructionSystem.buildingDefs?.[payload.buildingType]?.buildRequirements, Boolean(payload.autoPickWorker));
+      if (workerCompanyIds === null) continue;
       gameState.constructionSystem.buildInSlot({
         team: slotTeam,
         hostBuildingId: payload.hostBuildingId | 0,

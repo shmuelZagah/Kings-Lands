@@ -3,7 +3,7 @@
  *
  * Shared pure helpers for data-driven linear structures (walls, fences, bridges, future spans):
  *  - Normalization of structure type defs & building accessPoints
- *  - Cross-reference, tag, numeric bound, enum & circular-reference validation
+ *  - Cross-reference, base/requirement, numeric bound, enum & circular-reference validation
  *  - Deterministic fixed-point stretch & single-piece clamping layout calculation
  *  - Contiguous `onSpan` slot segment matching & building delete-protection queries
  *
@@ -13,7 +13,9 @@
  */
 
 import { FX_ONE, ANGLE_MASK, mulDiv, fxAtan2, fxHypot } from '../core/fx.js';
-import { normalizeTags, hasTag } from './slotRules.js';
+import { normalizeIdList, canBeBaseOf, getBuildingSlots } from './slotRules.js';
+
+export { canBeBaseOf };
 
 export const LINEAR_STRUCTURE_MODES = Object.freeze(['stretch', 'single']);
 export const LINEAR_HP_SCOPES = Object.freeze(['perSegment', 'shared']);
@@ -52,8 +54,7 @@ export function normalizeWalkableConfig(w) {
   const layer = w.layer === 'wallTop' ? 'wallTop' : 'ground';
   return {
     layer,
-    overridesBlockers: normalizeTags(w.overridesBlockers),
-    accessTags: normalizeTags(w.accessTags),
+    overridesBlockers: normalizeIdList(w.overridesBlockers),
     freeEntryAtEnds: Boolean(w.freeEntryAtEnds)
   };
 }
@@ -103,11 +104,7 @@ export function normalizeLinearStructureType(raw, fallbackId = '') {
     segmentLength,
     hpScope,
     anchors: {
-      startTags: normalizeTags(anchorsRaw.startTags),
-      endTags: normalizeTags(anchorsRaw.endTags),
-      maxSpan,
-      defaultAnchorBuildingId:
-        typeof anchorsRaw.defaultAnchorBuildingId === 'string' ? anchorsRaw.defaultAnchorBuildingId.trim() : ''
+      maxSpan
     },
     collapseWhen,
     walkable: raw.walkable ? normalizeWalkableConfig(raw.walkable) : null
@@ -119,9 +116,10 @@ export function normalizeLinearStructureType(raw, fallbackId = '') {
     const bt = Math.round(Number(raw.buildTimeTicks));
     if (Number.isFinite(bt) && bt > 0) out.buildTimeTicks = bt;
   }
-  if (typeof raw.whoCanBuild === 'string' && raw.whoCanBuild.trim()) {
-    out.whoCanBuild = raw.whoCanBuild.trim();
-  }
+  const requirements = normalizeIdList(raw.buildRequirements);
+  if (requirements.length) out.buildRequirements = requirements;
+  const loadRaw = Number(raw.maxUnitMass);
+  if (Number.isFinite(loadRaw) && loadRaw > 0) out.maxUnitMass = Math.round(loadRaw);
   return out;
 }
 
@@ -138,31 +136,13 @@ export function normalizeLinearStructuresData(data) {
   };
 }
 
-/**
- * Returns every tag carried by at least one building in `buildingsMap`.
- */
-export function collectAllBuildingTags(buildingsMap = {}) {
-  const tags = new Set();
-  for (const bDef of Object.values(buildingsMap || {})) {
-    if (!bDef || typeof bDef !== 'object' || !Array.isArray(bDef.tags)) continue;
-    for (const raw of bDef.tags) {
-      if (typeof raw === 'string' && raw.trim()) tags.add(raw.trim());
-    }
+/** Ids of every building that declares itself a base for partial building `partialId`. */
+export function listBaseBuildingIds(partialId, buildingsMap = {}) {
+  const out = [];
+  for (const [bid, bDef] of Object.entries(buildingsMap || {})) {
+    if (canBeBaseOf(bDef, partialId)) out.push(bid);
   }
-  return tags;
-}
-
-/**
- * True when `buildingDef` carries at least one tag from `requiredTags`.
- * Empty `requiredTags` imposes no tag restriction and returns `true`.
- */
-export function buildingMatchesAnyTag(buildingDef, requiredTags) {
-  if (!Array.isArray(requiredTags) || requiredTags.length === 0) return true;
-  if (!buildingDef) return false;
-  for (let i = 0; i < requiredTags.length; i++) {
-    if (hasTag(buildingDef, requiredTags[i])) return true;
-  }
-  return false;
+  return out.sort();
 }
 
 /**
@@ -178,8 +158,8 @@ export function findSlotCircularReferences(buildingsMap = {}) {
     state.set(bid, 1);
     stack.push(bid);
     const bDef = buildingsMap[bid];
-    if (bDef && Array.isArray(bDef.slots)) {
-      for (const slot of bDef.slots) {
+    if (bDef) {
+      for (const slot of getBuildingSlots(bDef)) {
         for (const entry of slot?.allowed || []) {
           const targetId = typeof entry?.buildingId === 'string' ? entry.buildingId.trim() : '';
           if (!targetId || !buildingsMap[targetId]) continue;
@@ -216,16 +196,13 @@ export function findBuildingUsages(buildingId, buildingsMap = {}, linearStructur
     if (st.segmentBuildingId === target) {
       usages.push(`Linear Structure "${st.label || sid}" (segment piece)`);
     }
-    if (st.anchors?.defaultAnchorBuildingId === target) {
-      usages.push(`Linear Structure "${st.label || sid}" (default anchor)`);
-    }
   }
 
   for (const [hostId, bDef] of Object.entries(buildingsMap || {})) {
-    if (!bDef || !Array.isArray(bDef.slots)) continue;
-    for (const slot of bDef.slots) {
+    if (!bDef) continue;
+    for (const slot of getBuildingSlots(bDef)) {
       if ((slot?.allowed || []).some((a) => a?.buildingId === target)) {
-        usages.push(`Building "${bDef.name || hostId}" slot "${slot.label || slot.id}"`);
+        usages.push(`Building "${bDef.name || hostId}" slots`);
       }
     }
   }
@@ -243,8 +220,6 @@ export function validateLinearStructures(linearStructuresData = null, buildingsM
     issues.push({ level, area: 'cross-ref', message, ...(goto ? { goto } : {}) });
 
   const bMap = buildingsMap || {};
-  const allBuildingTags = collectAllBuildingTags(bMap);
-  const referencedTags = new Set();
 
   // 1. Validate building accessPoints
   for (const [bid, bDef] of Object.entries(bMap)) {
@@ -330,31 +305,9 @@ export function validateLinearStructures(linearStructuresData = null, buildingsM
         add('error', `Linear structure "${tid}": anchors.maxSpan must be > 0`, goto);
       }
 
-      const defAnchorBid = typeof anchors.defaultAnchorBuildingId === 'string' ? anchors.defaultAnchorBuildingId.trim() : '';
-      if (!defAnchorBid) {
-        if (st.mode === 'stretch') {
-          add('error', `Linear structure "${tid}": anchors.defaultAnchorBuildingId is required in stretch mode`, goto);
-        }
-      } else if (!bMap[defAnchorBid]) {
-        add('error', `Linear structure "${tid}": unknown defaultAnchorBuildingId "${defAnchorBid}"`, goto);
-      }
-
-      for (const field of ['startTags', 'endTags']) {
-        if (anchors[field] !== undefined && !Array.isArray(anchors[field])) {
-          add('error', `Linear structure "${tid}": anchors.${field} must be an array`, goto);
-          continue;
-        }
-        for (const rawTag of anchors[field] || []) {
-          const tag = typeof rawTag === 'string' ? rawTag.trim() : '';
-          if (!tag) {
-            add('error', `Linear structure "${tid}": anchors.${field} contains empty tag`, goto);
-            continue;
-          }
-          referencedTags.add(tag);
-          if (!allBuildingTags.has(tag)) {
-            add('warn', `Linear structure "${tid}": tag "${tag}" in anchors.${field} is not carried by any building`, goto);
-          }
-        }
+      const bases = listBaseBuildingIds(tid, bMap);
+      if (bases.length === 0) {
+        add('warn', `Partial building "${tid}": no building declares itself a base for it (nothing can start it)`, goto);
       }
     }
 
@@ -372,20 +325,13 @@ export function validateLinearStructures(linearStructuresData = null, buildingsM
         if (!WALKABLE_LAYERS.includes(st.walkable.layer)) {
           add('error', `Linear structure "${tid}": walkable.layer "${st.walkable.layer}" must be ground or wallTop`, goto);
         }
-        for (const rawTag of st.walkable.accessTags || []) {
-          const tag = typeof rawTag === 'string' ? rawTag.trim() : '';
-          if (!tag) continue;
-          referencedTags.add(tag);
-          if (!allBuildingTags.has(tag)) {
-            add('warn', `Linear structure "${tid}": walkable accessTag "${tag}" is not carried by any building`, goto);
+        if (st.walkable.layer === 'wallTop' && !st.walkable.freeEntryAtEnds) {
+          const hasAccess = listBaseBuildingIds(tid, bMap).some(
+            (bid) => Array.isArray(bMap[bid]?.accessPoints) && bMap[bid].accessPoints.length > 0
+          );
+          if (!hasAccess) {
+            add('warn', `Partial building "${tid}": walkable top, but no base building has accessPoints and free entry at the ends is off (unreachable)`, goto);
           }
-        }
-        if (
-          st.walkable.layer === 'wallTop' &&
-          !st.walkable.freeEntryAtEnds &&
-          (!Array.isArray(st.walkable.accessTags) || st.walkable.accessTags.length === 0)
-        ) {
-          add('warn', `Linear structure "${tid}": wallTop has no accessTags and freeEntryAtEnds=false (unreachable)`, goto);
         }
       }
     }
@@ -440,7 +386,7 @@ export function resolvePieceCostAndTime(structDef, buildingDef) {
 
 /**
  * Deterministic fixed-point stretch span layout along the line `(startXFx, startZFx) -> (endXFx, endZFx)`.
- * Places auto-anchors of `defaultAnchorBuildingId` every `maxSpan` meters measured from the last anchor,
+ * Places auto-anchors of the start base building type every `maxSpan` meters measured from the last anchor,
  * and fills each sub-span between anchors with `segmentBuildingId` segments.
  *
  * Returns `{ facingDir, totalDistFx, anchorPositionsFx, slots }`:
@@ -472,8 +418,9 @@ export function computeStretchSpanLayoutFx({
   }
 
   const segBid = structDef.segmentBuildingId;
-  const defAnchorBid = structDef.anchors?.defaultAnchorBuildingId || segBid;
-  const startBid = startAnchorBuildingId || defAnchorBid;
+  // The building the structure was started from is the default base for every free end / in-between support.
+  const defAnchorBid = startAnchorBuildingId || segBid;
+  const startBid = defAnchorBid;
   const endBid = endAnchorBuildingId || defAnchorBid;
 
   const segDef = buildingsMap[segBid] || {};

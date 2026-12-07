@@ -162,7 +162,6 @@
     "citadel": {
       "id": "citadel",
       "name": "Citadel (HQ)",
-      "buildableByWorker": true,
       "isResourceDropoff": true,
       "cost": {
         "coins": 1000,
@@ -263,28 +262,26 @@
           "elevationRangeBonus": 6
         }
       ],
-      "slots": [
-        {
-          "id": "bastion",
-          "label": "Defense Ring",
-          "shape": "circle",
-          "count": 6,
-          "radiusMeters": 10.5,
-          "allowed": [
-            {
-              "buildingId": "watchtower"
-            },
-            {
-              "buildingId": "ballista_tower"
-            }
-          ]
-        }
+      "slots": {
+        "shape": "circle",
+        "count": 6,
+        "radiusMeters": 10.5,
+        "allowed": [
+          {
+            "buildingId": "watchtower"
+          },
+          {
+            "buildingId": "ballista_tower"
+          }
+        ]
+      },
+      "buildRequirements": [
+        "builder"
       ]
     },
     "gathering_camp": {
       "id": "gathering_camp",
       "name": "Gathering Camp",
-      "buildableByWorker": true,
       "isResourceDropoff": true,
       "cost": {
         "coins": 150,
@@ -400,12 +397,14 @@
           "volleyCount": 1,
           "elevationRangeBonus": 6
         }
+      ],
+      "buildRequirements": [
+        "builder"
       ]
     },
     "house": {
       "id": "house",
       "name": "House",
-      "buildableByWorker": true,
       "isResourceDropoff": false,
       "cost": {
         "coins": 100,
@@ -429,12 +428,14 @@
       ],
       "options": [],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "buildRequirements": [
+        "builder"
+      ]
     },
     "barracks": {
       "id": "barracks",
       "name": "Barracks",
-      "buildableByWorker": true,
       "isResourceDropoff": false,
       "cost": {
         "coins": 300,
@@ -551,12 +552,14 @@
           "volleyCount": 1,
           "elevationRangeBonus": 6
         }
+      ],
+      "buildRequirements": [
+        "builder"
       ]
     },
     "archery_range": {
       "id": "archery_range",
       "name": "Archery Range",
-      "buildableByWorker": true,
       "isResourceDropoff": false,
       "cost": {
         "coins": 250,
@@ -673,12 +676,14 @@
           "volleyCount": 1,
           "elevationRangeBonus": 6
         }
+      ],
+      "buildRequirements": [
+        "builder"
       ]
     },
     "stables": {
       "id": "stables",
       "name": "Stables",
-      "buildableByWorker": true,
       "isResourceDropoff": false,
       "cost": {
         "coins": 400,
@@ -795,12 +800,14 @@
           "volleyCount": 1,
           "elevationRangeBonus": 6
         }
+      ],
+      "buildRequirements": [
+        "builder"
       ]
     },
     "siege_works": {
       "id": "siege_works",
       "name": "Siege Works",
-      "buildableByWorker": true,
       "isResourceDropoff": false,
       "cost": {
         "coins": 500,
@@ -932,12 +939,14 @@
           "volleyCount": 1,
           "elevationRangeBonus": 6
         }
+      ],
+      "buildRequirements": [
+        "builder"
       ]
     },
     "blacksmith": {
       "id": "blacksmith",
       "name": "Blacksmith",
-      "buildableByWorker": true,
       "isResourceDropoff": false,
       "cost": {
         "coins": 300,
@@ -1080,15 +1089,14 @@
           "volleyCount": 1,
           "elevationRangeBonus": 6
         }
+      ],
+      "buildRequirements": [
+        "builder"
       ]
     },
     "watchtower": {
       "id": "watchtower",
       "name": "Watchtower",
-      "buildableByWorker": true,
-      "tags": [
-        "wall_anchor"
-      ],
       "isResourceDropoff": false,
       "cost": {
         "coins": 150,
@@ -1144,12 +1152,18 @@
           "volleyCount": 1,
           "elevationRangeBonus": 6
         }
+      ],
+      "partialBases": [
+        "fence",
+        "walkable_wall"
+      ],
+      "buildRequirements": [
+        "builder"
       ]
     },
     "ballista_tower": {
       "id": "ballista_tower",
       "name": "Ballista Tower",
-      "buildableByWorker": true,
       "isResourceDropoff": false,
       "cost": {
         "coins": 250,
@@ -1206,12 +1220,14 @@
           "volleyCount": 1,
           "elevationRangeBonus": 6
         }
+      ],
+      "buildRequirements": [
+        "builder"
       ]
     },
     "infirmary": {
       "id": "infirmary",
       "name": "Healing Well",
-      "buildableByWorker": true,
       "isResourceDropoff": false,
       "cost": {
         "coins": 250,
@@ -1245,12 +1261,14 @@
           "outOfCombatDelaySec": 3,
           "reinforceIntervalTicks": 70
         }
+      ],
+      "buildRequirements": [
+        "builder"
       ]
     },
     "banner_house": {
       "id": "banner_house",
       "name": "Arcane Sanctum Pillar",
-      "buildableByWorker": true,
       "isResourceDropoff": false,
       "cost": {
         "coins": 300,
@@ -1283,15 +1301,14 @@
           "defensePercent": 20,
           "rangePercent": 0
         }
+      ],
+      "buildRequirements": [
+        "builder"
       ]
     },
     "guard_tower": {
       "id": "guard_tower",
       "name": "Guard Tower",
-      "buildableByWorker": true,
-      "tags": [
-        "wall_anchor"
-      ],
       "isResourceDropoff": false,
       "cost": {
         "coins": 90,
@@ -1349,12 +1366,18 @@
           "volleyCount": 1,
           "elevationRangeBonus": 4
         }
+      ],
+      "partialBases": [
+        "fence",
+        "walkable_wall"
+      ],
+      "buildRequirements": [
+        "builder"
       ]
     },
     "fence_segment": {
       "id": "fence_segment",
       "name": "Fence Segment",
-      "buildableByWorker": true,
       "structurePiece": true,
       "isResourceDropoff": false,
       "cost": {
@@ -1385,10 +1408,6 @@
     "wall_tower": {
       "id": "wall_tower",
       "name": "Wall Tower",
-      "buildableByWorker": true,
-      "tags": [
-        "wall_anchor"
-      ],
       "walkableTop": true,
       "topHeightMeters": 4.2,
       "isResourceDropoff": false,
@@ -1415,16 +1434,19 @@
       ],
       "options": [],
       "arrowProtectionPermille": 750,
-      "meleeProtectionPermille": 450
+      "meleeProtectionPermille": 450,
+      "partialBases": [
+        "fence",
+        "walkable_wall"
+      ],
+      "buildRequirements": [
+        "builder"
+      ]
     },
     "wall_segment": {
       "id": "wall_segment",
       "name": "Stone Wall Segment",
-      "buildableByWorker": true,
       "structurePiece": true,
-      "tags": [
-        "wall_anchor"
-      ],
       "walkableTop": true,
       "topHeightMeters": 4.2,
       "isResourceDropoff": false,
@@ -1452,38 +1474,29 @@
       "options": [],
       "arrowProtectionPermille": 800,
       "meleeProtectionPermille": 500,
-      "slots": [
-        {
-          "id": "wall_tower_conversion",
-          "label": "Tower Conversion",
-          "shape": "onSpan",
-          "occupiesSegments": 1,
-          "allowed": [
-            {
-              "buildingId": "guard_tower"
-            },
-            {
-              "buildingId": "ballista_tower"
-            }
-          ]
-        },
-        {
-          "id": "wall_gate_conversion",
-          "label": "Gate Conversion",
-          "shape": "onSpan",
-          "occupiesSegments": 2,
-          "allowed": [
-            {
-              "buildingId": "wall_gate"
-            }
-          ]
-        }
+      "slots": {
+        "shape": "onSpan",
+        "allowed": [
+          {
+            "buildingId": "guard_tower"
+          },
+          {
+            "buildingId": "ballista_tower"
+          },
+          {
+            "buildingId": "wall_gate",
+            "occupiesSegments": 2
+          }
+        ]
+      },
+      "partialBases": [
+        "fence",
+        "walkable_wall"
       ]
     },
     "wall_gate": {
       "id": "wall_gate",
       "name": "Wall Gatehouse",
-      "buildableByWorker": true,
       "structurePiece": true,
       "passable": true,
       "isGate": true,
@@ -1518,11 +1531,6 @@
     "stairs_tower": {
       "id": "stairs_tower",
       "name": "Stairs Tower",
-      "buildableByWorker": true,
-      "tags": [
-        "wall_access",
-        "wall_anchor"
-      ],
       "walkableTop": true,
       "topHeightMeters": 4.2,
       "isResourceDropoff": false,
@@ -1562,15 +1570,18 @@
           ],
           "layer": "wallTop"
         }
+      ],
+      "partialBases": [
+        "fence",
+        "walkable_wall"
+      ],
+      "buildRequirements": [
+        "builder"
       ]
     },
     "bridge_pillar": {
       "id": "bridge_pillar",
       "name": "Bridge Pillar",
-      "buildableByWorker": true,
-      "tags": [
-        "bridge_pillar"
-      ],
       "isResourceDropoff": false,
       "cost": {
         "coins": 80,
@@ -1580,6 +1591,7 @@
       },
       "description": "Masonry abutment pillar that anchors stone bridges on riverbanks.",
       "footprintRadiusMeters": 2.5,
+      "passable": true,
       "footprintLength": 5,
       "footprintWidth": 5,
       "buildTimeTicks": 550,
@@ -1595,12 +1607,17 @@
       ],
       "options": [],
       "arrowProtectionPermille": 750,
-      "meleeProtectionPermille": 450
+      "meleeProtectionPermille": 450,
+      "partialBases": [
+        "stone_bridge"
+      ],
+      "buildRequirements": [
+        "builder"
+      ]
     },
     "bridge_segment": {
       "id": "bridge_segment",
       "name": "Bridge Deck",
-      "buildableByWorker": true,
       "structurePiece": true,
       "walkableDeck": true,
       "deckHeightMeters": 1.6,
@@ -1630,5 +1647,11 @@
       "arrowProtectionPermille": 750,
       "meleeProtectionPermille": 450
     }
-  }
+  },
+  "buildTraits": [
+    {
+      "id": "builder",
+      "name": "Builder"
+    }
+  ]
 }

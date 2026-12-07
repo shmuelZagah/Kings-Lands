@@ -120,7 +120,13 @@ export class AStar {
 
   _walk(tx, tz) {
     if (!this.grid.isPathWalkable(tx, tz, this._r)) return false;
-    return this._bMask[this.grid.getTileIndex(tx, tz)] === 0;
+    const ti = this.grid.getTileIndex(tx, tz);
+    // a bridge only carries units up to its mass limit (the walker's heaviest member mass is `_mass`; 0 = unknown/no check)
+    if (this._mass > 0) {
+      const lim = this.grid.bridgeMassLimit[ti];
+      if (lim > 0 && this._mass > lim) return false;
+    }
+    return this._bMask[ti] === 0;
   }
 
   /** True if `(tx, tz)` AND all 4 cardinal neighbors are walkable (safe clearance away from walls/river edges). */
@@ -371,6 +377,7 @@ export class AStar {
     const smoothPath = options.smooth !== false;
     // body radius of the walker (fx, incl. its margin): hitbox gaps narrower than this are closed for it
     this._r = options.radiusFx > 0 ? options.radiusFx | 0 : this.grid.defaultPlanRadiusFx;
+    this._mass = options.mass > 0 ? options.mass | 0 : 0;
 
     const rawStartTx = this.grid.worldFxToTileX(startFxX);
     const rawStartTz = this.grid.worldFxToTileZ(startFxZ);
