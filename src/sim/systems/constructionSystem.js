@@ -17,6 +17,7 @@ import {
   resolvePieceCostAndTime
 } from '../../data/linearStructureRules.js';
 import { unmetRequirements } from '../../data/buildingRules.js';
+import { applyAnchorOverlapToLinearSlots } from '../linearOverlapHelper.js';
 import { getActiveCustomMapState } from "../../tools/map_editor/mapStateManager.js";
 import {
   FX_ONE,
@@ -663,11 +664,17 @@ export class ConstructionSystem {
     // A partial building starts at (and, for a single piece, ends at) buildings that declare themselves a base for it.
     const startBld = this._findAnchorBuildingAtPoint(t, startXFx, startZFx, startAnchorBuildingId);
     if (!startBld) {
-      return { valid: false, reason: `${structDef.label || typeId} must start from a building that can be its base` };
+      const msg = structDef.mode === 'single'
+        ? `Both ends must be built before placing ${structDef.label || typeId}`
+        : `${structDef.label || typeId} must start from a building that can be its base`;
+      return { valid: false, reason: msg };
     }
     const startDef = this.buildingDefs?.[startBld.type];
     if (!canBeBaseOf(startDef, typeId)) {
       return { valid: false, reason: `${startBld.name} cannot be a base for ${structDef.label || typeId}` };
+    }
+    if (structDef.mode === 'single' && !startBld.isCompleted) {
+      return { valid: false, reason: `Both ${structDef.label || typeId} ends must be fully built first` };
     }
 
     const endBld = this._findAnchorBuildingAtPoint(t, endXFx, endZFx, endAnchorBuildingId, startBld?.id ?? null);
@@ -676,8 +683,11 @@ export class ConstructionSystem {
       if (!canBeBaseOf(endDef, typeId)) {
         return { valid: false, reason: `${endBld.name} cannot be a base for ${structDef.label || typeId}` };
       }
+      if (structDef.mode === 'single' && !endBld.isCompleted) {
+        return { valid: false, reason: `Both ${structDef.label || typeId} ends must be fully built first` };
+      }
     } else if (structDef.mode === 'single') {
-      return { valid: false, reason: `${structDef.label || typeId} needs an existing base at both ends` };
+      return { valid: false, reason: `Both ${structDef.label || typeId} ends must exist and be built first` };
     } else if (!placeEndAnchorIfMissing) {
       return { valid: false, reason: `${structDef.label || typeId} must end on a base building` };
     }
@@ -761,6 +771,7 @@ export class ConstructionSystem {
         }
         return { ...s };
       });
+      slots = applyAnchorOverlapToLinearSlots(slots, structDef);
     }
 
     const newPieceSlots = slots.filter((s) => !s.useExistingAnchor);

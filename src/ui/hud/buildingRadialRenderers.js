@@ -389,15 +389,39 @@ export const buildingRadialRendererMethods = {
     }
 
     const posCls = isRelativeInOrb ? 'relative' : 'absolute';
-    const isDisabled = !item.canAfford && item.count === 0;
-    btn.className = isDisabled
-      ? `pointer-events-auto ${posCls} w-[46px] h-[46px] rounded-full border-2 border-slate-700 bg-slate-900/85 opacity-45 grayscale flex items-center justify-center shadow-inner cursor-not-allowed`
-      : `pointer-events-auto ${posCls} w-[46px] h-[46px] rounded-full border-2 border-amber-400/90 bg-slate-950/95 hover:border-teal-300 hover:scale-110 flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.85)] transition cursor-pointer`;
+    const isGarrisonEmpty = Boolean(item.isGarrisonSlotBtn && !item.occ);
+    const isGarrisonOcc = Boolean(item.isGarrisonSlotBtn && item.occ);
+    const isDisabled = !isGarrisonEmpty && !item.canAfford && item.count === 0;
+
+    if (item.isLinearBuildBtn) btn.dataset.linearBuild = item.linearTypeId;
+    if (item.isGarrisonSlotBtn) btn.dataset.garrisonSlot = String(item.slotIdx);
+    if (item.isGarrisonEjectAllBtn) btn.dataset.garrisonEjectAll = '1';
+    if (item.isOnSpanAction) {
+      if (item.kind === 'convert') {
+        btn.dataset.onSpanConvert = `${item.slot.id}:${item.entry.buildingId}`;
+      } else {
+        btn.dataset.rebuildSpanGap = `${item.missingSlot.spanId}:${item.missingSlot.slotIndex}`;
+      }
+    }
+
+    if (isGarrisonEmpty) {
+      btn.className = `pointer-events-auto ${posCls} w-[46px] h-[46px] rounded-full border-2 border-dashed border-slate-600 bg-slate-950/75 flex items-center justify-center shadow-inner cursor-default`;
+    } else if (isGarrisonOcc) {
+      btn.className = `pointer-events-auto ${posCls} w-[46px] h-[46px] rounded-full border-2 border-teal-400 bg-slate-900/95 hover:border-amber-300 hover:scale-110 flex items-center justify-center shadow-[0_0_12px_rgba(45,212,191,0.5)] transition cursor-pointer`;
+    } else {
+      btn.className = isDisabled
+        ? `pointer-events-auto ${posCls} w-[46px] h-[46px] rounded-full border-2 border-slate-700 bg-slate-900/85 opacity-45 grayscale flex items-center justify-center shadow-inner cursor-not-allowed`
+        : `pointer-events-auto ${posCls} w-[46px] h-[46px] rounded-full border-2 border-amber-400/90 bg-slate-950/95 hover:border-teal-300 hover:scale-110 flex items-center justify-center shadow-[0_4px_14px_rgba(0,0,0,0.85)] transition cursor-pointer`;
+    }
 
     const showProgress = Boolean(item.isActiveProduction && item.count > 0);
     const iconSvg = this._getIconSvgForItem(item);
     btn.title = `${item.name} (${item.costText})`;
     btn.setAttribute('aria-label', btn.title);
+    if (isDisabled) btn.setAttribute('aria-disabled', 'true');
+
+    const badgeText = isGarrisonOcc ? `#${item.slotIdx + 1}` : (item.isPopHold ? 'HOLD' : item.count);
+    const showBadge = isGarrisonOcc || (!item.isGarrisonSlotBtn && item.count > 0);
 
     btn.innerHTML = `
       <svg class="pointer-events-none absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 46 46">
@@ -412,9 +436,9 @@ export const buildingRadialRendererMethods = {
         ${iconSvg}
       </div>
       ${
-        item.count > 0
+        showBadge
           ? `<span class="pointer-events-none absolute -top-1 -right-1 z-20 min-w-[18px] h-[18px] px-1 rounded-full ${item.isPopHold ? 'bg-amber-400' : 'bg-teal-500'} text-slate-950 font-extrabold text-[10px] flex items-center justify-center border border-slate-950 shadow">
-              ${item.isPopHold ? 'HOLD' : item.count}
+              ${badgeText}
             </span>`
           : ''
       }
@@ -476,6 +500,58 @@ export const buildingRadialRendererMethods = {
           this._lastRenderedKey = '';
           this.update();
           if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+          return;
+        }
+        if (item.isGarrisonSlotBtn) {
+          if (item.occ) {
+            this.commandBus.issue(CommandTypes.UNGARRISON_BUILDING, {
+              team: 1,
+              buildingId: item.buildingId,
+              companyId: item.occ.companyId
+            });
+            if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+          }
+          return;
+        }
+        if (item.isGarrisonEjectAllBtn) {
+          this.commandBus.issue(CommandTypes.UNGARRISON_BUILDING, {
+            team: 1,
+            buildingId: item.buildingId,
+            companyId: null
+          });
+          if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+          return;
+        }
+        if (item.isLinearBuildBtn) {
+          if (!item.canAfford) return;
+          this.tooltipEl?.classList.add('hidden');
+          this.onStartLinearStructureFromBuilding?.(item.linearTypeId, currentSelectedBlds[0]);
+          if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+          return;
+        }
+        if (item.isOnSpanAction) {
+          if (!item.canAfford) return;
+          if (item.kind === 'convert') {
+            this.commandBus.issue(CommandTypes.BUILD_IN_SLOT, {
+              team: item.hostBld.team,
+              hostBuildingId: item.hostBld.id,
+              slotId: item.slot.id,
+              slotIndex: item.hostBld.spanMeta?.slotIndex | 0,
+              buildingType: item.entry.buildingId,
+              autoPickWorker: true
+            });
+          } else {
+            this.commandBus.issue(CommandTypes.REBUILD_SPAN_GAP, {
+              team: item.hostBld.team,
+              spanId: item.missingSlot.spanId,
+              slotIndex: item.missingSlot.slotIndex,
+              autoPickWorker: true
+            });
+          }
+          this.tooltipEl?.classList.add('hidden');
+          this._lastRenderedKey = '';
+          if (this.synthAudio) this.synthAudio.playHornAlert();
+          this.update();
           return;
         }
         if (!item.canAfford) return;
@@ -556,6 +632,7 @@ export const buildingRadialRendererMethods = {
           e.preventDefault();
           if (e.button !== 0) return;
           this.tooltipEl?.classList.add('hidden');
+          this.isSlotsViewOpen = false;
           this.selectedSlotRef = null;
           this._animateNextRender = true;
           this._lastRenderedKey = '';

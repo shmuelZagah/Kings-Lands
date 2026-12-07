@@ -486,9 +486,11 @@ export class MovementSystem {
     const startLayer = ent.navLayer === 'wallTop' ? 'wallTop' : 'ground';
     const goalLayer = comp?.targetNavLayer === 'wallTop'
       ? 'wallTop'
-      : sng && sng.sortedNodeIds.length > 0 && sng.findWallTopNodeAtWorldFx(targetXFx, targetZFx)
-        ? 'wallTop'
-        : 'ground';
+      : comp?.targetNavLayer === 'ground'
+        ? 'ground'
+        : sng && sng.sortedNodeIds.length > 0 && sng.findWallTopNodeAtWorldFx(targetXFx, targetZFx)
+          ? 'wallTop'
+          : 'ground';
     const involvesWallTop = Boolean(startLayer === 'wallTop' || goalLayer === 'wallTop');
 
     // 1. Fast O(1) Company Route Inheritance (ground-only routes; multi-layer routes must climb/descend via accessPoints)
@@ -957,30 +959,61 @@ export class MovementSystem {
           comp.lagStallTicks = ((comp.lagStallTicks | 0) + 1) | 0;
           if (comp.lagStallTicks >= 28) {
             comp.lagStallTicks = 0;
-            const wTile = this.navGrid.findNearestWalkableTile(
-              this.navGrid.worldFxToTileX(avgMemberX),
-              this.navGrid.worldFxToTileZ(avgMemberZ),
-              10
-            );
-            comp.anchorXFx = this.navGrid.tileToWorldCenterFxX(wTile.tx);
-            comp.anchorZFx = this.navGrid.tileToWorldCenterFxZ(wTile.tz);
-            comp.pathWaypoints = this.astar.findPath(
-              comp.anchorXFx,
-              comp.anchorZFx,
-              comp.targetXFx,
-              comp.targetZFx,
-              { isCavalry: comp.isCavalry, mass: unitMassOf(comp.unitType), radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
-            );
-            comp.pathIndex = 0;
-            this._clampCompanyToReach(comp);
+            const lagSng = comp.anchorNavLayer === 'wallTop' || comp.targetNavLayer === 'wallTop' ? sng : null;
+            if (lagSng) {
+              const replanned = lagSng.planLayerRoute({
+                startXFx: comp.anchorXFx,
+                startZFx: comp.anchorZFx,
+                startLayer: comp.anchorNavLayer === 'wallTop' ? 'wallTop' : 'ground',
+                goalXFx: comp.targetXFx,
+                goalZFx: comp.targetZFx,
+                goalLayer: comp.targetNavLayer === 'wallTop' ? 'wallTop' : 'ground',
+                team: comp.team,
+                astar: this.astar,
+                navGrid: this.navGrid,
+                radiusFx: ((prof.radiusFx | 0) + GROUND_PLAN_EXTRA_FX) | 0,
+                isCavalry: prof.isCavalry,
+                mass: prof.mass | 0
+              });
+              if (replanned.ok && replanned.waypoints.length > 0) {
+                comp.pathWaypoints = replanned.waypoints;
+                comp.fullRouteWaypoints = replanned.waypoints.slice();
+                comp.pathIndex = 0;
+                comp.routeUnreachable = false;
+              } else {
+                comp.targetXFx = comp.anchorXFx;
+                comp.targetZFx = comp.anchorZFx;
+                comp.routeUnreachable = true;
+              }
+            } else {
+              const wTile = this.navGrid.findNearestWalkableTile(
+                this.navGrid.worldFxToTileX(avgMemberX),
+                this.navGrid.worldFxToTileZ(avgMemberZ),
+                10
+              );
+              comp.anchorXFx = this.navGrid.tileToWorldCenterFxX(wTile.tx);
+              comp.anchorZFx = this.navGrid.tileToWorldCenterFxZ(wTile.tz);
+              comp.pathWaypoints = this.astar.findPath(
+                comp.anchorXFx,
+                comp.anchorZFx,
+                comp.targetXFx,
+                comp.targetZFx,
+                { isCavalry: prof.isCavalry, mass: prof.mass | 0, radiusFx: ((prof.radiusFx | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
+              );
+              comp.pathIndex = 0;
+              this._clampCompanyToReach(comp);
+            }
             comp.updateSlotTargets(this.navGrid, entitiesMap);
             for (let m = 0; m < comp.memberIds.length; m++) {
               const mEnt = entitiesMap.get(comp.memberIds[m]);
               if (mEnt && mEnt.hp > 0) {
-                mEnt.settled = 0;
-                mEnt.atSlot = 0;
-                mEnt.pathWaypoints = null;
-                mEnt.isMoving = true;
+                const climbing = Array.isArray(mEnt.pathWaypoints) && mEnt.pathWaypoints.slice(mEnt.pathIndex | 0).some((w) => w.transitionToLayer || w.accessBuildingId);
+                if (!climbing) {
+                  mEnt.settled = 0;
+                  mEnt.atSlot = 0;
+                  mEnt.pathWaypoints = null;
+                  mEnt.isMoving = true;
+                }
               }
             }
           }
@@ -1007,12 +1040,44 @@ export class MovementSystem {
             const wps = comp.pathWaypoints;
             if (comp.anchorStallCount === 1 && Array.isArray(wps) && comp.pathIndex < wps.length - 1) {
               comp.pathIndex = (comp.pathIndex + 1) | 0;
+            } else if (comp.anchorNavLayer === 'wallTop' || comp.targetNavLayer === 'wallTop') {
+              if (sng) {
+                const replanned = sng.planLayerRoute({
+                  startXFx: comp.anchorXFx,
+                  startZFx: comp.anchorZFx,
+                  startLayer: comp.anchorNavLayer === 'wallTop' ? 'wallTop' : 'ground',
+                  goalXFx: comp.targetXFx,
+                  goalZFx: comp.targetZFx,
+                  goalLayer: comp.targetNavLayer === 'wallTop' ? 'wallTop' : 'ground',
+                  team: comp.team,
+                  astar: this.astar,
+                  navGrid: this.navGrid,
+                  radiusFx: ((prof.radiusFx | 0) + GROUND_PLAN_EXTRA_FX) | 0,
+                  isCavalry: prof.isCavalry,
+                  mass: prof.mass | 0
+                });
+                if (replanned.ok && replanned.waypoints.length > 0 && comp.anchorStallCount < 4) {
+                  comp.pathWaypoints = replanned.waypoints;
+                  comp.fullRouteWaypoints = replanned.waypoints.slice();
+                  comp.pathIndex = 0;
+                } else {
+                  comp.targetXFx = comp.anchorXFx;
+                  comp.targetZFx = comp.anchorZFx;
+                  comp.routeUnreachable = true;
+                  comp.anchorStallCount = 0;
+                }
+              }
             } else {
-              comp.pathWaypoints = this.astar.findPath(comp.anchorXFx, comp.anchorZFx, comp.targetXFx, comp.targetZFx, { isCavalry: comp.isCavalry, mass: unitMassOf(comp.unitType), radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 });
+              comp.pathWaypoints = this.astar.findPath(comp.anchorXFx, comp.anchorZFx, comp.targetXFx, comp.targetZFx, { isCavalry: prof.isCavalry, mass: prof.mass | 0, radiusFx: ((prof.radiusFx | 0) + GROUND_PLAN_EXTRA_FX) | 0 });
               comp.pathIndex = 0;
               this._clampCompanyToReach(comp);
-              if (comp.anchorStallCount > 6) {
-                comp.anchorStallCount = 0;
+              if (comp.pathWaypoints?.unreachable || comp.anchorStallCount > 4) {
+                comp.routeUnreachable = Boolean(comp.pathWaypoints?.unreachable);
+                if (comp.anchorStallCount > 4) {
+                  comp.targetXFx = comp.anchorXFx;
+                  comp.targetZFx = comp.anchorZFx;
+                  comp.anchorStallCount = 0;
+                }
               }
             }
           } else if (moved >= 1024) {
@@ -1038,18 +1103,20 @@ export class MovementSystem {
           team: comp.team,
           astar: this.astar,
           navGrid: this.navGrid,
-          radiusFx: ((unitRadiusFxOf(comp.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0,
-          isCavalry: comp.isCavalry,
-          mass: unitMassOf(comp.unitType)
+          radiusFx: ((prof.radiusFx | 0) + GROUND_PLAN_EXTRA_FX) | 0,
+          isCavalry: prof.isCavalry,
+          mass: prof.mass | 0
         });
         comp._routeNavVer = curNavVer;
         if (replanned.ok && replanned.waypoints.length > 0) {
           comp.pathWaypoints = replanned.waypoints;
           comp.fullRouteWaypoints = replanned.waypoints.slice();
           comp.pathIndex = 0;
+          comp.routeUnreachable = false;
         } else {
           comp.pathWaypoints = [{ xFx: comp.anchorXFx, zFx: comp.anchorZFx, navLayer: comp.anchorNavLayer }];
           comp.pathWaypoints.unreachable = true;
+          comp.routeUnreachable = true;
           comp.fullRouteWaypoints = comp.pathWaypoints.slice();
           comp.targetXFx = comp.anchorXFx;
           comp.targetZFx = comp.anchorZFx;

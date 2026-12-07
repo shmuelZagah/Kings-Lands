@@ -4,6 +4,8 @@ import { AnimState, IndexToUnitType, sampleTerrainHeightFx, sampleTerrainMeshHei
 import { FowState, FOW_GRID_SIZE } from '../sim/systems/moraleStaminaSystem.js';
 import { Animator3D, isTrackEffectivelyAnimated } from './animator3d.js';
 import { updateBowstringRig } from './modelFactory.js';
+import { dataRegistry } from '../data/dataRegistry.js';
+import { sampleDynamicStructureSurfaceAt } from './structureSurface.js';
 import { FACTION_TEAM_COLORS, applySkinColors } from '../tools/studio/skinUtils.js';
 import {
   resolveClip,
@@ -1009,6 +1011,8 @@ export class UnitRenderer {
       this.camera.projectionMatrix,
       this.camera.matrixWorldInverse
     );
+    const frameBuildings = this.simBridge?.getInterpolatedBuildings?.() || null;
+    const frameBDefs = frameBuildings ? dataRegistry.getBuildings()?.buildings || null : null;
     this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
 
     for (const batch of this._instancedBatches.values()) {
@@ -1279,7 +1283,19 @@ export class UnitRenderer {
       const targetYaw = -state.yawRad + Math.PI * 0.5;
       const fwdCos = Math.cos(state.yawRad);
       const fwdSin = Math.sin(state.yawRad);
-      const hCenter = sampleTerrainMeshHeightMeters(state.x, state.z, true, 4096);
+      const hTerrain = sampleTerrainMeshHeightMeters(state.x, state.z, true, 4096);
+      const dynSurface = frameBuildings
+        ? sampleDynamicStructureSurfaceAt(state.x, state.z, frameBuildings, frameBDefs, 4096)
+        : null;
+      const isElevatedSim = state.y > hTerrain + 0.65;
+      const hCenter =
+        dynSurface?.onWallTop && isElevatedSim
+          ? Math.max(state.y, dynSurface.wallTopY)
+          : dynSurface?.onDeck
+            ? Math.max(hTerrain, dynSurface.deckSurfaceY)
+            : isElevatedSim
+              ? state.y
+              : hTerrain;
       const isKnocked = state.animState === AnimState.KNOCKED_DOWN || Boolean(state.isKnockedDown);
       const airOffset = isKnocked ? Math.max(0, state.y - hCenter) : 0;
       if (state.hp > 0 && !state.isFlying) {
@@ -1288,13 +1304,18 @@ export class UnitRenderer {
       actor.animator.airOffset = airOffset;
       actor.animator.isMountedUnit = Boolean(actor.visualId === 'cavalry' || unitDef?.isMounted);
       actor.animator.isBurning = Boolean(state.isBurning && !isKnocked && state.hp > 0);
-      const hAhead = sampleTerrainMeshHeightMeters(state.x + fwdCos * 0.7, state.z + fwdSin * 0.7, true, 4096);
-      const hBehind = sampleTerrainMeshHeightMeters(state.x - fwdCos * 0.7, state.z - fwdSin * 0.7, true, 4096);
-      // Local +X of actor.group points along (fwdSin, 0, -fwdCos) (World Left)
-      const hLeft = sampleTerrainMeshHeightMeters(state.x + fwdSin * 0.55, state.z - fwdCos * 0.55, true, 4096);
-      const hRight = sampleTerrainMeshHeightMeters(state.x - fwdSin * 0.55, state.z + fwdCos * 0.55, true, 4096);
-      const rawPitchSlope = Math.max(-0.42, Math.min(0.42, Math.atan2(hAhead - hBehind, 1.4)));
-      const rawRollSlope = Math.max(-0.32, Math.min(0.32, Math.atan2(hLeft - hRight, 1.1)));
+      const flatStructureDeck = Boolean(dynSurface?.onDeck || (dynSurface?.onWallTop && isElevatedSim));
+      let rawPitchSlope = 0;
+      let rawRollSlope = 0;
+      if (!flatStructureDeck) {
+        const hAhead = sampleTerrainMeshHeightMeters(state.x + fwdCos * 0.7, state.z + fwdSin * 0.7, true, 4096);
+        const hBehind = sampleTerrainMeshHeightMeters(state.x - fwdCos * 0.7, state.z - fwdSin * 0.7, true, 4096);
+        // Local +X of actor.group points along (fwdSin, 0, -fwdCos) (World Left)
+        const hLeft = sampleTerrainMeshHeightMeters(state.x + fwdSin * 0.55, state.z - fwdCos * 0.55, true, 4096);
+        const hRight = sampleTerrainMeshHeightMeters(state.x - fwdSin * 0.55, state.z + fwdCos * 0.55, true, 4096);
+        rawPitchSlope = Math.max(-0.42, Math.min(0.42, Math.atan2(hAhead - hBehind, 1.4)));
+        rawRollSlope = Math.max(-0.32, Math.min(0.32, Math.atan2(hLeft - hRight, 1.1)));
+      }
       const desiredPitch = actor.visualId === 'cavalry' ? -rawPitchSlope * 1.0 : -rawPitchSlope * 0.85;
       const desiredRoll = actor.visualId === 'cavalry' ? rawRollSlope * 0.85 : rawRollSlope * 0.65;
       const tiltBlend = Math.min(1, dtSeconds * 16);

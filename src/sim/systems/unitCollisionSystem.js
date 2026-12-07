@@ -301,7 +301,7 @@ export class UnitCollisionSystem {
       const otherLayer = other.navLayer === 'wallTop' ? 'wallTop' : 'ground';
       if (entLayer !== otherLayer) continue;
 
-      const otherProf = this.getPhysicsProfile(other.unitTypeIdx);
+      const otherProf = this.getPhysicsProfile(other);
       const sameCompany = ent.squadIndex === other.squadIndex;
       const comp = entitiesMap.companies?.get(ent.squadIndex);
       const isTightFormation =
@@ -335,10 +335,13 @@ export class UnitCollisionSystem {
       sepX = (sepX + mulDiv(dirX, weight, FX_ONE)) | 0;
       sepZ = (sepZ + mulDiv(dirZ, weight, FX_ONE)) | 0;
 
-      // Tangential sidestep ONLY when the unit is marching toward a goal further than 2.4m away!
-      // Applying tangential sidestep when already near the goal (`distToGoal <= 2450`) causes the unit
-      // to orbit in circles around a stationary squadmate standing near its slot!
-      if (ent.isMoving && !other.isMoving && ent.team === other.team && distToGoal > 2450) {
+      // Tangential sidestep ONLY when the unit is marching toward a goal further than 2.4m away,
+      // and NEVER while funneling into a staircase/access point (which causes circling around the stair foot)!
+      const activeWp = Array.isArray(ent.pathWaypoints) && ent.pathIndex < ent.pathWaypoints.length
+        ? ent.pathWaypoints[ent.pathIndex]
+        : null;
+      const onAccessFunnel = Boolean(activeWp && (activeWp.accessBuildingId || activeWp.transitionToLayer));
+      if (!onAccessFunnel && ent.isMoving && !other.isMoving && ent.team === other.team && distToGoal > 2450) {
         const cross = Math.imul(dirX, toGoalZ) - Math.imul(dirZ, toGoalX);
         const sideSign = cross > 0 ? 1 : cross < 0 ? -1 : ((ent.id & 1) ? 1 : -1);
         const tanX = (-dirZ * sideSign) | 0;
@@ -427,10 +430,13 @@ export class UnitCollisionSystem {
       const canSkipBuildingForUnit = (ent) => {
         if (ent.navLayer === 'wallTop' && b.walkableTop) return true;
         if ((ent.doorExitTicks | 0) > 0 && (ent.doorExitBuildingId | 0) === (b.id | 0)) return true;
-        const activeWp = Array.isArray(ent.pathWaypoints) && ent.pathIndex < ent.pathWaypoints.length
-          ? ent.pathWaypoints[ent.pathIndex]
-          : null;
-        if (activeWp && (activeWp.accessBuildingId | 0) === (b.id | 0)) return true;
+        if (Array.isArray(ent.pathWaypoints)) {
+          const maxCheck = Math.min(ent.pathWaypoints.length, (ent.pathIndex | 0) + 2);
+          for (let wi = Math.max(0, ent.pathIndex | 0); wi < maxCheck; wi++) {
+            const w = ent.pathWaypoints[wi];
+            if (w && (w.accessBuildingId | 0) === (b.id | 0)) return true;
+          }
+        }
         return false;
       };
 
@@ -450,7 +456,7 @@ export class UnitCollisionSystem {
             const ent = entitiesMap.get(nearIds[i]);
             if (!ent || ent.hp <= 0 || ent.isGarrisoned || canSkipBuildingForUnit(ent)) continue;
             if (!footprintBlocksAtFx(fp, ent.x, ent.z, ent.y | 0)) continue;
-            const prof = this.getPhysicsProfile(ent.unitTypeIdx);
+            const prof = this.getPhysicsProfile(ent);
             const r = pushOutOfFootprintFx(fp, ent.x, ent.z, ((prof.radiusFx || 600) + 180) | 0);
             if (!r) continue;
             const px = fxClamp(r.xFx, worldMinFx, worldMaxFx);
@@ -481,7 +487,7 @@ export class UnitCollisionSystem {
         const ent = entitiesMap.get(nearbyUnitIds[i]);
         if (!ent || ent.hp <= 0 || ent.isGarrisoned || canSkipBuildingForUnit(ent)) continue;
 
-        const prof = this.getPhysicsProfile(ent.unitTypeIdx);
+        const prof = this.getPhysicsProfile(ent);
         const minClearFx = (footprintFx + (prof.radiusFx || 600) + 180) | 0;
 
         let dx = (ent.x - b.xFx) | 0;
@@ -563,7 +569,7 @@ export class UnitCollisionSystem {
       const compA = companiesMap?.get(entA.squadIndex);
       if (compA && compA.isWorking && !entA.isMoving) continue;
 
-      const profA = this.getPhysicsProfile(entA.unitTypeIdx);
+      const profA = this.getPhysicsProfile(entA);
       const searchRadFx = (profA.radiusFx + 1200) | 0;
       const neighbors = this.spatialHash.queryRadiusIds(
         entA.x,
@@ -587,7 +593,7 @@ export class UnitCollisionSystem {
         const compB = companiesMap?.get(entB.squadIndex);
         if (compB && compB.isWorking && !entB.isMoving) continue;
 
-        const profB = this.getPhysicsProfile(entB.unitTypeIdx);
+        const profB = this.getPhysicsProfile(entB);
         const sameCompanyCheck = entA.squadIndex === entB.squadIndex;
         const tightA =
           compA &&

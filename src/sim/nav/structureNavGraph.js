@@ -279,9 +279,13 @@ export class StructureNavGraph {
         }
 
         // Verify at least one span touching targetNode's connected component allows this access building
+        const footprintFx = Math.round((Number(b.footprintRadiusMeters ?? bDef?.footprintRadiusMeters) || 4) * FX_ONE) | 0;
         const rec = {
           id: nextApId++,
           buildingId: b.id | 0,
+          buildingXFx: b.xFx | 0,
+          buildingZFx: b.zFx | 0,
+          footprintFx,
           team: b.team | 0,
           layer: 'wallTop',
           groundXFx: groundW.xFx,
@@ -291,7 +295,15 @@ export class StructureNavGraph {
           targetNodeId: targetNode.id
         };
         this.accessPoints.push(rec);
-        this.accessGroundHints.push({ xFx: groundW.xFx, zFx: groundW.zFx });
+        this.accessGroundHints.push({
+          xFx: groundW.xFx,
+          zFx: groundW.zFx,
+          topXFx: topW.xFx,
+          topZFx: topW.zFx,
+          buildingXFx: b.xFx | 0,
+          buildingZFx: b.zFx | 0,
+          footprintFx
+        });
         let list = this._accessByNode.get(targetNode.id);
         if (!list) {
           list = [];
@@ -315,6 +327,9 @@ export class StructureNavGraph {
         const rec = {
           id: nextApId++,
           buildingId: node.buildingId,
+          buildingXFx: node.xFx | 0,
+          buildingZFx: node.zFx | 0,
+          footprintFx: node.radiusFx | 0,
           team: node.team,
           layer: 'wallTop',
           groundXFx: node.xFx,
@@ -325,7 +340,15 @@ export class StructureNavGraph {
           isFreeEnd: true
         };
         this.accessPoints.push(rec);
-        this.accessGroundHints.push({ xFx: rec.groundXFx, zFx: rec.groundZFx });
+        this.accessGroundHints.push({
+          xFx: rec.groundXFx,
+          zFx: rec.groundZFx,
+          topXFx: rec.topXFx,
+          topZFx: rec.topZFx,
+          buildingXFx: rec.buildingXFx,
+          buildingZFx: rec.buildingZFx,
+          footprintFx: rec.footprintFx
+        });
         let list = this._accessByNode.get(node.id);
         if (!list) {
           list = [];
@@ -694,34 +717,42 @@ export class StructureNavGraph {
       }
 
       const clampedGoal = this.clampPointToWallTopFx(gx, gz, goalWallNode.xFx, goalWallNode.zFx);
+      const apRef = bestPlan.ap;
+      const approachRadFx = ((apRef.footprintFx || 4 * FX_ONE) + 5 * FX_ONE) | 0;
+      const bxFx = (apRef.buildingXFx ?? apRef.topXFx) | 0;
+      const bzFx = (apRef.buildingZFx ?? apRef.topZFx) | 0;
       const wps = [];
       for (let i = 0; i < bestPlan.groundLeg.length; i++) {
         const gw = bestPlan.groundLeg[i];
         const isLastGround = i === bestPlan.groundLeg.length - 1;
+        const nearStair = isLastGround || fxHypot((gw.xFx - bxFx) | 0, (gw.zFx - bzFx) | 0) <= approachRadFx;
         wps.push({
           xFx: gw.xFx | 0,
           zFx: gw.zFx | 0,
           navLayer: 'ground',
-          ...(isLastGround ? { accessBuildingId: bestPlan.ap.buildingId } : {})
+          ...(nearStair ? { accessBuildingId: apRef.buildingId } : {})
         });
       }
-      // Explicit stair-foot & stair-top transition waypoints
+      // Explicit stair-foot & stair-top transition waypoints (avoid pushing exact duplicate ground point)
+      const lastW = wps[wps.length - 1];
+      if (!lastW || fxHypot((lastW.xFx - apRef.groundXFx) | 0, (lastW.zFx - apRef.groundZFx) | 0) > 256) {
+        wps.push({
+          xFx: apRef.groundXFx,
+          zFx: apRef.groundZFx,
+          navLayer: 'ground',
+          accessBuildingId: apRef.buildingId
+        });
+      }
       wps.push({
-        xFx: bestPlan.ap.groundXFx,
-        zFx: bestPlan.ap.groundZFx,
-        navLayer: 'ground',
-        accessBuildingId: bestPlan.ap.buildingId
-      });
-      wps.push({
-        xFx: bestPlan.ap.topXFx,
-        zFx: bestPlan.ap.topZFx,
+        xFx: apRef.topXFx,
+        zFx: apRef.topZFx,
         navLayer: 'wallTop',
         transitionToLayer: 'wallTop',
-        accessBuildingId: bestPlan.ap.buildingId
+        accessBuildingId: apRef.buildingId
       });
       for (let i = 0; i < bestPlan.wallPath.nodes.length; i++) {
         const nd = bestPlan.wallPath.nodes[i];
-        if (nd.xFx === bestPlan.ap.topXFx && nd.zFx === bestPlan.ap.topZFx && i === 0) continue;
+        if (nd.xFx === apRef.topXFx && nd.zFx === apRef.topZFx && i === 0) continue;
         wps.push({ xFx: nd.xFx, zFx: nd.zFx, navLayer: 'wallTop', nodeId: nd.id });
       }
       wps.push({ xFx: clampedGoal.xFx, zFx: clampedGoal.zFx, navLayer: 'wallTop', nodeId: goalWallNode.id });
@@ -759,29 +790,36 @@ export class StructureNavGraph {
         return { ok: false, unreachable: true, waypoints: [{ xFx: sx, zFx: sz, navLayer: 'wallTop' }] };
       }
 
+      const apRef = bestPlan.ap;
+      const departRadFx = ((apRef.footprintFx || 4 * FX_ONE) + 5 * FX_ONE) | 0;
+      const bxFx = (apRef.buildingXFx ?? apRef.topXFx) | 0;
+      const bzFx = (apRef.buildingZFx ?? apRef.topZFx) | 0;
       const wps = [];
       for (let i = 1; i < bestPlan.wallPath.nodes.length; i++) {
         const nd = bestPlan.wallPath.nodes[i];
-        wps.push({ xFx: nd.xFx, zFx: nd.zFx, navLayer: 'wallTop', accessBuildingId: bestPlan.ap.buildingId });
+        wps.push({ xFx: nd.xFx, zFx: nd.zFx, navLayer: 'wallTop', accessBuildingId: apRef.buildingId });
       }
       wps.push({
-        xFx: bestPlan.ap.topXFx,
-        zFx: bestPlan.ap.topZFx,
+        xFx: apRef.topXFx,
+        zFx: apRef.topZFx,
         navLayer: 'wallTop',
         transitionToLayer: 'ground',
-        accessBuildingId: bestPlan.ap.buildingId
+        accessBuildingId: apRef.buildingId
       });
       wps.push({
-        xFx: bestPlan.ap.groundXFx,
-        zFx: bestPlan.ap.groundZFx,
+        xFx: apRef.groundXFx,
+        zFx: apRef.groundZFx,
         navLayer: 'ground',
-        accessBuildingId: bestPlan.ap.buildingId
+        accessBuildingId: apRef.buildingId
       });
       for (let i = 0; i < bestPlan.groundLeg.length; i++) {
+        const gw = bestPlan.groundLeg[i];
+        const nearStair = i === 0 || fxHypot((gw.xFx - bxFx) | 0, (gw.zFx - bzFx) | 0) <= departRadFx;
         wps.push({
-          xFx: bestPlan.groundLeg[i].xFx | 0,
-          zFx: bestPlan.groundLeg[i].zFx | 0,
-          navLayer: 'ground'
+          xFx: gw.xFx | 0,
+          zFx: gw.zFx | 0,
+          navLayer: 'ground',
+          ...(nearStair ? { accessBuildingId: apRef.buildingId } : {})
         });
       }
       return { ok: true, unreachable: false, waypoints: wps };

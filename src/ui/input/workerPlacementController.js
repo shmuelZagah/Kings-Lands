@@ -1,6 +1,7 @@
 import { unmetRequirements } from '../../data/buildingRules.js';
-import { canBeBaseOf, getPartialBases } from '../../data/slotRules.js';
+import { canBeBaseOf } from '../../data/slotRules.js';
 import { computeSingleStretchLayoutFx, computeStretchSpanLayoutFx, resolvePieceCostAndTime } from '../../data/linearStructureRules.js';
+import { applyAnchorOverlapToLinearSlots } from '../../sim/linearOverlapHelper.js';
 import * as THREE from 'three';
 import { FX_ONE, ANGLE_STEPS, ANGLE_MASK, mulDiv, fxAtan2, fxHypot, toFx, toFloat } from '../../core/fx.js';
 import { CommandTypes } from '../../core/commandBus.js';
@@ -8,6 +9,7 @@ import { EventTypes } from '../../core/eventBus.js';
 import { sampleTerrainHeightFx, sampleTerrainMeshHeightMeters, classifyTileTypeFx } from '../../sim/gameState.js';
 import { NavTileType } from '../../sim/nav/grid.js';
 import { modelProvider } from '../../render/modelProvider.js';
+import { resolveBuildingRenderBaseY } from '../../render/structureSurface.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { TopResourceBar } from '../hud/topResourceBar.js';
 import { WorkerBuildChainMenu } from '../hud/workerBuildChainMenu.js';
@@ -44,6 +46,10 @@ export class WorkerPlacementController {
       this.formationPreview.workerPlacementRef = this;
       this.formationPreview.buildingRadialMenuRef = buildingRadialMenu;
     }
+    if (this.buildingRadialMenu) {
+      this.buildingRadialMenu.onStartLinearStructureFromBuilding = (typeId, bld) =>
+        this.startLinearStructureFromBuilding(typeId, bld);
+    }
     this.onFlashBuilding = onFlashBuilding || null;
     this.synthAudio = synthAudio;
 
@@ -66,6 +72,7 @@ export class WorkerPlacementController {
 
     // Linear drag preview state
     this._isLinearDragging = false;
+    this._linearClickToCommit = false;
     this._linearStartXFx = 0;
     this._linearStartZFx = 0;
     this._linearStartAnchorId = null;
@@ -104,6 +111,7 @@ export class WorkerPlacementController {
       this.buildingDefs = dataRegistry.getBuildings().buildings;
       this.linearStructureDefs = dataRegistry.getLinearStructures()?.types || {};
       this.buildChainMenu?.updateDefs?.(this.buildingDefs, this.linearStructureDefs);
+      this._syncWorkerSelectionState();
     });
 
     this._buildLinearBadgeDom();
@@ -229,6 +237,7 @@ export class WorkerPlacementController {
 
     this.activeLinearStructureId = typeId;
     this._isLinearDragging = false;
+    this._linearClickToCommit = false;
     this._linearStartAnchorId = null;
     this._linearLastCheck = null;
     this._clearLinearPreview();
@@ -239,7 +248,37 @@ export class WorkerPlacementController {
       true,
       `${structDef.label || typeId} — Drag from start anchor`,
       true,
-      'Hover a base building and drag'
+      structDef.mode === 'single'
+        ? 'Hover a completed base pillar and drag to another completed base'
+        : 'Hover a base building and drag'
+    );
+  }
+
+  /** Task 4: Starts straight linear stretch placement directly from a clicked base building. */
+  startLinearStructureFromBuilding(typeId, anchorBuilding) {
+    const structDef = this.linearStructureDefs[typeId];
+    if (!structDef || !anchorBuilding || !anchorBuilding.isCompleted || !this._canAffordLinearStructure(structDef)) return;
+    this.activePlacementType = null;
+    this._activePreviewActor = null;
+    this.previewHolderGroup.visible = false;
+    this._isPlacementMouseDown = false;
+
+    this.activeLinearStructureId = typeId;
+    this._isLinearDragging = true;
+    this._linearClickToCommit = true;
+    this._linearStartAnchorId = anchorBuilding.id;
+    this._linearStartXFx = toFx(anchorBuilding.x);
+    this._linearStartZFx = toFx(anchorBuilding.z);
+    this._linearLastCheck = null;
+    this._clearLinearPreview();
+    this.buildingRadialMenu?.close();
+    this.buildChainMenu.refreshStyles(null, this.activeLinearStructureId);
+    this.formationPreview?.syncCursorState?.();
+    this._setLinearBadge(
+      true,
+      `${structDef.label || typeId} — From ${anchorBuilding.name}`,
+      true,
+      'Move cursor to stretch straight and Left-Click to build (Right-Click to cancel)'
     );
   }
 
@@ -248,6 +287,7 @@ export class WorkerPlacementController {
     this.activeLinearStructureId = null;
     this._isPlacementMouseDown = false;
     this._isLinearDragging = false;
+    this._linearClickToCommit = false;
     this._linearStartAnchorId = null;
     this._linearLastCheck = null;
     this.previewHolderGroup.visible = false;
@@ -331,11 +371,9 @@ export class WorkerPlacementController {
       const b = buildings[i];
       if (!b || b.hp <= 0) continue;
       if (exemptIds && exemptIds.has(b.id)) continue;
-      const bDef = this.buildingDefs[b.type];
-      const touchesNeighborSpan = Boolean(b.spanMeta) && getPartialBases(bDef).length > 0;
-      const minSep = touchesNeighborSpan
-        ? Math.max(2.0, (r + (b.footprintRadiusMeters || 3)) * 0.45)
-        : r + (b.footprintRadiusMeters || 3) + 0.5;
+      const minSep = b.spanMeta
+        ? Math.max(1.0, r * 0.35)
+        : Math.max(1.5, r * 0.7 + (b.footprintRadiusMeters || 3) * 0.7);
       if (Math.hypot(xMeters - b.x, zMeters - b.z) < minSep) {
         return { valid: false, reason: `Overlaps ${b.name}` };
       }
@@ -373,11 +411,19 @@ export class WorkerPlacementController {
       reason = 'Drag distance too short';
     } else if (!startBld) {
       valid = false;
-      reason = 'Must start on a building that can be its base';
+      reason = structDef.mode === 'single'
+        ? `Both ends must be built before placing ${structDef.label || structDef.id}`
+        : 'Must start on a building that can be its base';
     } else if (structDef.mode === 'single') {
-      if (!endBld) {
+      if (!startBld.isCompleted) {
         valid = false;
-        reason = 'Needs a base building at both ends';
+        reason = `Both ${structDef.label || structDef.id} ends must be fully built first`;
+      } else if (!endBld) {
+        valid = false;
+        reason = `Both ${structDef.label || structDef.id} ends must exist and be built first`;
+      } else if (!endBld.isCompleted) {
+        valid = false;
+        reason = `Both ${structDef.label || structDef.id} ends must be fully built first`;
       }
       const layout = computeSingleStretchLayoutFx({
         startXFx: sx,
@@ -407,6 +453,7 @@ export class WorkerPlacementController {
         ...s,
         existingBuildingId: s.anchorRole === 'start' ? startBld?.id : s.anchorRole === 'end' ? endBld?.id : undefined
       }));
+      slots = applyAnchorOverlapToLinearSlots(slots, structDef);
     }
 
     const overridesWater = Boolean(structDef.walkable?.overridesBlockers?.includes('water'));
@@ -465,7 +512,21 @@ export class WorkerPlacementController {
       if (!bDef) continue;
       const px = toFloat(s.xFx);
       const pz = toFloat(s.zFx);
-      const py = sampleTerrainMeshHeightMeters(px, pz, true, this.terrainRenderer?.worldSize || 4096);
+      const py = resolveBuildingRenderBaseY(
+        {
+          type: s.buildingId,
+          team: 1,
+          x: px,
+          z: pz,
+          facingDir: s.facingDir,
+          footprintRadiusMeters: bDef.footprintRadiusMeters || 3,
+          footprintLength: bDef.footprintLength,
+          stretchLengthMeters: s.stretchLengthMeters ?? null,
+          walkableDeck: Boolean(bDef.walkableDeck)
+        },
+        bDef,
+        this.terrainRenderer?.worldSize || 4096
+      );
       const actor = this.buildingModelFactory.createBuildingActor(
         {
           type: s.buildingId,
@@ -597,9 +658,13 @@ export class WorkerPlacementController {
 
   /** Build traits of the selected builder companies, so the menu only lists what at least one of them can build. */
   _selectedBuilderTraitSets(workerIds) {
+    if (!Array.isArray(workerIds) || workerIds.length === 0) return null;
     const types = this.formationPreview?.selection?.companyUnitTypes;
-    if (!types || !Array.isArray(workerIds) || workerIds.length === 0) return null;
-    return workerIds.map((cid) => unitBuildTraits(types.get(cid)));
+    const ecoStates = this.simBridge?.getEconomyState?.()?.companyStates || {};
+    return workerIds.map((cid) => {
+      const uType = ecoStates[cid]?.unitType || types?.get?.(cid) || null;
+      return unitBuildTraits(uType);
+    });
   }
 
   _syncWorkerSelectionState(eventPayload = null) {
@@ -665,10 +730,11 @@ export class WorkerPlacementController {
   _commitLinearPlacement(shiftKey) {
     const check = this._linearLastCheck;
     if (!this.activeLinearStructureId || !check || !check.valid) return;
-    const workerCompanyIds =
+    const selectedWorkers =
       this._selectedWorkerCompanyIds.length > 0
         ? this._selectedWorkerCompanyIds
-        : this.formationPreview?.getSelectedWorkerCompanyIds() || [0];
+        : this.formationPreview?.getSelectedWorkerCompanyIds?.() || [];
+    const hasExplicitWorkers = selectedWorkers.length > 0;
 
     this.commandBus.issue(CommandTypes.PLACE_LINEAR_STRUCTURE, {
       team: 1,
@@ -680,22 +746,26 @@ export class WorkerPlacementController {
       startAnchorBuildingId: check.startAnchorBuildingId,
       endAnchorBuildingId: check.endAnchorBuildingId,
       placeEndAnchorIfMissing: true,
-      workerCompanyIds,
+      workerCompanyIds: hasExplicitWorkers ? selectedWorkers : [],
+      autoPickWorker: !hasExplicitWorkers,
       queue: Boolean(shiftKey)
     });
 
-    this.formationPreview?.notifyWorkerBuildOrder?.(
-      workerCompanyIds,
-      toFloat(check.endXFx),
-      toFloat(check.endZFx),
-      Boolean(shiftKey)
-    );
+    if (hasExplicitWorkers) {
+      this.formationPreview?.notifyWorkerBuildOrder?.(
+        selectedWorkers,
+        toFloat(check.endXFx),
+        toFloat(check.endZFx),
+        Boolean(shiftKey)
+      );
+    }
     if (this.synthAudio) this.synthAudio.playHornAlert();
 
     if (!shiftKey) {
       this.cancelPlacementMode();
     } else {
       this._isLinearDragging = false;
+      this._linearClickToCommit = false;
       this._clearLinearPreview();
       this._linearLastCheck = null;
     }
@@ -740,12 +810,14 @@ export class WorkerPlacementController {
         return true;
       }
       const snapAnchor = this._findTeamAnchorNearMeters(hit.x, hit.z, structDef.id);
-      {
-        if (snapAnchor) {
-          this._setLinearBadge(true, `${structDef.label} — Anchor: ${snapAnchor.name}`, true, 'Click & drag to stretch span');
+      if (snapAnchor) {
+        if (structDef.mode === 'single' && !snapAnchor.isCompleted) {
+          this._setLinearBadge(true, `${structDef.label} — Anchor Under Construction`, false, 'Wait for this base building to finish before building bridge');
         } else {
-          this._setLinearBadge(true, `${structDef.label}`, false, 'Hover & drag from a building that can be its base');
+          this._setLinearBadge(true, `${structDef.label} — Anchor: ${snapAnchor.name}`, true, 'Click & drag to stretch span');
         }
+      } else {
+        this._setLinearBadge(true, `${structDef.label}`, false, 'Hover & drag from a building that can be its base');
       }
       return false;
     }
@@ -788,6 +860,7 @@ export class WorkerPlacementController {
 
   onMouseUp(e) {
     if (e.button === 0 && this._isLinearDragging && this.activeLinearStructureId) {
+      if (this._linearClickToCommit) return false;
       e.preventDefault();
       this._isLinearDragging = false;
       this._commitLinearPlacement(Boolean(e.shiftKey));
@@ -849,9 +922,22 @@ export class WorkerPlacementController {
         const structDef = this.linearStructureDefs[this.activeLinearStructureId];
         const hit = this.worldPicker.raycastTerrain(e);
         if (!structDef || !hit) return true;
+        if (this._linearClickToCommit && this._isLinearDragging) {
+          this._evaluateAndRenderLinearDragPreview(structDef, toFx(hit.x), toFx(hit.z));
+          if (this._linearLastCheck?.valid) {
+            this._isLinearDragging = false;
+            this._linearClickToCommit = false;
+            this._commitLinearPlacement(Boolean(e.shiftKey));
+          }
+          return true;
+        }
         const startAnchor = this._findTeamAnchorNearMeters(hit.x, hit.z, structDef.id);
         if (!startAnchor) {
           this._setLinearBadge(true, `${structDef.label} — Invalid Start`, false, 'Must start from a building that can be its base');
+          return true;
+        }
+        if (structDef.mode === 'single' && !startAnchor.isCompleted) {
+          this._setLinearBadge(true, `${structDef.label} — Unfinished Anchor`, false, `Both ${structDef.label} ends must be fully built first`);
           return true;
         }
         this._isLinearDragging = true;

@@ -161,14 +161,18 @@ export const formationInputHandlerMethods = {
       this.targetingMode !== 'NONE' &&
       this.selectedCompanyIds.size > 0
     ) {
-      const hit = this.worldPicker.raycastTerrain(e);
-      if (hit) {
+      const surfaceHit = this.worldPicker.raycastOrderSurface
+        ? this.worldPicker.raycastOrderSurface(e)
+        : (() => { const p = this.worldPicker.raycastTerrain(e); return p ? { point: p, navLayer: 'ground' } : null; })();
+      if (surfaceHit?.point) {
+        const hit = surfaceHit.point;
         const effectiveShift = Boolean(e.shiftKey);
         if (this.targetingMode === 'PATROL' && effectiveShift) {
           this._stageShiftPatrolPoint(hit);
         } else {
           this._orderClick = { x: e.clientX, y: e.clientY };
-          this._commitRightClickDragOrder(hit, hit, this.targetingMode, effectiveShift, false, false);
+          this.dragStartNavLayer = surfaceHit.navLayer || 'ground';
+          this._commitRightClickDragOrder(hit, hit, this.targetingMode, effectiveShift, false, false, surfaceHit.navLayer || 'ground');
           this.setTargetingMode('NONE');
         }
         return true;
@@ -190,13 +194,16 @@ export const formationInputHandlerMethods = {
         return true;
       }
       if (this.selectedCompanyIds.size === 0) return false;
-      const hit = this.worldPicker.raycastTerrain(e);
-      if (!hit) return false;
+      const surfaceHit = this.worldPicker.raycastOrderSurface
+        ? this.worldPicker.raycastOrderSurface(e)
+        : (() => { const p = this.worldPicker.raycastTerrain(e); return p ? { point: p, navLayer: 'ground' } : null; })();
+      if (!surfaceHit?.point) return false;
       this.isRightDragging = true;
       this.dragPreserveRelative = Boolean(e.altKey);
-      this.dragStartWorld = hit.clone();
+      this.dragStartWorld = surfaceHit.point.clone();
+      this.dragStartNavLayer = surfaceHit.navLayer || 'ground';
       this._rightDownClick = { x: e.clientX, y: e.clientY };
-      this.dragCurrentWorld = hit.clone();
+      this.dragCurrentWorld = surfaceHit.point.clone();
       this._update3DGhostPreview();
       return true;
     }
@@ -264,9 +271,11 @@ export const formationInputHandlerMethods = {
 
     if (this.isRightDragging && this.selectedCompanyIds.size > 0) {
       this.dragPreserveRelative = Boolean(e.altKey);
-      const hit = this.worldPicker.raycastTerrain(e);
-      if (hit) {
-        this.dragCurrentWorld.copy(hit);
+      const surfaceHit = this.worldPicker.raycastOrderSurface
+        ? this.worldPicker.raycastOrderSurface(e)
+        : (() => { const p = this.worldPicker.raycastTerrain(e); return p ? { point: p } : null; })();
+      if (surfaceHit?.point) {
+        this.dragCurrentWorld.copy(surfaceHit.point);
         this._update3DGhostPreview();
       }
       consumed = true;
@@ -327,7 +336,10 @@ export const formationInputHandlerMethods = {
       const isDoubleRightClick = now - this._lastRightClickTime <= 340;
       this._lastRightClickTime = now;
 
-      const hit = this.worldPicker.raycastTerrain(e) || this.dragCurrentWorld;
+      const surfaceHit = this.worldPicker.raycastOrderSurface
+        ? this.worldPicker.raycastOrderSurface(e)
+        : (() => { const p = this.worldPicker.raycastTerrain(e); return p ? { point: p, navLayer: 'ground' } : null; })();
+      const hit = surfaceHit?.point || this.dragCurrentWorld;
       if (hit && this.dragStartWorld) {
         const activeOrderMode =
           this.targetingMode !== 'NONE' && this.targetingMode !== 'SPELL_TARGET'
@@ -346,13 +358,15 @@ export const formationInputHandlerMethods = {
           const worldDragDist = this.dragStartWorld.distanceTo(hit);
           const effectiveEndPoint =
             screenDragPx >= 26 && worldDragDist >= 5.2 ? hit : this.dragStartWorld;
+          const navLayer = this.dragStartNavLayer || surfaceHit?.navLayer || 'ground';
           this._commitRightClickDragOrder(
             this.dragStartWorld,
             effectiveEndPoint,
             activeOrderMode,
             effectiveShift,
             isDoubleRightClick,
-            preserveRelative
+            preserveRelative,
+            navLayer
           );
           if (this.targetingMode !== 'NONE') {
             this.setTargetingMode('NONE');
@@ -395,7 +409,8 @@ export const formationInputHandlerMethods = {
     orderMode = 'MOVE',
     queueShift = false,
     isDoubleRightClick = false,
-    preserveRelative = false
+    preserveRelative = false,
+    targetNavLayer = null
   ) {
     const descriptors = this._buildEnrichedSelectedDescriptors();
     if (descriptors.length === 0) return;
@@ -542,6 +557,7 @@ export const formationInputHandlerMethods = {
       queue: Boolean(queueShift),
       isRunning,
       preserveRelative: Boolean(preserveRelative),
+      targetNavLayer: targetNavLayer === 'wallTop' ? 'wallTop' : 'ground',
       label: `${effectiveOrderMode} (${Math.round(startPoint.x)}m, ${Math.round(startPoint.z)}m)`
     };
 

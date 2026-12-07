@@ -16,6 +16,7 @@ import { DevConsole } from '../ui/hud/devConsole.js';
 import { MinimapHud, SquadCommandBar, VictoryScreenModal } from '../ui/hud/rtsCursorManager.js';
 import { dataRegistry } from '../data/dataRegistry.js';
 import { getCircleSlots, resolveSlotPositionMeters } from '../data/slotRules.js';
+import { resolveBuildingRenderBaseY } from './structureSurface.js';
 
 export class SceneManager {
   constructor({ container, config, simBridge, commandBus, eventBus, synthAudio }) {
@@ -474,7 +475,8 @@ export class SceneManager {
         actor = null;
       }
 
-      const groundY = this._sampleGroundHeightFast(b.x, b.z);
+      const bDef = dataRegistry.getBuildings()?.buildings?.[b.type] || null;
+      const groundY = resolveBuildingRenderBaseY(b, bDef, this.terrainRenderer?.worldSize || 4096);
 
       if (!actor) {
         actor = this.buildingModelFactory.createBuildingActor(

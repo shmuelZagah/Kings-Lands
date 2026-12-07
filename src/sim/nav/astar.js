@@ -73,8 +73,11 @@ export class AStar {
     }
     if (Array.isArray(hints)) {
       for (let i = 0; i < hints.length; i++) {
-        sig = (Math.imul(sig, 31) + (hints[i].xFx | 0)) | 0;
-        sig = (Math.imul(sig, 31) + (hints[i].zFx | 0)) | 0;
+        const h = hints[i];
+        sig = (Math.imul(sig, 31) + (h.xFx | 0)) | 0;
+        sig = (Math.imul(sig, 31) + (h.zFx | 0)) | 0;
+        sig = (Math.imul(sig, 31) + (h.buildingXFx | 0)) | 0;
+        sig = (Math.imul(sig, 31) + (h.buildingZFx | 0)) | 0;
       }
     }
     sig = (sig ^ (n << 20)) | 0;
@@ -113,6 +116,32 @@ export class AStar {
         const htz = g.worldFxToTileZ(h.zFx | 0);
         if (g.isValidTile(htx, htz)) {
           this._bMask[g.getTileIndex(htx, htz)] = 0;
+        }
+        // Carve an outward funnel corridor starting AT ap.ground and extending past BUILDING_ROUTE_CLEARANCE_FX so all body sizes reach ap.ground without punching holes inside the tower or neighboring walls
+        const bx = typeof h.buildingXFx === 'number' ? h.buildingXFx | 0 : (h.xFx | 0);
+        const bz = typeof h.buildingZFx === 'number' ? h.buildingZFx | 0 : (h.zFx | 0);
+        const topX = typeof h.topXFx === 'number' ? h.topXFx | 0 : bx;
+        const topZ = typeof h.topZFx === 'number' ? h.topZFx | 0 : bz;
+        let outX = ((h.xFx | 0) - bx) | 0;
+        let outZ = ((h.zFx | 0) - bz) | 0;
+        if (outX === 0 && outZ === 0) {
+          outX = ((h.xFx | 0) - topX) | 0;
+          outZ = ((h.zFx | 0) - topZ) | 0;
+        }
+        const outDist = Math.hypot(outX, outZ);
+        if (outDist > 64) {
+          const ux = outX / outDist;
+          const uz = outZ / outDist;
+          const maxExtend = outDist + BUILDING_ROUTE_CLEARANCE_FX + g.tileSizeFx;
+          for (let step = outDist; step <= maxExtend; step += (g.tileSizeFx >> 1)) {
+            const wx = (bx + Math.round(ux * step)) | 0;
+            const wz = (bz + Math.round(uz * step)) | 0;
+            const stx = g.worldFxToTileX(wx);
+            const stz = g.worldFxToTileZ(wz);
+            if (g.isValidTile(stx, stz)) {
+              this._bMask[g.getTileIndex(stx, stz)] = 0;
+            }
+          }
         }
       }
     }

@@ -9,6 +9,8 @@
 import * as THREE from 'three';
 import { toFx, toFloat } from '../core/fx.js';
 import { sampleTerrainHeightFx } from '../sim/gameState.js';
+import { dataRegistry } from '../data/dataRegistry.js';
+import { sampleDynamicStructureSurfaceAt } from './structureSurface.js';
 
 export const ORDER_LINE_COLORS = Object.freeze({
   MOVE: 0x22c55e,
@@ -21,8 +23,9 @@ export const ORDER_LINE_COLORS = Object.freeze({
 });
 
 export class OrderLineRenderer {
-  constructor(scene) {
+  constructor(scene, buildingsProvider = null) {
     this.scene = scene;
+    this.buildingsProvider = typeof buildingsProvider === 'function' ? buildingsProvider : null;
 
     this.ephemeralMarkers = [];
     this.ephemeralGroup = new THREE.Group();
@@ -35,13 +38,31 @@ export class OrderLineRenderer {
     this._activeDashedLineMeshes = [];
   }
 
+  setBuildingsProvider(fn) {
+    this.buildingsProvider = typeof fn === 'function' ? fn : null;
+  }
+
   sampleExactGroundY(xMeters, zMeters) {
     const hCenter = toFloat(sampleTerrainHeightFx(toFx(xMeters), toFx(zMeters), true));
     const hN = toFloat(sampleTerrainHeightFx(toFx(xMeters), toFx(zMeters - 1.0), true));
     const hS = toFloat(sampleTerrainHeightFx(toFx(xMeters), toFx(zMeters + 1.0), true));
     const hE = toFloat(sampleTerrainHeightFx(toFx(xMeters + 1.0), toFx(zMeters), true));
     const hW = toFloat(sampleTerrainHeightFx(toFx(xMeters - 1.0), toFx(zMeters), true));
-    return Math.max(hCenter, (hN + hS + hE + hW) * 0.25);
+    let y = Math.max(hCenter, (hN + hS + hE + hW) * 0.25);
+    const buildings = this.buildingsProvider ? this.buildingsProvider() : null;
+    if (Array.isArray(buildings) && buildings.length > 0) {
+      const dyn = sampleDynamicStructureSurfaceAt(
+        xMeters,
+        zMeters,
+        buildings,
+        dataRegistry.getBuildings()?.buildings || null,
+        4096
+      );
+      if (dyn?.onDeck && dyn.deckSurfaceY > y) {
+        y = dyn.deckSurfaceY;
+      }
+    }
+    return y;
   }
 
   buildTerrainConformingSegmentPoints(x0, z0, x1, z1, yOffset = 0.35) {

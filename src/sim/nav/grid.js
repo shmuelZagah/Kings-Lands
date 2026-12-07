@@ -526,7 +526,7 @@ export class NavGrid {
               const dx = (wx - b.xFx) | 0;
               const u = (mulDiv(dx, c, FX_ONE) + mulDiv(dz, s, FX_ONE)) | 0;
               const v = (-mulDiv(dx, s, FX_ONE) + mulDiv(dz, c, FX_ONE)) | 0;
-              if (fxAbs(u) <= ((halfLenFx + tilePadFx) | 0) && fxAbs(v) <= ((halfWidthFx + this.halfTileFx) | 0)) {
+              if (fxAbs(u) <= ((halfLenFx + tilePadFx) | 0) && fxAbs(v) <= ((halfWidthFx + 512) | 0)) {
                 const idx = this.getTileIndex(tx, tz);
                 const bt = this._baseTiles[idx];
                 if (bt === NavTileType.BLOCKED || bt === NavTileType.MUD_WATER) {
@@ -752,7 +752,7 @@ export class NavGrid {
         if (fxAbs(dx) > dk.halfLenFx + dk.halfWidthFx || fxAbs(dz) > dk.halfLenFx + dk.halfWidthFx) continue;
         const u = (mulDiv(dx, dk.c, FX_ONE) + mulDiv(dz, dk.s, FX_ONE)) | 0;
         const v = (-mulDiv(dx, dk.s, FX_ONE) + mulDiv(dz, dk.c, FX_ONE)) | 0;
-        if (fxAbs(u) <= dk.halfLenFx + 512 && fxAbs(v) <= dk.halfWidthFx + 512) {
+        if (fxAbs(u) <= dk.halfLenFx + 1024 && fxAbs(v) <= dk.halfWidthFx + 1024) {
           if (dk.deckTopYFx > bestDeckY) bestDeckY = dk.deckTopYFx;
         }
       }

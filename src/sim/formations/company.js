@@ -678,15 +678,18 @@ export class Company {
         isCavalry: this.isCavalry,
         mass: unitMassOf(this.unitType)
       });
-      this.anchorNavLayer = compStartLayer;
       if (route && route.ok && Array.isArray(route.waypoints) && route.waypoints.length > 0) {
+        this.anchorNavLayer = compStartLayer;
         this.targetNavLayer = compGoalLayer;
+        this.routeUnreachable = false;
         this.pathWaypoints = route.waypoints;
         const end = route.waypoints[route.waypoints.length - 1];
         this.targetXFx = end.xFx | 0;
         this.targetZFx = end.zFx | 0;
       } else {
+        this.anchorNavLayer = compStartLayer;
         this.targetNavLayer = compStartLayer;
+        this.routeUnreachable = true;
         this.pathWaypoints = [{ xFx: this.anchorXFx, zFx: this.anchorZFx, navLayer: compStartLayer }];
         this.pathWaypoints.unreachable = true;
         this.targetXFx = this.anchorXFx;
@@ -704,6 +707,7 @@ export class Company {
         this.targetZFx,
         { isCavalry: this.isCavalry, mass: unitMassOf(this.unitType), radiusFx: ((unitRadiusFxOf(this.unitType) | 0) + GROUND_PLAN_EXTRA_FX) | 0 }
       );
+      this.routeUnreachable = Boolean(this.pathWaypoints && this.pathWaypoints.unreachable);
       if (this.pathWaypoints && this.pathWaypoints.unreachable && this.pathWaypoints.length > 0) {   // target out of reach for this body size: go to the closest reachable spot
         const end = this.pathWaypoints[this.pathWaypoints.length - 1];
         this.targetXFx = end.xFx | 0;
@@ -954,8 +958,7 @@ export class Company {
           }
         }
 
-        // Prevent multiple slots that were pushed off a tree/obstacle tile from collapsing onto the
-        // exact same coordinate (which caused the second unit to orbit the first unit in circles!).
+        // Prevent multiple slots from collapsing onto the same coordinate (while keeping wallTop slots ON wallTop!).
         for (let prev = 0; prev < i; prev++) {
           const ps = worldSlots[prev];
           const dx = (slotXFx - ps.xFx) | 0;
@@ -974,7 +977,21 @@ export class Company {
               worldMinFx,
               worldMaxFx
             );
-            if (navGrid.isWalkableWorldFx(candX, candZ)) {
+            if (onWallTop && sng) {
+              const wallNode = sng.findNearestWallTopNode(slotXFx, slotZFx, 16 * FX_ONE, this.team);
+              const baseAngle = wallNode ? wallNode.facingDir : this.facingDir;
+              const sign = (i & 1) ? 1 : -1;
+              const alongAngle = (sign > 0 ? baseAngle : (baseAngle + 512)) & ANGLE_MASK;
+              const alongX = fxClamp((ps.xFx + mulDiv(minSlotSepFx * ((i >> 1) + 1), fxCos(alongAngle), FX_ONE)) | 0, worldMinFx, worldMaxFx);
+              const alongZ = fxClamp((ps.zFx + mulDiv(minSlotSepFx * ((i >> 1) + 1), fxSin(alongAngle), FX_ONE)) | 0, worldMinFx, worldMaxFx);
+              if (sng.isPointOnWallTopFx(alongX, alongZ)) {
+                slotXFx = alongX;
+                slotZFx = alongZ;
+              } else if (sng.isPointOnWallTopFx(candX, candZ)) {
+                slotXFx = candX;
+                slotZFx = candZ;
+              }
+            } else if (navGrid.isWalkableWorldFx(candX, candZ)) {
               slotXFx = candX;
               slotZFx = candZ;
             }

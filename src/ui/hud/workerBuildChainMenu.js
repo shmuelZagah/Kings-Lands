@@ -141,6 +141,7 @@ export class WorkerBuildChainMenu {
       if (this.openGroupId !== null && !this.chainRootEl.contains(e.target)) this._closeGroup();
     };
     document.addEventListener('mousedown', this._onDocDown, true);
+    this.refreshStyles(null, null);
   }
 
   _makeGroup(g) {
@@ -248,6 +249,12 @@ export class WorkerBuildChainMenu {
     return btn;
   }
 
+  _linearUnmetReqs(structDef, segDef) {
+    if (structDef?.requires?.length) return this.unmetRequirements(structDef);
+    if (segDef?.requires?.length) return this.unmetRequirements(segDef);
+    return [];
+  }
+
   _makeLinearOption(structDef) {
     const segDef = this.buildingDefs[structDef.segmentBuildingId];
     const btn = document.createElement('button');
@@ -263,7 +270,7 @@ export class WorkerBuildChainMenu {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (!this.canAffordLinearStructure(structDef)) return;
+      if (!this.canAffordLinearStructure(structDef) || this._linearUnmetReqs(structDef, segDef).length) return;
       this._closeGroup();
       this.tooltipEl.classList.add('hidden');
       this.onSelectLinearStructure?.(structDef.id);
@@ -347,11 +354,16 @@ export class WorkerBuildChainMenu {
       .map((b) => b.name || b.id)
       .join(', ') || 'none';
 
+    const missing = this._linearUnmetReqs(structDef, segDef)
+      .map((r) => `${this.buildingDefs[r.building]?.name || r.building} Lv ${r.level}`)
+      .join(', ');
+
     this._placeTooltip(anchor);
     this.tooltipEl.innerHTML = `
       <div class="text-xs font-extrabold uppercase tracking-wider text-amber-300">${structDef.label || structDef.id}</div>
       <div class="text-[10px] font-bold text-sky-300 mt-0.5">${modeLabel}</div>
       <div class="text-[10.5px] font-semibold mono mt-0.5">${[...costParts, `<span class="text-teal-300">⏱ ${buildSec}s / piece</span>`].join('<span class="text-slate-500"> • </span>')}</div>
+      ${missing ? `<div class="text-[10.5px] font-bold text-rose-400 mt-0.5">Needs: ${missing}</div>` : ''}
       <div class="text-[10px] text-slate-300 mt-1">Built from: <span class="text-amber-200">${baseNames}</span></div>
       <div class="text-[10px] text-slate-400 mt-0.5">Drag from anchor to destination to build.</div>
     `;
@@ -381,11 +393,14 @@ export class WorkerBuildChainMenu {
           : 'border-amber-400/85 bg-slate-900/95 hover:border-teal-300 hover:scale-110 shadow-lg cursor-pointer';
       const cls = `${CIRCLE} ${state}`;
       if (btn.className !== cls) btn.className = cls;
+      btn.setAttribute('aria-disabled', usable ? 'false' : 'true');
+      btn.dataset.unavailable = usable ? 'false' : 'true';
     }
 
     for (const [id, btn] of this.linearButtons.entries()) {
       const st = this.linearStructureDefs[id];
-      const usable = this.canAffordLinearStructure(st);
+      const segDef = this.buildingDefs[st?.segmentBuildingId];
+      const usable = this.canAffordLinearStructure(st) && !this._linearUnmetReqs(st, segDef).length;
       const isSelected = id === activeLinearStructureId;
       const state = !usable
         ? 'border-slate-700 bg-slate-900/75 opacity-40 grayscale shadow-inner cursor-not-allowed'
@@ -394,6 +409,8 @@ export class WorkerBuildChainMenu {
           : 'border-amber-400/85 bg-slate-900/95 hover:border-teal-300 hover:scale-110 shadow-lg cursor-pointer';
       const cls = `${CIRCLE} ${state}`;
       if (btn.className !== cls) btn.className = cls;
+      btn.setAttribute('aria-disabled', usable ? 'false' : 'true');
+      btn.dataset.unavailable = usable ? 'false' : 'true';
     }
 
     for (const [id, g] of this.groupEls.entries()) {

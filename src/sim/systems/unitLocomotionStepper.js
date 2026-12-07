@@ -78,7 +78,7 @@ export const unitLocomotionStepperMethods = {
         continue;
       }
 
-      const prof = this.getPhysicsProfile(ent.unitTypeIdx);
+      const prof = this.getPhysicsProfile(ent);
 
       if ((ent.knockbackSlideTicks | 0) > 0) {
         ent.knockbackSlideTicks = (ent.knockbackSlideTicks - 1) | 0;
@@ -200,8 +200,18 @@ export const unitLocomotionStepperMethods = {
         typeof ent.slotTargetZFx === 'number' &&
         (!comp || !comp.isWorking)
       ) {
-        ent.targetX = ent.slotTargetXFx;
-        ent.targetZ = ent.slotTargetZFx;
+        const holdUnreachable =
+          ent._unreachableHold === 1 &&
+          (ent._unreachableNavVer | 0) === curNavVer &&
+          fxHypot((ent.slotTargetXFx - (ent._unreachableSlotXFx | 0)) | 0, (ent.slotTargetZFx - (ent._unreachableSlotZFx | 0)) | 0) <= 680;
+        if (holdUnreachable) {
+          ent.targetX = ent.x;
+          ent.targetZ = ent.z;
+        } else {
+          ent._unreachableHold = 0;
+          ent.targetX = ent.slotTargetXFx;
+          ent.targetZ = ent.slotTargetZFx;
+        }
       }
 
       const isCompanyEngagedInPlace = Boolean(
@@ -277,7 +287,7 @@ export const unitLocomotionStepperMethods = {
           !(comp && (comp.isActivelyMoving() || comp.anchorMovedThisTick)) &&
           slotMoved < 180 &&
           pushedDist < 220 &&
-          distToSlot <= 340
+          (distToSlot <= 340 || ent._unreachableHold === 1)
         ) {
           const desiredDir =
             typeof ent.desiredFacingDir === "number"
@@ -327,7 +337,19 @@ export const unitLocomotionStepperMethods = {
         compActivelyMarching || ent.hasCombatTarget ? (effectiveSpeedFx | 0) : 320;
       const effectiveArrivalFx = (ent.atSlot | 0) === 1 ? arrivalStayFx : arrivalEnterFx;
 
-      if (distToSlot <= effectiveArrivalFx) {
+      const explicitGroundGoal = Boolean(comp && comp.targetNavLayer === 'ground');
+      const targetOnWallTopPre = !explicitGroundGoal && Boolean(sng && sng.sortedNodeIds.length > 0 && sng.findWallTopNodeAtWorldFx(ent.targetX, ent.targetZ));
+      const expectedGoalLayer =
+        targetOnWallTopPre || comp?.targetNavLayer === 'wallTop'
+          ? 'wallTop'
+          : 'ground';
+      const canSettleBySlotDist =
+        ent.navLayer === expectedGoalLayer ||
+        (Array.isArray(ent.pathWaypoints) &&
+          ent.pathIndex >= ent.pathWaypoints.length - 1 &&
+          !ent.pathWaypoints[ent.pathIndex]?.transitionToLayer);
+
+      if (distToSlot <= effectiveArrivalFx && canSettleBySlotDist) {
         ent.atSlot = 1;
         let actualStepInFx = 0;
         if (distToSlot > 0) {
@@ -415,7 +437,7 @@ export const unitLocomotionStepperMethods = {
       let steerTargetZ = ent.targetZ | 0;
       let activeAccessBuildingId = -1;
 
-      const targetOnWallTop = Boolean(sng && sng.sortedNodeIds.length > 0 && sng.findWallTopNodeAtWorldFx(ent.targetX, ent.targetZ));
+      const targetOnWallTop = expectedGoalLayer === 'wallTop';
       const compOnWallTop = Boolean(comp && (comp.anchorNavLayer === 'wallTop' || comp.targetNavLayer === 'wallTop'));
       const wpHasLayerSteps = Boolean(
         Array.isArray(ent.pathWaypoints) &&
@@ -436,8 +458,13 @@ export const unitLocomotionStepperMethods = {
           const wpsNow = ent.pathWaypoints;
           const lastWp = wpsNow[wpsNow.length - 1];
           const goalDrift = fxHypot((lastWp.xFx - ent.targetX) | 0, (lastWp.zFx - ent.targetZ) | 0);
+          const hasPendingTransition = wpsNow.slice(ent.pathIndex).some((w) => w.transitionToLayer || w.accessBuildingId);
           ent.routeAge = ((ent.routeAge | 0) + 1) | 0;
-          if (goalDrift > 3 * FX_ONE && ent.routeAge >= 12) {
+          if (hasPendingTransition && ent.navLayer === (comp?.targetNavLayer || expectedGoalLayer) && goalDrift > 2 * FX_ONE) {
+            // Once already on target layer, update final waypoint directly without restarting climb
+            lastWp.xFx = ent.targetX | 0;
+            lastWp.zFx = ent.targetZ | 0;
+          } else if (!hasPendingTransition && goalDrift > 3 * FX_ONE && ent.routeAge >= 12) {
             const atEnd =
               ent.pathIndex >= wpsNow.length - 1 &&
               fxHypot((lastWp.xFx - ent.x) | 0, (lastWp.zFx - ent.z) | 0) <=
@@ -454,9 +481,22 @@ export const unitLocomotionStepperMethods = {
         } else if (Array.isArray(ent.pathWaypoints) && ent.pathIndex < ent.pathWaypoints.length) {
           let wp = ent.pathWaypoints[ent.pathIndex];
           let wpDist = fxHypot(wp.xFx - ent.x, wp.zFx - ent.z);
-          while (wpDist <= effectiveSpeedFx + 1536) {
+          while (true) {
+            const arriveTol = wp.transitionToLayer
+              ? (effectiveSpeedFx + 700)
+              : (effectiveSpeedFx + 1536);
+            if (wpDist > arriveTol) break;
             if (wp.transitionToLayer) {
+              if (wp.transitionToLayer === 'wallTop' && sng && !sng.isPointOnWallTopFx(ent.x, ent.z)) {
+                const topPt = sng.clampPointToWallTopFx(wp.xFx, wp.zFx, ent.x, ent.z);
+                ent.x = topPt.xFx;
+                ent.z = topPt.zFx;
+              } else if (wp.transitionToLayer === 'ground' && !this.navGrid.isWalkableWorldFx(ent.x, ent.z)) {
+                ent.x = wp.xFx | 0;
+                ent.z = wp.zFx | 0;
+              }
               ent.navLayer = wp.transitionToLayer;
+              ent.y = this.navGrid.sampleEffectiveHeightAtWorldFx(ent.x, ent.z, ent.navLayer, buildingsMap);
             }
             if (ent.pathIndex < ent.pathWaypoints.length - 1) {
               ent.pathIndex = (ent.pathIndex + 1) | 0;
@@ -474,6 +514,23 @@ export const unitLocomotionStepperMethods = {
       } else if ((ent.doorExitTicks | 0) <= 0) {
         if (involvesWallTop) {
           this.assignUnitAStarRoute(ent, ent.targetX, ent.targetZ, comp, true);
+          if (ent.routeUnreachable && (!Array.isArray(ent.pathWaypoints) || ent.pathWaypoints.length <= 1)) {
+            ent._unreachableHold = 1;
+            ent._unreachableSlotXFx = ent.slotTargetXFx ?? ent.targetX;
+            ent._unreachableSlotZFx = ent.slotTargetZFx ?? ent.targetZ;
+            ent._unreachableNavVer = curNavVer;
+            ent.targetX = ent.x;
+            ent.targetZ = ent.z;
+            ent.isMoving = false;
+            ent.settled = 1;
+            ent.atSlot = 1;
+            ent.settledX = ent.x;
+            ent.settledZ = ent.z;
+            ent.settledSlotX = ent.x;
+            ent.settledSlotZ = ent.z;
+            ent.animState = stationaryAnimState;
+            continue;
+          }
           if (Array.isArray(ent.pathWaypoints) && ent.pathWaypoints.length > 0) {
             const firstWp = ent.pathWaypoints[0];
             steerTargetX = firstWp.xFx | 0;
@@ -678,11 +735,13 @@ export const unitLocomotionStepperMethods = {
           ? 0
           : comp && comp.isWorking
             ? 150
-            : onBridge
-              ? 260
-              : distToSlot <= 2 * FX_ONE
-                ? 120
-                : 450;
+            : activeAccessBuildingId > 0
+              ? 110
+              : onBridge
+                ? 260
+                : distToSlot <= 2 * FX_ONE
+                  ? 120
+                  : 450;
 
       const boids =
         boidsWeightPermille > 0
@@ -843,13 +902,21 @@ export const unitLocomotionStepperMethods = {
         // The route could not reach the target (walls, gap too narrow for this body): at the end of the closest route, stop trying.
         const routeEnd = ent.routeUnreachable && Array.isArray(ent.pathWaypoints) && ent.pathWaypoints.length > 0 ? ent.pathWaypoints[ent.pathWaypoints.length - 1] : null;
         const giveUp = Boolean(routeEnd) && fxHypot((routeEnd.xFx - ent.x) | 0, (routeEnd.zFx - ent.z) | 0) <= 3000;
-        if (progressed >= 700) {
+        if (progressed >= 700 && !giveUp) {
           ent.wedgeCount = 0;
         } else if (!giveUp && !engaged && (goalDist > 1450 || (comp && comp.isActivelyMoving()))) {
           this.assignUnitAStarRoute(ent, ent.targetX, ent.targetZ, comp, true);
         }
-        // Settle cleanly if within 1.45m of slot when company is stationary and unit cannot progress closer
-        if (!engaged && !(comp && comp.isActivelyMoving()) && (goalDist <= 1450 || giveUp) && progressed < 350) {
+        // Settle cleanly if unreachable at closest endpoint OR within 1.45m of slot when company is stationary
+        if (!engaged && ((giveUp && !(comp && comp.isActivelyMoving() && !comp.routeUnreachable)) || (!(comp && comp.isActivelyMoving()) && goalDist <= 1450 && progressed < 350))) {
+          if (giveUp) {
+            ent._unreachableHold = 1;
+            ent._unreachableSlotXFx = ent.slotTargetXFx ?? ent.targetX;
+            ent._unreachableSlotZFx = ent.slotTargetZFx ?? ent.targetZ;
+            ent._unreachableNavVer = curNavVer;
+            ent.targetX = ent.x;
+            ent.targetZ = ent.z;
+          }
           ent.settled = 1;
           ent.atSlot = 1;
           ent.settledX = ent.x;

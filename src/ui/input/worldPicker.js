@@ -69,6 +69,99 @@ export class WorldPicker {
     return this._hitPointScratch.set(wx, h, wz);
   }
 
+  /**
+   * Intersects either elevated walkable surfaces (`walkableTop` walls/towers or `walkableDeck` bridges)
+   * OR terrain, returning whichever surface is closest to the camera along the ray so sloped-camera
+   * clicks on walls/bridges resolve accurately instead of hitting the ground behind them.
+   */
+  raycastOrderSurface(mouseEvent) {
+    const terrainHit = this.raycastTerrain(mouseEvent);
+    const rect = this.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return terrainHit ? { point: terrainHit, navLayer: 'ground', building: null } : null;
+    }
+
+    this.pointerNdc.x = ((mouseEvent.clientX - rect.left) / rect.width) * 2 - 1;
+    this.pointerNdc.y = -((mouseEvent.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+
+    const ray = this.raycaster.ray;
+    const ox = ray.origin.x;
+    const oy = ray.origin.y;
+    const oz = ray.origin.z;
+    const dx = ray.direction.x;
+    const dy = ray.direction.y;
+    const dz = ray.direction.z;
+
+    if (Math.abs(dy) < 1e-4) {
+      return terrainHit ? { point: terrainHit, navLayer: 'ground', building: null } : null;
+    }
+
+    const worldSize = this.terrainRenderer?.worldSize || 4096;
+    let bestT = terrainHit ? (terrainHit.y - oy) / dy : Infinity;
+    let bestHit = null;
+    let bestNavLayer = 'ground';
+    let bestBld = null;
+
+    const buildings = this.simBridge.getInterpolatedBuildings?.() || [];
+    const bDefs = dataRegistry.getBuildings()?.buildings || {};
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!b || b.hp <= 0 || !b.isCompleted) continue;
+      if (!b.walkableTop && !b.walkableDeck) continue;
+      if (!this.isBuildingVisibleInFow(b)) continue;
+
+      const bDef = bDefs[b.type] || null;
+      const dir = (b.facingDir ?? (b.team === 1 ? 256 : 768)) & 1023;
+      const rad = (dir / 1024) * Math.PI * 2;
+      const c = Math.cos(rad);
+      const s = Math.sin(rad);
+      const rMeters = Number(b.footprintRadiusMeters ?? bDef?.footprintRadiusMeters) || 2.5;
+      const halfLen = (typeof b.stretchLengthMeters === 'number' && b.stretchLengthMeters > 0
+        ? b.stretchLengthMeters * 0.5
+        : Number(bDef?.footprintLength) > 0
+          ? Number(bDef.footprintLength) * 0.5
+          : rMeters) + 0.55;
+      const halfWid = (b.walkableDeck
+        ? Math.max(3.5, rMeters)
+        : (Number(bDef?.footprintWidth) > 0 ? Number(bDef.footprintWidth) * 0.5 : Math.max(1.3, rMeters))) + 0.55;
+
+      let surfaceY;
+      if (b.walkableTop) {
+        const baseY = toFloat(sampleTerrainHeightFx(toFx(b.x), toFx(b.z), false, worldSize));
+        surfaceY = baseY + (Number(b.topHeightMeters ?? bDef?.topHeightMeters) || 4.2);
+      } else {
+        const hStart = toFloat(sampleTerrainHeightFx(toFx(b.x - halfLen * c), toFx(b.z - halfLen * s), false, worldSize));
+        const hEnd = toFloat(sampleTerrainHeightFx(toFx(b.x + halfLen * c), toFx(b.z + halfLen * s), false, worldSize));
+        surfaceY = Math.max(0, hStart, hEnd) + (Number(b.deckHeightMeters ?? bDef?.deckHeightMeters) || 1.6);
+      }
+
+      const t = (surfaceY - oy) / dy;
+      if (t <= 0 || t >= bestT) continue;
+      const hx = ox + dx * t;
+      const hz = oz + dz * t;
+      const rx = hx - b.x;
+      const rz = hz - b.z;
+      const u = rx * c + rz * s;
+      const v = -rx * s + rz * c;
+      if (Math.abs(u) <= halfLen && Math.abs(v) <= halfWid) {
+        bestT = t;
+        bestHit = { x: hx, y: surfaceY, z: hz };
+        bestNavLayer = b.walkableTop ? 'wallTop' : 'ground';
+        bestBld = b;
+      }
+    }
+
+    if (bestHit) {
+      return {
+        point: this._hitPointScratch.set(bestHit.x, bestHit.y, bestHit.z),
+        navLayer: bestNavLayer,
+        building: bestBld
+      };
+    }
+    return terrainHit ? { point: terrainHit, navLayer: 'ground', building: null } : null;
+  }
+
   ensureTreeCoordsCached() {
     if (!this._cachedTreeCoords && this.terrainRenderer) {
       const records = this.terrainRenderer._treeRecords;

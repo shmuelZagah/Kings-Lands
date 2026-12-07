@@ -674,7 +674,7 @@ export function populateArchitectureByType(type, r, mats, body, doorSign) {
       body.add(wallCore);
 
       const walkway = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.22, len), mats.whiteStone);
-      walkway.position.y = topY - 0.11;
+      walkway.position.y = topY - 0.125;
       body.add(walkway);
 
       for (const sx of [-0.95, 0.95]) {
@@ -788,6 +788,11 @@ export function populateArchitectureByType(type, r, mats, body, doorSign) {
         const support = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.2, 1.1), mats.darkStone);
         support.position.set(0, 0.6, pz);
         body.add(support);
+        for (const sx of [-2.2, 2.2]) {
+          const pierLeg = new THREE.Mesh(new THREE.BoxGeometry(1.1, 5.2, 1.15), mats.darkStone);
+          pierLeg.position.set(sx, -1.3, pz);
+          body.add(pierLeg);
+        }
       }
       break;
     }

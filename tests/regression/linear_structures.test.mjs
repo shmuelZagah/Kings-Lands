@@ -536,3 +536,214 @@ test('linear structures: snapshot determinism and save/load round trip preserve 
 
   resetAll();
 });
+
+test('Task 3 corners & tower junctions: first and last segments extend to anchor centers cleanly and walk across 90-deg corner', () => {
+  resetAll();
+  const snapCfg = dataRegistry.getSimSnapshot();
+  const gs = new GameState({ ...engineConfig, simSnapshot: snapCfg });
+  fillTeamResources(gs, 1, 50000);
+
+  const stairs = gs.constructionSystem.createBuilding({
+    type: 'stairs_tower',
+    team: 1,
+    xFx: 1920 * FX_ONE,
+    zFx: 1860 * FX_ONE,
+    facingDir: 256,
+    instantComplete: true,
+    gameState: gs
+  });
+  const cornerTower = gs.constructionSystem.createBuilding({
+    type: 'wall_tower',
+    team: 1,
+    xFx: 1945 * FX_ONE,
+    zFx: 1860 * FX_ONE,
+    instantComplete: true,
+    gameState: gs
+  });
+  const eastEndTower = gs.constructionSystem.createBuilding({
+    type: 'wall_tower',
+    team: 1,
+    xFx: 1945 * FX_ONE,
+    zFx: 1880 * FX_ONE,
+    instantComplete: true,
+    gameState: gs
+  });
+  assert.ok(stairs && cornerTower && eastEndTower);
+
+  // Leg 1: East along X (25m between stairs and cornerTower)
+  const leg1 = gs.constructionSystem.placeLinearStructure({
+    team: 1,
+    typeId: 'walkable_wall',
+    startXFx: stairs.xFx,
+    startZFx: stairs.zFx,
+    endXFx: cornerTower.xFx,
+    endZFx: cornerTower.zFx,
+    startAnchorBuildingId: stairs.id,
+    endAnchorBuildingId: cornerTower.id,
+    instantComplete: true,
+    gameState: gs
+  });
+  assert.equal(leg1.ok, true, `leg1 failed: ${leg1.reason}`);
+
+  // Verify first & last segment of leg1 actually reach anchor centers (zero gap)
+  const leg1Segs = leg1.span.slots
+    .filter((s) => !s.isAnchor)
+    .map((s) => gs.constructionSystem.buildings.get(s.entityBuildingId))
+    .filter(Boolean);
+  assert.ok(leg1Segs.length >= 2);
+  const firstSeg = leg1Segs[0];
+  const lastSeg = leg1Segs[leg1Segs.length - 1];
+  const firstNearEdgeX = (firstSeg.xFx / FX_ONE) - (firstSeg.stretchLengthMeters || 5) * 0.5;
+  const lastFarEdgeX = (lastSeg.xFx / FX_ONE) + (lastSeg.stretchLengthMeters || 5) * 0.5;
+  assert.ok(Math.abs(firstNearEdgeX - 1920) < 0.25, `first seg should reach start anchor center (got ${firstNearEdgeX})`);
+  assert.ok(Math.abs(lastFarEdgeX - 1945) < 0.25, `last seg should reach end anchor center (got ${lastFarEdgeX})`);
+
+  // Leg 2: 90-degree turn South along Z from cornerTower -> eastEndTower
+  const leg2 = gs.constructionSystem.placeLinearStructure({
+    team: 1,
+    typeId: 'walkable_wall',
+    startXFx: cornerTower.xFx,
+    startZFx: cornerTower.zFx,
+    endXFx: eastEndTower.xFx,
+    endZFx: eastEndTower.zFx,
+    startAnchorBuildingId: cornerTower.id,
+    endAnchorBuildingId: eastEndTower.id,
+    instantComplete: true,
+    gameState: gs
+  });
+  assert.equal(leg2.ok, true, `leg2 corner failed: ${leg2.reason}`);
+
+  const leg2Segs = leg2.span.slots
+    .filter((s) => !s.isAnchor)
+    .map((s) => gs.constructionSystem.buildings.get(s.entityBuildingId))
+    .filter(Boolean);
+  const leg2FirstNearEdgeZ = (leg2Segs[0].zFx / FX_ONE) - (leg2Segs[0].stretchLengthMeters || 5) * 0.5;
+  assert.ok(Math.abs(leg2FirstNearEdgeZ - 1860) < 0.25, `corner leg2 first seg should reach corner anchor center (got ${leg2FirstNearEdgeZ})`);
+
+  // Units plan a valid route up stairs, around 90-deg corner, onto leg2
+  gs.structureNavGraph.ensureUpToDate(gs.constructionSystem);
+  const cornerGoalSeg = leg2Segs[leg2Segs.length - 1];
+  const route = gs.structureNavGraph.planLayerRoute({
+    startXFx: 1914 * FX_ONE,
+    startZFx: 1860 * FX_ONE,
+    startLayer: 'ground',
+    goalXFx: cornerGoalSeg.xFx,
+    goalZFx: cornerGoalSeg.zFx,
+    goalLayer: 'wallTop',
+    team: 1,
+    astar: gs.astar,
+    navGrid: gs.navGrid
+  });
+  assert.equal(route.ok, true, 'unit should find a continuous wallTop path around a 90-degree overlapping corner');
+  assert.equal(route.unreachable, false);
+
+  resetAll();
+});
+
+test('Task 7 bridge validation: requires BOTH start & end bases to exist and be fully completed', () => {
+  resetAll();
+  const snapCfg = dataRegistry.getSimSnapshot();
+  const gs = new GameState({ ...engineConfig, simSnapshot: snapCfg });
+  fillTeamResources(gs, 1, 50000);
+
+  // Carve water between two shores at x=1896..1919, z=1820
+  for (let wx = 1896; wx <= 1916; wx += 4) {
+    for (let wz = 1810; wz <= 1830; wz += 4) {
+      const tx = gs.navGrid.worldFxToTileX(wx * FX_ONE);
+      const tz = gs.navGrid.worldFxToTileZ(wz * FX_ONE);
+      gs.navGrid.setTileType(tx, tz, NavTileType.BLOCKED);
+    }
+  }
+  gs.navGrid.snapshotBaseTiles?.();
+
+  // Neither end built
+  const missingBoth = gs.constructionSystem.validateLinearStructurePlacement({
+    typeId: 'stone_bridge',
+    team: 1,
+    startXFx: 1890 * FX_ONE,
+    startZFx: 1820 * FX_ONE,
+    endXFx: 1926 * FX_ONE,
+    endZFx: 1820 * FX_ONE
+  });
+  assert.equal(missingBoth.valid, false);
+  assert.match(missingBoth.reason, /both ends must be built/i);
+
+  // Place unfinished start pillar & unfinished end pillar
+  const westPillar = gs.constructionSystem.createBuilding({
+    type: 'bridge_pillar',
+    team: 1,
+    xFx: 1890 * FX_ONE,
+    zFx: 1820 * FX_ONE,
+    instantComplete: false,
+    gameState: gs
+  });
+  const eastPillar = gs.constructionSystem.createBuilding({
+    type: 'bridge_pillar',
+    team: 1,
+    xFx: 1926 * FX_ONE,
+    zFx: 1820 * FX_ONE,
+    instantComplete: false,
+    gameState: gs
+  });
+  assert.ok(westPillar && eastPillar);
+
+  const startUnfinished = gs.constructionSystem.validateLinearStructurePlacement({
+    typeId: 'stone_bridge',
+    team: 1,
+    startXFx: westPillar.xFx,
+    startZFx: westPillar.zFx,
+    endXFx: eastPillar.xFx,
+    endZFx: eastPillar.zFx,
+    startAnchorBuildingId: westPillar.id,
+    endAnchorBuildingId: eastPillar.id
+  });
+  assert.equal(startUnfinished.valid, false);
+  assert.match(startUnfinished.reason, /both .* ends must be fully built/i);
+
+  // Complete only start pillar, leave end missing or unfinished
+  westPillar.isCompleted = true;
+  westPillar.hp = westPillar.maxHp;
+
+  const missingEnd = gs.constructionSystem.validateLinearStructurePlacement({
+    typeId: 'stone_bridge',
+    team: 1,
+    startXFx: westPillar.xFx,
+    startZFx: westPillar.zFx,
+    endXFx: 1938 * FX_ONE,
+    endZFx: 1820 * FX_ONE,
+    startAnchorBuildingId: westPillar.id
+  });
+  assert.equal(missingEnd.valid, false);
+  assert.match(missingEnd.reason, /both .* ends must exist and be built/i);
+
+  const endUnfinished = gs.constructionSystem.validateLinearStructurePlacement({
+    typeId: 'stone_bridge',
+    team: 1,
+    startXFx: westPillar.xFx,
+    startZFx: westPillar.zFx,
+    endXFx: eastPillar.xFx,
+    endZFx: eastPillar.zFx,
+    startAnchorBuildingId: westPillar.id,
+    endAnchorBuildingId: eastPillar.id
+  });
+  assert.equal(endUnfinished.valid, false);
+  assert.match(endUnfinished.reason, /both .* ends must be fully built/i);
+
+  // Complete end pillar too -> valid!
+  eastPillar.isCompleted = true;
+  eastPillar.hp = eastPillar.maxHp;
+  const bothReady = gs.constructionSystem.validateLinearStructurePlacement({
+    typeId: 'stone_bridge',
+    team: 1,
+    startXFx: westPillar.xFx,
+    startZFx: westPillar.zFx,
+    endXFx: eastPillar.xFx,
+    endZFx: eastPillar.zFx,
+    startAnchorBuildingId: westPillar.id,
+    endAnchorBuildingId: eastPillar.id
+  });
+  assert.equal(bothReady.valid, true, `expected valid bridge once both ends complete, got: ${bothReady.reason}`);
+
+  resetAll();
+});
+

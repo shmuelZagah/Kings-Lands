@@ -63,7 +63,10 @@ export class FormationPreview3D {
     this.workerPlacementRef = null;
     this.buildingRadialMenuRef = null;
 
-    this.orderLineRenderer = new OrderLineRenderer(scene);
+    this.orderLineRenderer = new OrderLineRenderer(
+      scene,
+      () => this.simBridge?.getInterpolatedBuildings?.() || []
+    );
     this.orderQueue = new OrderQueueEngine();
     this.ghostPreview = new FormationGhostPreview(scene, (x, z) =>
       this.orderLineRenderer.sampleExactGroundY(x, z)
