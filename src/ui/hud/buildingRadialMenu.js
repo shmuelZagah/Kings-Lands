@@ -663,10 +663,15 @@ export class BuildingRadialMenu {
       return;
     }
 
-    // Something besides entering/circle-slots that this building does: recruit, research, level-up, or onSpan segment tools.
+    const partialIds = selectedBlds.length === 1 && primaryBld.team === 1
+      ? getPartialBases(def).filter((pid) => Boolean(this.linearStructureDefs?.[pid]))
+      : [];
+
+    // Something besides entering/circle-slots that this building does: recruit, research, level-up, partials, or onSpan segment tools.
     const hasOtherFunctions =
       (def.options || []).length > 0 ||
       (def.upgrades || []).length > 0 ||
+      partialIds.length > 0 ||
       hasOnSpanView ||
       (def.canAutoLevel && (primaryBld.level || 1) < ((def.maxLevel | 0) || 3));
     const canEnter = (primaryBld.maxGarrison || 0) > 0 && selectedBlds.length === 1;
@@ -1006,6 +1011,33 @@ export class BuildingRadialMenu {
           isGarrisonEjectAllBtn: true,
           isUpgrade: false,
           canAfford: true,
+          count: 0,
+          isActiveProduction: false,
+          progressPermille: 0
+        });
+      }
+    }
+
+    // Task 4: Partial buildings allowed from this building ("Build <partial>", stretches straight from it)
+    if (partialIds.length > 0 && !this.isHeroSubmenuOpen) {
+      for (let p = 0; p < partialIds.length; p++) {
+        const pid = partialIds[p];
+        const st = this.linearStructureDefs?.[pid];
+        if (!st) continue;
+        const segDef = this.buildingDefs?.[st.segmentBuildingId];
+        const { cost, buildTimeTicks } = resolvePieceCostAndTime(st, segDef);
+        const canAfford = this._canAffordCost(cost, eco);
+        items.push({
+          id: `linear:${pid}`,
+          linearTypeId: pid,
+          segmentBuildingId: st.segmentBuildingId,
+          name: `Build ${st.label || pid}`,
+          costText: `${this._formatCostText(cost)} • / piece`,
+          costHtml: this._costHtml(cost, eco, false, Math.round(buildTimeTicks / 20)),
+          desc: `Stretch ${st.label || pid} straight from this ${def.name || primaryBld.type}. Default anchor: ${def.name || primaryBld.type}.`,
+          isLinearBuildBtn: true,
+          isUpgrade: false,
+          canAfford,
           count: 0,
           isActiveProduction: false,
           progressPermille: 0

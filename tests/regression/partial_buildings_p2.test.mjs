@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { dataRegistry } from '../../src/data/dataRegistry.js';
+import {
+  normalizeLinearStructureType,
+  normalizeWalkableConfig,
+  validateLinearStructures,
+  projectPartialBuildingsIntoBuildingsMap
+} from '../../src/data/linearStructureRules.js';
+import { isPartialOnly, validateBuildingSlotsAndPartials } from '../../src/data/slotRules.js';
+import { renderBuildingsLeftListHtml } from '../../src/tools/units_buildings/buildingsTabRenderer.js';
+import { renderLinearStructuresRightInspectorHtml } from '../../src/tools/units_buildings/linearStructuresTabRenderer.js';
+import { renderAddonsRightInspectorHtml } from '../../src/tools/units_buildings/addonsTabRenderer.js';
+
+const PARTIAL_SEGMENTS = ['fence_segment', 'wall_segment', 'bridge_segment'];
+const PARTIAL_BUILDINGS = ['wall_gate', 'wall_tower', 'stairs_tower', 'bridge_pillar'];
+
+test('P2 migration: partial-only buildings moved out of buildings.json into linearStructures.json and projected at runtime', () => {
+  const bldDisk = JSON.parse(fs.readFileSync(path.resolve('src/data/shared/buildings.json'), 'utf8'));
+  const lsDisk = JSON.parse(fs.readFileSync(path.resolve('src/data/shared/linearStructures.json'), 'utf8'));
+
+  for (const id of [...PARTIAL_SEGMENTS, ...PARTIAL_BUILDINGS]) {
+    assert.equal(bldDisk.buildings[id], undefined, `${id} must NOT remain in shared/buildings.json`);
+  }
+  assert.ok(bldDisk.buildings.watchtower, 'watchtower stays in general buildings.json');
+  assert.ok(bldDisk.buildings.guard_tower, 'guard_tower stays in general buildings.json');
+
+  for (const id of PARTIAL_BUILDINGS) {
+    assert.equal(lsDisk.types[id]?.kind, 'building', `${id} must exist in linearStructures.json with kind="building"`);
+  }
+  for (const lid of ['fence', 'walkable_wall', 'stone_bridge']) {
+    assert.equal(lsDisk.types[lid]?.kind, 'segment', `${lid} must have kind="segment"`);
+    assert.ok(lsDisk.types[lid]?.segmentBuildingDef, `${lid} must embed segmentBuildingDef`);
+  }
+
+  // Runtime contract with P1: dataRegistry.getBuildings().buildings still resolves all of them with partialOnly: true
+  const runtimeBlds = dataRegistry.getBuildings().buildings;
+  for (const id of [...PARTIAL_SEGMENTS, ...PARTIAL_BUILDINGS]) {
+    assert.ok(runtimeBlds[id], `runtime buildings must resolve ${id}`);
+    assert.equal(runtimeBlds[id].partialOnly, true, `${id} must have partialOnly: true`);
+    assert.equal(isPartialOnly(runtimeBlds[id]), true);
+  }
+  assert.equal(isPartialOnly(runtimeBlds.watchtower), false);
+  assert.equal(isPartialOnly(runtimeBlds.guard_tower), false);
+});
+
+test('P2 normalization & validation: ground walkable derives overridesBlockers and supports maxCrossDepth', () => {
+  const wGround = normalizeWalkableConfig({ layer: 'ground', freeEntryAtEnds: true });
+  assert.deepEqual(wGround.overridesBlockers, ['water'], 'ground walkable automatically derives water override');
+
+  const wTop = normalizeWalkableConfig({ layer: 'wallTop', overridesBlockers: ['water'] });
+  assert.deepEqual(wTop.overridesBlockers, [], 'wallTop walkable does not override water');
+
+  const bridgeInf = normalizeLinearStructureType({
+    id: 'test_bridge',
+    kind: 'segment',
+    mode: 'single',
+    stretchToFit: true,
+    segmentBuildingId: 'bridge_segment',
+    segmentLength: 10,
+    segmentWidth: 5,
+    walkable: { layer: 'ground', freeEntryAtEnds: true },
+    maxCrossDepth: null
+  });
+  assert.equal(bridgeInf.maxCrossDepth, null);
+  assert.equal(bridgeInf.segmentWidth, 5);
+
+  const bridgeLimited = normalizeLinearStructureType({
+    id: 'shallow_bridge',
+    kind: 'segment',
+    mode: 'single',
+    stretchToFit: true,
+    segmentBuildingId: 'bridge_segment',
+    segmentLength: 10,
+    walkable: { layer: 'ground', freeEntryAtEnds: true },
+    maxCrossDepth: 6.5
+  });
+  assert.equal(bridgeLimited.maxCrossDepth, 6.5);
+
+  const ls = dataRegistry.getLinearStructures();
+  const bMap = dataRegistry.getBuildings().buildings;
+  const lsIssues = validateLinearStructures(ls, bMap).filter((i) => i.level === 'error');
+  const slotIssues = validateBuildingSlotsAndPartials(bMap, dataRegistry.getBuildingSkins()).filter((i) => i.level === 'error');
+  assert.deepEqual(lsIssues, []);
+  assert.deepEqual(slotIssues, []);
+});
+
+test('P2 Lab UI: Buildings tab hides partialOnly, Partial Buildings renders both kinds, Add-ons groups partialBases and removes Add Slots button', () => {
+  const stateManager = {
+    buildingsData: dataRegistry.getBuildings(),
+    linearStructuresData: dataRegistry.getLinearStructures(),
+    unitStatsData: dataRegistry.getUnitStats()
+  };
+
+  const leftHtml = renderBuildingsLeftListHtml(stateManager, 'watchtower');
+  assert.ok(leftHtml.includes('watchtower'), 'normal buildings appear in Buildings tab');
+  assert.equal(leftHtml.includes('wall_gate'), false, 'partialOnly wall_gate hidden from Buildings tab');
+  assert.equal(leftHtml.includes('wall_segment'), false, 'partialOnly wall_segment hidden from Buildings tab');
+
+  const segHtml = renderLinearStructuresRightInspectorHtml(stateManager, 'stone_bridge');
+  assert.ok(segHtml.includes('Segment Length (m)') && segHtml.includes('Segment Width (m)'), 'segment shows both length and width');
+  assert.ok(segHtml.includes('Max Cross Depth / Height (m)') && segHtml.includes('Infinity'), 'bridge shows maxCrossDepth + Infinity');
+  assert.equal(segHtml.includes('overridesBlockers'), false, 'no manual overridesBlockers UI');
+
+  const bldHtml = renderLinearStructuresRightInspectorHtml(stateManager, 'wall_gate');
+  assert.ok(bldHtml.includes('Construction &amp; Stats') || bldHtml.includes('Construction & Stats'), 'building kind reuses general building editor');
+
+  const addonsHtml = renderAddonsRightInspectorHtml(stateManager, 'citadel');
+  assert.equal(addonsHtml.includes('ub-btn-addon-add-slot'), false, 'top Add Slots button removed');
+  assert.ok(addonsHtml.includes('ub-addon-feature-select'), 'features dropdown present');
+});

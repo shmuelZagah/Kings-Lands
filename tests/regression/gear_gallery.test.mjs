@@ -201,3 +201,55 @@ describe('gear gallery', () => {
     dataRegistry.resetToDefaults();
   });
 });
+
+describe('slot skins use the same gallery panel', () => {
+  function skinCtx() {
+    const { ctx, host } = makeCtx([]);
+    const bDefs = { citadel: { name: 'Citadel', slots: { shape: 'circle', count: 2, radiusMeters: 8, allowed: [{ buildingId: 'watchtower' }] } }, watchtower: { name: 'Watchtower' } };
+    ctx.ubStateManager = { buildingsData: { buildings: bDefs }, saveAll() { ctx.saved = (ctx.saved || 0) + 1; return { ok: true }; } };
+    ctx.currentUnitId = 'citadel';
+    ctx._renderGearPanel = () => ctx._renderGearGallery();
+    ctx._impState = () => (ctx._imp = ctx._imp || {});
+    ctx._renderImportPanel = () => { ctx.importRendered = true; };
+    ctx.inspectorPanel = { switchTab: (t) => { ctx.tab = t; } };
+    return { ctx, host, bDefs };
+  }
+
+  it('pad skin: cards with the current one highlighted, pick saves slotSkinId, no import button', () => {
+    dataRegistry.resetToDefaults();
+    const { ctx, bDefs } = skinCtx();
+    ctx._openSkinGallery('pad');
+    let html = ctx._gearGalleryHtml();
+    assert.match(html, /data-gallery-card="stone_pad"/);
+    assert.doesNotMatch(html, /data-gallery-import/, 'pad skins are built in, nothing to import');
+    ctx._pickSkinFromGallery('stone_pad');
+    assert.equal(bDefs.citadel.slots.slotSkinId, 'stone_pad');
+    ctx._pickSkinFromGallery('default');
+    assert.equal(bDefs.citadel.slots.slotSkinId, undefined);
+    assert.equal(ctx.saved, 2);
+  });
+
+  it('add-on skin: Import skin at the top opens the import tab for that building; pick stores skinId', () => {
+    dataRegistry.resetToDefaults();
+    const { ctx, bDefs } = skinCtx();
+    ctx._openSkinGallery('addon', 0);
+    const html = ctx._gearGalleryHtml();
+    assert.match(html, /data-gallery-import[^>]*>Import skin</);
+    assert.match(html, /data-gallery-card=""[^]*Follow active skin/);
+    ctx._galleryImport();
+    assert.equal(ctx._imp.kind, 'building');
+    assert.equal(ctx._imp.buildingId, 'watchtower');
+    assert.equal(ctx.tab, 'import');
+    ctx._pickSkinFromGallery('default');
+    assert.equal(bDefs.citadel.slots.allowed[0].skinId, 'default');
+    ctx._pickSkinFromGallery('');
+    assert.equal(bDefs.citadel.slots.allowed[0].skinId, undefined);
+  });
+
+  it('weapon/armor panels get the same Import button at the top', () => {
+    dataRegistry.resetToDefaults();
+    const { ctx } = makeCtx(['sword']);
+    ctx._openGearGallery('weapon_socket_R');
+    assert.match(ctx._gearGalleryHtml(), /data-gallery-import[^>]*>Import</);
+  });
+});

@@ -1,3 +1,4 @@
+import { requiresBuiltAnchors, walkableCrossesGaps } from '../../data/structureAnchorRules.js';
 import { simBuildings, simLinearStructures } from '../simConfig.js';
 import { hasColliders, normalizeColliders } from '../../data/colliders.js';
 import { isPartEffectivelyActive, resolvePartPosition } from '../../data/buildingParts.js';
@@ -673,7 +674,7 @@ export class ConstructionSystem {
     if (!canBeBaseOf(startDef, typeId)) {
       return { valid: false, reason: `${startBld.name} cannot be a base for ${structDef.label || typeId}` };
     }
-    if (structDef.mode === 'single' && !startBld.isCompleted) {
+    if (requiresBuiltAnchors(structDef) && !startBld.isCompleted) {
       return { valid: false, reason: `Both ${structDef.label || typeId} ends must be fully built first` };
     }
 
@@ -683,7 +684,7 @@ export class ConstructionSystem {
       if (!canBeBaseOf(endDef, typeId)) {
         return { valid: false, reason: `${endBld.name} cannot be a base for ${structDef.label || typeId}` };
       }
-      if (structDef.mode === 'single' && !endBld.isCompleted) {
+      if (requiresBuiltAnchors(structDef) && !endBld.isCompleted) {
         return { valid: false, reason: `Both ${structDef.label || typeId} ends must be fully built first` };
       }
     } else if (structDef.mode === 'single') {
@@ -701,7 +702,7 @@ export class ConstructionSystem {
       return { valid: false, reason: 'Drag distance too short' };
     }
 
-    const overridesWater = Boolean(structDef.walkable?.overridesBlockers?.includes('water'));
+    const overridesWater = walkableCrossesGaps(structDef.walkable);
     let layout = null;
     let slots = [];
 

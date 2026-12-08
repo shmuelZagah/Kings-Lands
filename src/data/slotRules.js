@@ -15,8 +15,12 @@ import { FX_ONE, ANGLE_MASK, mulDiv, fxCos, fxSin, toFx, toFloat } from '../core
 
 export const SLOT_SHAPES = Object.freeze(['circle', 'onSpan']);
 
+export function isPartialOnly(def) {
+  return Boolean(def?.partialOnly ?? def?.structurePiece);
+}
+
 export function isStructurePiece(def) {
-  return Boolean(def?.structurePiece);
+  return isPartialOnly(def);
 }
 
 /** Trimmed, de-duplicated list of ids (strings only). */
@@ -293,8 +297,8 @@ export function validateBuildingSlotsAndPartials(buildingsMap = {}, buildingSkin
   for (const [bid, bDef] of Object.entries(buildingsMap || {})) {
     if (!bDef || typeof bDef !== 'object') continue;
 
-    if (bDef.structurePiece !== undefined && typeof bDef.structurePiece !== 'boolean') {
-      add('error', `Building "${bid}": structurePiece must be true or false`, bid);
+    if (bDef.partialOnly !== undefined && typeof bDef.partialOnly !== 'boolean') {
+      add('error', `Building "${bid}": partialOnly must be true or false`, bid);
     }
 
     for (const field of ['partialBases', 'buildRequirements']) {

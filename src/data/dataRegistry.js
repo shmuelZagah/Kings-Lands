@@ -26,7 +26,7 @@ import { defaultUnitStats } from './defaults.js';
 import { defaultBuildingsData } from './defaults.js';
 import { defaultBuildingVisuals } from './defaults.js';
 import { defaultHeroesData, defaultEngineConfig, defaultWeaponTypes, defaultLinearStructures } from './defaults.js';
-import { normalizeAccessPoints, normalizeLinearStructuresData, findBuildingUsages } from './linearStructureRules.js';
+import { normalizeAccessPoints, normalizeLinearStructuresData, findBuildingUsages, projectPartialBuildingsIntoBuildingsMap } from './linearStructureRules.js';
 import { normalizeIdList, normalizeBuildTraits, normalizeSlotSet } from './slotRules.js';
 import { sanitizeUnitsData, registerDefaultUnitsVisuals } from '../tools/studio/clipEditing.js';
 import { restow, loadoutsOf, MAIN_LOADOUT, weaponTypeOf } from '../tools/studio/weaponRules.js';
@@ -401,6 +401,9 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
   const weaponTypes = bundle.weaponTypes;
   if (!bundle.linearStructures) bundle.linearStructures = deepClone(BASELINE_LINEAR_STRUCTURES);
   bundle.linearStructures = normalizeLinearStructuresData(bundle.linearStructures);
+  if (bundle.buildings?.buildings) {
+    projectPartialBuildingsIntoBuildingsMap(bundle.linearStructures, bundle.buildings.buildings);
+  }
 
   if (!unitsVisuals.factions) unitsVisuals.factions = {};
   if (!unitsVisuals.teamPalettes) unitsVisuals.teamPalettes = {};
@@ -503,7 +506,9 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
       if (cleaned.length) bDef[field] = cleaned;
       else delete bDef[field];
     }
-    if (bDef.structurePiece === false) delete bDef.structurePiece;
+    if (bDef.structurePiece === true) bDef.partialOnly = true;
+    delete bDef.structurePiece;
+    if (bDef.partialOnly === false) delete bDef.partialOnly;
     if (bDef.slots !== undefined) {
       const set = normalizeSlotSet(bDef.slots);
       if (set && set.allowed.length) bDef.slots = set;

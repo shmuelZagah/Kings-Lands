@@ -61,7 +61,7 @@ import {
   renderLinearStructuresLeftListHtml,
   renderLinearStructuresRightInspectorHtml
 } from './linearStructuresTabRenderer.js';
-import { listBaseBuildingIds } from '../../data/linearStructureRules.js';
+import { listBaseBuildingIds, normalizeAccessPoints } from '../../data/linearStructureRules.js';
 import { bindChipPickers } from './chipPicker.js';
 import { renderBuildTraitsPanelHtml, bindBuildTraitsPanel } from './buildTraitsPanel.js';
 import { getCircleSlots, normalizeIdList, resolveSlotPositionMeters } from '../../data/slotRules.js';
@@ -1188,13 +1188,8 @@ export class UnitsBuildingsLabApp {
       }
       if (bottomBar) {
         bottomBar.innerHTML = `
-          <button type="button" id="ub-btn-addon-add-ring-bottom" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-xs font-black text-slate-950 shadow cursor-pointer">+ Add Circle Slot</button>
-          <div class="h-4 w-px bg-slate-700 mx-1"></div>
           <button type="button" id="ub-btn-jump-addon-studio" class="rounded-lg bg-sky-500 hover:bg-sky-400 px-3.5 py-1 text-xs font-black text-slate-950 shadow cursor-pointer">🎬 Edit Skins in ${ANIMATION_LAB_NAME}</button>
         `;
-        bottomBar.querySelector('#ub-btn-addon-add-ring-bottom')?.addEventListener('click', () => {
-          this.rootContainer.querySelector('#ub-btn-addon-add-slot')?.click();
-        });
         bottomBar.querySelector('#ub-btn-jump-addon-studio')?.addEventListener('click', () => {
           this._openContextualAnimationLab({ initialInspectorTab: 'gear' });
         });
@@ -1840,16 +1835,19 @@ export class UnitsBuildingsLabApp {
     }
   }
 
-  _bindBuildingsEvents() {
+  /** @param {string} [partialTargetId] bind to this building instead of the Buildings-tab selection (Partial Buildings tab). */
+  _bindBuildingsEvents(partialTargetId) {
+    let boundBuildingId = partialTargetId || this.selectedBuildingId;
+    const syncSelection = () => { if (!partialTargetId) this.selectedBuildingId = boundBuildingId; };
     const leftEl = this.rootContainer.querySelector('#ub-left-sidebar');
     const rightEl = this.rootContainer.querySelector('#ub-right-inspector');
 
     const rulesUi = (this.fpState || (this.fpState = { selectedFirePointId: null })).rules || (this.fpState.rules = { reqIdx: 0 });
     bindBuildingRulesPanel(rightEl, {
       ui: rulesUi,
-      getBDef: () => this.stateManager.buildingsData.buildings[this.selectedBuildingId],
+      getBDef: () => this.stateManager.buildingsData.buildings[boundBuildingId],
       getBuildingsData: () => this.stateManager.buildingsData,
-      getBuildingId: () => this.selectedBuildingId,
+      getBuildingId: () => boundBuildingId,
       save: () => this.stateManager.scheduleSave(),
       saveSoon: () => this.stateManager.scheduleSave(),
       render: () => this._renderWorkspace(),
@@ -1870,7 +1868,7 @@ export class UnitsBuildingsLabApp {
     });
 
     bindFirePointsEvents(rightEl, {
-      getBDef: () => this.stateManager.buildingsData.buildings[this.selectedBuildingId],
+      getBDef: () => this.stateManager.buildingsData.buildings[boundBuildingId],
       getShared: () => null,
       getState: () => this.fpState || (this.fpState = { selectedFirePointId: null }),
       save: () => this.stateManager.scheduleSave(),
@@ -1887,7 +1885,8 @@ export class UnitsBuildingsLabApp {
 
     leftEl?.querySelectorAll('[data-select-building]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.selectedBuildingId = btn.getAttribute('data-select-building');
+        boundBuildingId = btn.getAttribute('data-select-building');
+        syncSelection();
         this.bldPreviewLevel = 1;
         this._renderWorkspace({ preserveCamera: false });
       });
@@ -1897,7 +1896,8 @@ export class UnitsBuildingsLabApp {
       const count = getOrderedBuildingsList(this.stateManager.buildingsData).length + 1;
       const newId = this.stateManager.createNewBuilding({ name: `New Building #${count}` });
       if (newId) {
-        this.selectedBuildingId = newId;
+        boundBuildingId = newId;
+        syncSelection();
         this.bldPreviewLevel = 1;
         this._renderWorkspace({ preserveCamera: false });
         this._toast(`Created new building "${newId}"`);
@@ -1908,8 +1908,9 @@ export class UnitsBuildingsLabApp {
 
     const handleDeleteBuildingById = (delId) => {
       if (!this.stateManager.deleteBuilding(delId)) return;
-      if (!this.stateManager.buildingsData.buildings?.[this.selectedBuildingId]) {
-        this.selectedBuildingId = getFirstBuildingId(this.stateManager.buildingsData);
+      if (!this.stateManager.buildingsData.buildings?.[boundBuildingId]) {
+        boundBuildingId = getFirstBuildingId(this.stateManager.buildingsData);
+        syncSelection();
         this.bldPreviewLevel = 1;
       }
       this._renderWorkspace({ preserveCamera: false });
@@ -1917,7 +1918,7 @@ export class UnitsBuildingsLabApp {
     };
 
     leftEl?.querySelector('#ub-btn-delete-building-left')?.addEventListener('click', () => {
-      handleDeleteBuildingById(this.selectedBuildingId);
+      handleDeleteBuildingById(boundBuildingId);
     });
 
     leftEl?.querySelectorAll('[data-delete-building-row]').forEach((btn) => {
@@ -1939,13 +1940,13 @@ export class UnitsBuildingsLabApp {
     });
 
     const applyBuildingSkin = (sid) => {
-      const sk = dataRegistry.getBuildingSkin(this.selectedBuildingId);
+      const sk = dataRegistry.getBuildingSkin(boundBuildingId);
       if (!sk && (!sid || sid === 'default')) {
         this._renderWorkspace();
         return;
       }
       if (!sk) return;
-      const res = dataRegistry.setActiveBuildingSkin(this.selectedBuildingId, sid || 'default');
+      const res = dataRegistry.setActiveBuildingSkin(boundBuildingId, sid || 'default');
       if (!res.ok) {
         this._toast(res.error || 'Could not apply building skin', 4500);
         return;
@@ -1968,7 +1969,7 @@ export class UnitsBuildingsLabApp {
 
     // Two Explicit Toggles: Has Levels & Has fire points
     rightEl?.querySelector('#ub-bld-toggle-has-levels')?.addEventListener('click', () => {
-      const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+      const bDef = this.stateManager.buildingsData.buildings[boundBuildingId];
       if (!bDef) return;
       bDef.canAutoLevel = !bDef.canAutoLevel;
       if (bDef.canAutoLevel && (bDef.maxLevel | 0) < 2) {
@@ -1979,7 +1980,7 @@ export class UnitsBuildingsLabApp {
     });
 
     rightEl?.querySelector('[data-bld-hitbox]')?.addEventListener('click', () => {
-      const id = this.selectedBuildingId;
+      const id = boundBuildingId;
       const bDef = this.stateManager.buildingsData.buildings[id];
       if (!bDef || this._hitboxLab) return;
       this._hitboxLab = openHitboxLab({
@@ -1998,7 +1999,7 @@ export class UnitsBuildingsLabApp {
     rightEl?.querySelectorAll('[data-bld-str]').forEach((inp) => {
       inp.addEventListener('input', () => {
         const key = inp.getAttribute('data-bld-str');
-        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+        const bDef = this.stateManager.buildingsData.buildings[boundBuildingId];
         if (!bDef) return;
         bDef[key] = inp.value;
         this.stateManager.scheduleSave();
@@ -2011,29 +2012,24 @@ export class UnitsBuildingsLabApp {
     rightEl?.querySelectorAll('[data-bld-bool]').forEach((chk) => {
       chk.addEventListener('change', () => {
         const key = chk.getAttribute('data-bld-bool');
-        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+        const bDef = this.stateManager.buildingsData.buildings[boundBuildingId];
         if (!bDef) return;
         bDef[key] = Boolean(chk.checked);
-        if (key === 'structurePiece') {
-          this.stateManager.saveAll();
-          this._renderWorkspace({ preserveCamera: true });
-        } else {
-          this.stateManager.scheduleSave();
-        }
+        this.stateManager.scheduleSave();
       });
     });
 
     // Which partial buildings this building is a base for, and which build traits it needs.
     const chipHandlers = (field) => ({
       add: (id) => {
-        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+        const bDef = this.stateManager.buildingsData.buildings[boundBuildingId];
         if (!bDef) return;
         bDef[field] = Array.from(new Set([...normalizeIdList(bDef[field]), id]));
         this.stateManager.saveAll();
         this._renderWorkspace({ preserveCamera: true });
       },
       remove: (id) => {
-        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+        const bDef = this.stateManager.buildingsData.buildings[boundBuildingId];
         if (!bDef) return;
         const next = normalizeIdList(bDef[field]).filter((x) => x !== id);
         if (next.length) bDef[field] = next;
@@ -2044,12 +2040,27 @@ export class UnitsBuildingsLabApp {
     });
     bindChipPickers(rightEl, { 'bld-req': chipHandlers('buildRequirements') });
 
+    // Access points: only how many there are. Each one's position is placed in the Animation Lab.
+    const changeAccessPointCount = (delta) => {
+      const bDef = this.stateManager.buildingsData.buildings[boundBuildingId];
+      if (!bDef) return;
+      const list = Array.isArray(bDef.accessPoints) ? bDef.accessPoints : [];
+      if (delta > 0) list.push({ ground: [0, 5], top: [0, 0], layer: 'wallTop' });
+      else list.pop();
+      if (list.length) bDef.accessPoints = normalizeAccessPoints(list);
+      else delete bDef.accessPoints;
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
+    };
+    rightEl?.querySelector('#ub-btn-bld-ap-plus')?.addEventListener('click', () => changeAccessPointCount(1));
+    rightEl?.querySelector('#ub-btn-bld-ap-minus')?.addEventListener('click', () => changeAccessPointCount(-1));
+
     rightEl?.querySelectorAll('[data-bld-field]').forEach((inp) => {
       inp.addEventListener('input', () => {
         const field = inp.getAttribute('data-bld-field');
         const val = Number(inp.value);
         if (!Number.isFinite(val)) return;
-        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+        const bDef = this.stateManager.buildingsData.buildings[boundBuildingId];
         if (!bDef) return;
 
         if (field === 'buildTimeSec') {
@@ -2081,7 +2092,7 @@ export class UnitsBuildingsLabApp {
         const idx = Number(inp.getAttribute('data-bld-opt-idx'));
         const key = inp.getAttribute('data-bld-opt-key');
         const val = Number(inp.value);
-        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+        const bDef = this.stateManager.buildingsData.buildings[boundBuildingId];
         const opt = bDef?.options?.[idx];
         if (!opt || !Number.isFinite(val)) return;
 
@@ -2103,7 +2114,7 @@ export class UnitsBuildingsLabApp {
     rightEl?.querySelectorAll('[data-bld-del-opt]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = Number(btn.getAttribute('data-bld-del-opt'));
-        const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+        const bDef = this.stateManager.buildingsData.buildings[boundBuildingId];
         if (!bDef || !Array.isArray(bDef.options)) return;
         bDef.options.splice(idx, 1);
         this.stateManager.saveAll();
@@ -2115,7 +2126,7 @@ export class UnitsBuildingsLabApp {
     rightEl?.querySelector('#ub-btn-add-unit-to-bld')?.addEventListener('click', () => {
       const uid = rightEl.querySelector('#ub-bld-add-unit-select')?.value;
       const unlockLv = Number(rightEl.querySelector('#ub-bld-add-unit-level')?.value) || 1;
-      const bDef = this.stateManager.buildingsData.buildings[this.selectedBuildingId];
+      const bDef = this.stateManager.buildingsData.buildings[boundBuildingId];
       const uStat = this.stateManager.unitStatsData.units?.[uid];
       if (!bDef || !uStat) return;
 
@@ -2147,33 +2158,7 @@ export class UnitsBuildingsLabApp {
       });
     });
 
-    rightEl?.querySelector('#ub-btn-addon-add-slot')?.addEventListener('click', () => {
-      const bMap = this.stateManager.buildingsData.buildings || {};
-      const bDef = bMap[this.selectedBuildingId];
-      if (!bDef) return;
-      const defaultAllowed = bMap.watchtower && bDef.id !== 'watchtower'
-        ? 'watchtower'
-        : Object.keys(bMap).find((id) => id !== bDef.id);
-      if (!defaultAllowed) {
-        this._toast('No other building available to assign to slot.', 3500);
-        return;
-      }
-      if (bDef.slots) return;
-      const isSpanPiece = !!bDef.structurePiece && (bDef.partialBases || []).length === 0 && /wall|fence|bridge/.test(bDef.id);
-      bDef.slots = {
-        shape: isSpanPiece ? 'onSpan' : 'circle',
-        ...(isSpanPiece
-          ? {}
-          : { count: 4, radiusMeters: Math.max(6, Math.round((Number(bDef.footprintRadiusMeters) || 5) + 4)) }),
-        allowed: [{ buildingId: defaultAllowed }]
-      };
-      const res = this.stateManager.saveAll();
-      if (!res?.ok) {
-        delete bDef.slots;
-        return;
-      }
-      this._renderWorkspace({ preserveCamera: false });
-    });
+
 
     rightEl?.querySelectorAll('[data-addon-del-slot]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2261,7 +2246,26 @@ export class UnitsBuildingsLabApp {
       if (!enMap[bId]) enMap[bId] = {};
       enMap[bId][key] = true;
       openMap[key] = true;
-      if (key === 'firePoints' && firePointsOf(bDef).length === 0) {
+      if (key === 'slots') {
+        if (!bDef.slots) {
+          const bMap = this.stateManager.buildingsData.buildings || {};
+          const defaultAllowed = bMap.watchtower && bDef.id !== 'watchtower'
+            ? 'watchtower'
+            : Object.keys(bMap).find((id) => id !== bDef.id);
+          if (!defaultAllowed) {
+            this._toast('No other building available to assign to slot.', 3500);
+            return;
+          }
+          const isSpanPiece = !!bDef.partialOnly && (bDef.partialBases || []).length === 0 && /wall|fence|bridge/.test(bDef.id);
+          bDef.slots = {
+            shape: isSpanPiece ? 'onSpan' : 'circle',
+            ...(isSpanPiece
+              ? {}
+              : { count: 4, radiusMeters: Math.max(6, Math.round((Number(bDef.footprintRadiusMeters) || 5) + 4)) }),
+            allowed: [{ buildingId: defaultAllowed }]
+          };
+        }
+      } else if (key === 'firePoints' && firePointsOf(bDef).length === 0) {
         if (!Array.isArray(bDef.parts)) bDef.parts = [];
         const np = newPart('fire_point', { id: 'fire', name: 'Fire point', pos: [0, 6.5, 0] }, bDef.parts);
         bDef.parts.push(np);
@@ -2282,7 +2286,9 @@ export class UnitsBuildingsLabApp {
         if (!key || !bDef) return;
         const bId = this.selectedBuildingId;
         if (enMap[bId]) delete enMap[bId][key];
-        if (key === 'firePoints') {
+        if (key === 'slots') {
+          delete bDef.slots;
+        } else if (key === 'firePoints') {
           if (Array.isArray(bDef.parts)) {
             bDef.parts = bDef.parts.filter((q) => q.kind !== 'fire_point');
             for (const q of bDef.parts) if (q.parent && !bDef.parts.some((x) => x.id === q.parent)) q.parent = null;
@@ -2623,41 +2629,82 @@ export class UnitsBuildingsLabApp {
       });
     });
 
-    const getSegBld = () => {
-      const st = getSt();
-      return st ? this.stateManager.buildingsData?.buildings?.[st.segmentBuildingId] : null;
-    };
-    rightEl?.querySelectorAll('[data-ls-seg-str]').forEach((inp) => {
-      inp.addEventListener('input', () => {
-        const bDef = getSegBld();
+    rightEl?.querySelectorAll('[data-ls-kind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
         const st = getSt();
-        if (!bDef) return;
-        const key = inp.getAttribute('data-ls-seg-str');
-        bDef[key] = inp.value;
-        if (key === 'name' && st) st.label = inp.value || st.id;
-        this.stateManager.scheduleSave();
-      });
-    });
-    rightEl?.querySelectorAll('[data-ls-seg-field]').forEach((inp) => {
-      inp.addEventListener('input', () => {
-        const bDef = getSegBld();
-        const val = Number(inp.value);
-        if (!bDef || !Number.isFinite(val)) return;
-        const field = inp.getAttribute('data-ls-seg-field');
-        if (field === 'buildTimeSec') bDef.buildTimeTicks = Math.max(20, Math.round(val * 20));
-        else if (field === 'arrowProtectionPct') bDef.arrowProtectionPermille = Math.max(0, Math.min(950, Math.round(val * 10)));
-        else if (field === 'meleeProtectionPct') bDef.meleeProtectionPermille = Math.max(0, Math.min(950, Math.round(val * 10)));
-        else if (field === 'footprintLength' || field === 'footprintWidth') {
-          bDef[field] = Math.max(1, val);
-          const l = Number(bDef.footprintLength) || 5;
-          const w = Number(bDef.footprintWidth) || 5;
-          bDef.footprintRadiusMeters = Math.max(l, w) * 0.5;
-        } else {
-          setNestedField(bDef, field, val);
+        const nextKind = btn.getAttribute('data-ls-kind');
+        if (!st || !nextKind || st.kind === nextKind) return;
+        st.kind = nextKind;
+        if (nextKind === 'building' && !st.buildingDef) {
+          const existing = this.stateManager.buildingsData?.buildings?.[st.id] || this.stateManager.buildingsData?.buildings?.[st.segmentBuildingId];
+          st.buildingDef = existing
+            ? JSON.parse(JSON.stringify({ ...existing, id: st.id, partialOnly: true }))
+            : { id: st.id, name: st.label || st.id, partialOnly: true, maxHp: 1000, buildTimeTicks: 600, cost: { coins: 100, wood: 50, stone: 50, iron: 0 }, footprintRadiusMeters: 3.5 };
+          this.stateManager.buildingsData.buildings[st.id] = st.buildingDef;
         }
-        this.stateManager.scheduleSave();
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: false });
       });
     });
+
+    rightEl?.querySelector('[data-ls-category]')?.addEventListener('change', (e) => {
+      const st = getSt();
+      if (!st) return;
+      const cat = e.target.value;
+      if (cat) st.category = cat; else delete st.category;
+      const targetBid = st.kind === 'building' ? st.id : st.segmentBuildingId;
+      const bDef = this.stateManager.buildingsData?.buildings?.[targetBid];
+      if (bDef) {
+        if (cat) bDef.category = cat; else delete bDef.category;
+      }
+      if (st.buildingDef) {
+        if (cat) st.buildingDef.category = cat; else delete st.buildingDef.category;
+      }
+      if (st.segmentBuildingDef) {
+        if (cat) st.segmentBuildingDef.category = cat; else delete st.segmentBuildingDef.category;
+      }
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
+    });
+
+    rightEl?.querySelector('#ub-ls-cross-depth-inf')?.addEventListener('change', (e) => {
+      const st = getSt();
+      if (!st) return;
+      st.maxCrossDepth = e.target.checked ? null : 10;
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
+    });
+
+    rightEl?.querySelector('[data-ls-cross-depth]')?.addEventListener('change', (e) => {
+      const st = getSt();
+      if (!st) return;
+      const v = Number(e.target.value);
+      st.maxCrossDepth = Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : null;
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
+    });
+
+    // Reuse general building inspector bindings for kind==='building' or segment's embedded building
+    const stNow = getSt();
+    const targetBid = stNow?.kind === 'building' ? stNow.id : stNow?.segmentBuildingId;
+    if (targetBid && this.stateManager.buildingsData?.buildings?.[targetBid]) {
+      this._bindBuildingsEvents(targetBid);
+      // Mirror edits into buildingDef / segmentBuildingDef on input/change
+      const syncPartialDef = () => {
+        const cur = getSt();
+        const bDefNow = this.stateManager.buildingsData?.buildings?.[targetBid];
+        if (!cur || !bDefNow) return;
+        bDefNow.partialOnly = true;
+        if (cur.kind === 'building') {
+          cur.buildingDef = bDefNow;
+          cur.label = bDefNow.name || cur.id;
+        } else {
+          cur.segmentBuildingDef = bDefNow;
+        }
+      };
+      rightEl?.addEventListener('input', syncPartialDef);
+      rightEl?.addEventListener('change', syncPartialDef);
+    }
   }
 
   _bindWeaponsEvents() {

@@ -84,5 +84,5 @@ test('applying the same snapshot twice is a no-op, and the registry data was not
   assert.equal(applySimSnapshot(snap), h1);
   const reg = dataRegistry.getUnitStats();
   assert.equal(reg.units.swordsman.hp, snap.unitStats.units.swordsman.hp);
-  assert.equal(buildSimSnapshot({ unitStats: reg, buildings: dataRegistry.getBuildings(), unitsVisuals: dataRegistry.getUnitsVisuals(), heroes: dataRegistry.getHeroesData() }, 0).hash, snap.hash, 'same data -> same hash, whatever the version number');
+  assert.equal(buildSimSnapshot({ unitStats: reg, buildings: dataRegistry.getBuildings(), unitsVisuals: dataRegistry.getUnitsVisuals(), heroes: dataRegistry.getHeroesData(), linearStructures: dataRegistry.getLinearStructures() }, 0).hash, snap.hash, 'same data -> same hash, whatever the version number');
 });

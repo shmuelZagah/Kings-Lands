@@ -425,14 +425,7 @@
     "ballista_tower",
     "infirmary",
     "banner_house",
-    "guard_tower",
-    "fence_segment",
-    "wall_tower",
-    "wall_segment",
-    "wall_gate",
-    "stairs_tower",
-    "bridge_pillar",
-    "bridge_segment"
+    "guard_tower"
   ],
   "buildingVisuals.top": [
     "version",

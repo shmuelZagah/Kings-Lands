@@ -155,12 +155,12 @@ test('dataRegistry: validates slots/bases/skins on save and persists through sna
   const reloaded = dataRegistry.getBuildings();
   assert.deepEqual(reloaded.buildings.house.buildRequirements, ['builder']);
   assert.equal(reloaded.buildings.house.slots.allowed[0].skinId, 'obsidian_guard');
-  assert.equal(reloaded.buildings.watchtower.structurePiece, true);
+  assert.equal(reloaded.buildings.watchtower.partialOnly, true);
 
   const snap = dataRegistry.getSimSnapshot();
   assert.equal(snap.buildings.buildings.house.slots.count, 2);
   assert.equal(snap.buildings.buildings.house.slots.id, undefined, 'legacy array migrated to a single id-less set');
-  assert.equal(snap.buildings.buildings.watchtower.structurePiece, true);
+  assert.equal(snap.buildings.buildings.watchtower.partialOnly, true);
   resetAll();
 });
 

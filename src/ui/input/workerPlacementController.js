@@ -1,3 +1,4 @@
+import { requiresBuiltAnchors, walkableCrossesGaps } from '../../data/structureAnchorRules.js';
 import { unmetRequirements } from '../../data/buildingRules.js';
 import { canBeBaseOf } from '../../data/slotRules.js';
 import { computeSingleStretchLayoutFx, computeStretchSpanLayoutFx, resolvePieceCostAndTime } from '../../data/linearStructureRules.js';
@@ -98,13 +99,10 @@ export class WorkerPlacementController {
     this.topResourceBar = new TopResourceBar();
     this.buildChainMenu = new WorkerBuildChainMenu({
       buildingDefs: this.buildingDefs,
-      linearStructureDefs: this.linearStructureDefs,
       canAffordBuildingFn: (def) => this._canAffordBuilding(def),
-      canAffordLinearStructureFn: (st) => this._canAffordLinearStructure(st),
       getEconomyFn: () => this.simBridge.getEconomyState?.() || null,
       unmetRequirementsFn: (def) => this._unmetRequirements(def),
-      onSelectBuildingType: (key) => this.startPlacementMode(key),
-      onSelectLinearStructure: (typeId) => this.startLinearStructureMode(typeId)
+      onSelectBuildingType: (key) => this.startPlacementMode(key)
     });
 
     this._unsubRegistry = dataRegistry.subscribe(() => {
@@ -325,6 +323,41 @@ export class WorkerPlacementController {
     return best;
   }
 
+  /**
+   * Single-span structures (bridges) end on a finished base building. When the cursor is not on one, suggest the
+   * best candidate in the drag direction so the player never has to guess where the end can be:
+   * a finished base within the max length of the start, closest to the line start -> cursor.
+   */
+  _suggestSingleEndAnchor(structDef, startBld, xMeters, zMeters) {
+    if (!startBld || structDef.mode !== 'single') return null;
+    const maxL = Number(structDef.maxLength ?? structDef.anchors?.maxSpan) || 25;
+    const dirX = xMeters - startBld.x;
+    const dirZ = zMeters - startBld.z;
+    const dirLen = Math.hypot(dirX, dirZ);
+    if (dirLen < 1e-3) return null;
+    let best = null;
+    let bestScore = Infinity;
+    for (const b of this.simBridge.getInterpolatedBuildings?.() || []) {
+      if (!b || b.hp <= 0 || b.team !== 1 || b.id === startBld.id) continue;
+      if (requiresBuiltAnchors(structDef) && !b.isCompleted) continue;
+      if (!canBeBaseOf(this.buildingDefs[b.type], structDef.id)) continue;
+      const dx = b.x - startBld.x;
+      const dz = b.z - startBld.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 3 || dist > maxL) continue;
+      const along = (dx * dirX + dz * dirZ) / dirLen;
+      if (along <= 0) continue; // behind the start
+      const side = Math.abs(dx * dirZ - dz * dirX) / dirLen; // distance from the drag line
+      if (side > Math.max(6, dist * 0.35)) continue;
+      const score = side + Math.abs(along - dirLen) * 0.25;
+      if (score < bestScore) {
+        best = b;
+        bestScore = score;
+      }
+    }
+    return best;
+  }
+
   _checkLinearSlotTerrainAndOverlapClient({
     buildingId,
     xFx,
@@ -387,12 +420,9 @@ export class WorkerPlacementController {
     const startBld = this._linearStartAnchorId
       ? (this.simBridge.getInterpolatedBuildings?.() || []).find((b) => b.id === this._linearStartAnchorId && b.hp > 0)
       : null;
-    const endBld = this._findTeamAnchorNearMeters(
-      toFloat(endXFx),
-      toFloat(endZFx),
-      structDef.id,
-      startBld?.id ?? null
-    );
+    const endBld =
+      this._findTeamAnchorNearMeters(toFloat(endXFx), toFloat(endZFx), structDef.id, startBld?.id ?? null) ||
+      this._suggestSingleEndAnchor(structDef, startBld, toFloat(endXFx), toFloat(endZFx));
 
     const sx = startBld ? toFx(startBld.x) : this._linearStartXFx;
     const sz = startBld ? toFx(startBld.z) : this._linearStartZFx;
@@ -415,13 +445,13 @@ export class WorkerPlacementController {
         ? `Both ends must be built before placing ${structDef.label || structDef.id}`
         : 'Must start on a building that can be its base';
     } else if (structDef.mode === 'single') {
-      if (!startBld.isCompleted) {
+      if (requiresBuiltAnchors(structDef) && !startBld.isCompleted) {
         valid = false;
         reason = `Both ${structDef.label || structDef.id} ends must be fully built first`;
       } else if (!endBld) {
         valid = false;
         reason = `Both ${structDef.label || structDef.id} ends must exist and be built first`;
-      } else if (!endBld.isCompleted) {
+      } else if (requiresBuiltAnchors(structDef) && !endBld.isCompleted) {
         valid = false;
         reason = `Both ${structDef.label || structDef.id} ends must be fully built first`;
       }
@@ -461,7 +491,7 @@ export class WorkerPlacementController {
       slots = applyAnchorOverlapToLinearSlots(slots, structDef);
     }
 
-    const overridesWater = Boolean(structDef.walkable?.overridesBlockers?.includes('water'));
+    const overridesWater = walkableCrossesGaps(structDef.walkable);
     const exemptIds = new Set();
     if (startBld) exemptIds.add(startBld.id);
     if (endBld) exemptIds.add(endBld.id);
@@ -816,7 +846,7 @@ export class WorkerPlacementController {
       }
       const snapAnchor = this._findTeamAnchorNearMeters(hit.x, hit.z, structDef.id);
       if (snapAnchor) {
-        if (structDef.mode === 'single' && !snapAnchor.isCompleted) {
+        if (requiresBuiltAnchors(structDef) && !snapAnchor.isCompleted) {
           this._setLinearBadge(true, `${structDef.label} — Anchor Under Construction`, false, 'Wait for this base building to finish before building bridge');
         } else {
           this._setLinearBadge(true, `${structDef.label} — Anchor: ${snapAnchor.name}`, true, 'Click & drag to stretch span');

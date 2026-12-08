@@ -287,11 +287,31 @@ test('Task 4 & 5 BuildingRadialMenu: Citadel hides internal circle slots, shows 
 
   menu.openForBuilding(tower.id);
   menu.update();
-  const towerOrb = menu.orbPanelEl.querySelector('#orb-garrison-nodes') || menu.orbPanelEl.querySelector('#orb-action-nodes');
+  const towerOrb = menu.orbPanelEl.querySelector('#orb-action-nodes');
   assert.ok(towerOrb);
   const linearBtns = towerOrb.children.filter((b) => b.dataset.linearBuild);
-  assert.equal(linearBtns.length, 0, 'watchtower must NOT show Build linear buttons in building radial menu');
-  assert.equal(towerOrb.children.length, 3, 'watchtower shows eject + 2 empty garrison cells inline');
+  assert.ok(linearBtns.some((b) => b.dataset.linearBuild === 'walkable_wall'), 'watchtower must show Build Walkable Stone Wall button');
+  assert.ok(linearBtns.some((b) => b.dataset.linearBuild === 'fence'), 'watchtower must show Build Timber Fence button');
+  assert.equal(towerOrb.children.filter((b) => b.dataset.garrisonSlot !== undefined).length, 2, 'watchtower shows its 2 empty garrison cells inline alongside Build wall');
+
+  const wallBtn = linearBtns.find((b) => b.dataset.linearBuild === 'walkable_wall');
+  wallBtn.dispatchEvent({ type: 'mousedown', button: 0 });
+  assert.deepEqual(startedLinear, { typeId: 'walkable_wall', bldId: tower.id, bldType: 'watchtower' });
+
+  // 4. wall_tower & bridge_pillar (no garrison, no recruit options) show their Build partial buttons too
+  const pillar = gs.constructionSystem.createBuilding({
+    type: 'bridge_pillar',
+    team: 1,
+    xFx: 1938 * FX_ONE,
+    zFx: 1860 * FX_ONE,
+    instantComplete: true,
+    gameState: gs
+  });
+  assert.ok(pillar);
+  menu.openForBuilding(pillar.id);
+  menu.update();
+  const pillarOrb = menu.orbPanelEl.querySelector('#orb-action-nodes');
+  assert.ok(pillarOrb.children.some((b) => b.dataset.linearBuild === 'stone_bridge'), 'bridge_pillar must show Build Stone Bridge button');
 
   menu.close();
   resetAll();
@@ -313,16 +333,13 @@ test('Task 6 WorkerBuildChainMenu: lists all buildings allowed by build traits e
 
   const chain = new WorkerBuildChainMenu({
     buildingDefs: bData.buildings,
-    linearStructureDefs: dataRegistry.getLinearStructures().types,
     canAffordBuildingFn: (def) => {
       const c = def?.cost || {};
       return ecoState.coins >= (c.coins || 0) && ecoState.wood >= (c.wood || 0);
     },
-    canAffordLinearStructureFn: () => ecoState.coins >= 100,
     unmetRequirementsFn: (def) => (def?.requires || []).filter((r) => !mockBuildings.some((b) => b.type === r.building && b.level >= r.level)),
     getEconomyFn: () => ecoState,
-    onSelectBuildingType: (k) => { pickedBuilding = k; },
-    onSelectLinearStructure: () => {}
+    onSelectBuildingType: (k) => { pickedBuilding = k; }
   });
 
   // Select standard builder (['builder']) -> sees barracks (locked AND unaffordable!) & walkable_wall, NOT siege_works (master_builder)
@@ -330,13 +347,15 @@ test('Task 6 WorkerBuildChainMenu: lists all buildings allowed by build traits e
   assert.ok(chain.chainButtons.has('barracks'), 'locked + unaffordable building allowed by traits must be listed');
   assert.ok(chain.chainButtons.has('house'), 'affordable/unaffordable building allowed by traits must be listed');
   assert.equal(chain.chainButtons.has('siege_works'), false, 'building requiring unowned trait must NOT be listed');
-  assert.ok(chain.linearButtons.has('walkable_wall'), 'linear structure allowed by traits must be listed');
+  assert.equal(chain.chainRootEl.querySelector?.('[data-linear-structure]') ?? null, null, 'partial buildings are never offered in the worker bar (they grow out of a tower / pillar)');
+  assert.equal(chain.chainButtons.has('fence_segment'), false, 'structure pieces are not listed');
+  for (const id of ['wall_tower', 'wall_gate', 'stairs_tower', 'bridge_pillar']) {
+    assert.equal(chain.chainButtons.has(id), false, `${id} only exists as a partial building, so workers never see it`);
+  }
 
   const barracksBtn = chain.chainButtons.get('barracks');
-  const wallBtn = chain.linearButtons.get('walkable_wall');
   assert.equal(barracksBtn.dataset.unavailable, 'true', 'locked/unaffordable button marked unavailable initially');
   assert.equal(barracksBtn.getAttribute('aria-disabled'), 'true');
-  assert.equal(wallBtn.dataset.unavailable, 'true');
 
   // Clicking unavailable button must NOT select placement
   barracksBtn.dispatchEvent({ type: 'click' });

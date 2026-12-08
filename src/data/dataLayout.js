@@ -16,6 +16,7 @@
  * (deep-equal, tests/regression/data_split_equality.test.mjs proves it). Both are pure functions over
  * `{ [relativePath]: json }`, so the build script, the Vite app and the node tests all use the same code.
  */
+import { projectPartialBuildingsIntoBuildingsMap } from './linearStructureRules.js';
 
 /** Races whose data is stored with the bases / shared gear instead of as a race: they are base units only. */
 export const BASE_ONLY_RACE_IDS = Object.freeze(['mirukenkay']);
@@ -57,8 +58,27 @@ export function deriveBaseIds(mono) {
 const rKey = (race) => (BASE_ONLY_RACE_IDS.includes(race) ? null : race);
 const clip = (name) => name.replace(/__v\d+$/, '');
 
+/**
+ * The assembled bundle also lists partial buildings inside `buildings.buildings` (flag `partialOnly`) so the sim can
+ * look them up by id. On disk they live ONLY in shared/linearStructures.json, so they are dropped again when splitting.
+ */
+function withoutProjectedPartialBuildings(mono) {
+  const types = mono?.linearStructures?.types;
+  const map = mono?.buildings?.buildings;
+  if (!types || !isObj(map)) return mono;
+  const owned = new Set();
+  for (const [tid, st] of Object.entries(types)) {
+    if (st?.kind === 'building') owned.add(tid);
+    else if (st?.segmentBuildingId) owned.add(st.segmentBuildingId);
+  }
+  const kept = {};
+  for (const [id, def] of Object.entries(map)) if (!(owned.has(id) && def?.partialOnly)) kept[id] = def;
+  return { ...mono, buildings: { ...mono.buildings, buildings: kept } };
+}
+
 /** monolith bundle ({unitsVisuals, unitStats, buildings, buildingVisuals, heroes, engineConfig}) -> { path: json } */
-export function splitBundle(mono) {
+export function splitBundle(monoIn) {
+  const mono = withoutProjectedPartialBuildings(monoIn);
   const files = {};
   const order = {};
   const put = (path, json) => { files[path] = json; };
@@ -223,6 +243,11 @@ export function assembleBundle(files) {
   const out = { unitsVisuals, unitStats, buildings, buildingVisuals: files[SHARED_FILES.buildingVisuals], heroes: heroesData };
   if (files[SHARED_FILES.engine]) out.engineConfig = files[SHARED_FILES.engine];
   if (files[SHARED_FILES.weaponTypes]) out.weaponTypes = files[SHARED_FILES.weaponTypes];
-  if (files[SHARED_FILES.linearStructures]) out.linearStructures = files[SHARED_FILES.linearStructures];
+  if (files[SHARED_FILES.linearStructures]) {
+    out.linearStructures = files[SHARED_FILES.linearStructures];
+    if (out.buildings?.buildings) {
+      projectPartialBuildingsIntoBuildingsMap(out.linearStructures, out.buildings.buildings);
+    }
+  }
   return out;
 }

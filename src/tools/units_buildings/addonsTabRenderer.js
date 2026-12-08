@@ -23,7 +23,7 @@ function esc(val) {
 }
 
 export function renderAddonsLeftListHtml(stateManager, selectedBuildingId) {
-  const list = getOrderedBuildingsList(stateManager.buildingsData);
+  const list = getOrderedBuildingsList(stateManager.buildingsData, true);
   const rows = list
     .map((b) => {
       const active = b.id === selectedBuildingId;
@@ -68,7 +68,7 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
     return `<div class="p-4 text-xs text-slate-400">Select a host building from the list.</div>`;
   }
 
-  const allBuildings = getOrderedBuildingsList(stateManager.buildingsData);
+  const allBuildings = getOrderedBuildingsList(stateManager.buildingsData, true);
   const setNorm = normalizeSlotSet(bDef.slots);
   const slots = setNorm ? [setNorm] : [];
   const cardsHtml =
@@ -181,25 +181,26 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
           <div class="text-xs font-black text-amber-300 truncate">${esc(bDef.name || bDef.id)}</div>
           <div class="text-[10px] text-slate-400 mono truncate">${esc(bDef.id)}</div>
         </div>
-        <button
-          type="button"
-          id="ub-btn-addon-add-slot"
-          data-tip="Give this building add-on slots (one set per building). Add-ons build themselves; workers only speed them up."
-          ${slots.length ? 'disabled' : ''}
-          class="shrink-0 rounded-lg ${slots.length ? 'bg-slate-800 text-slate-500 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-500 text-slate-950 cursor-pointer'} px-2.5 py-1.5 text-xs font-black shadow"
-        >+ Add Slots</button>
       </div>
 
       ${cardsHtml}
 
       ${(() => {
-        const partials = Object.values(stateManager.linearStructuresData?.types || dataRegistry.getLinearStructures()?.types || {}).map((pt) => ({ id: pt.id, name: pt.label || pt.id }));
+        const cats = stateManager.buildingsData?.buildingCategories || [];
+        const catName = (cid) => cats.find((c) => c.id === cid)?.name || cid || 'Other';
+        const partials = Object.values(stateManager.linearStructuresData?.types || dataRegistry.getLinearStructures()?.types || {}).map((pt) => ({
+          id: pt.id,
+          name: pt.label || pt.id,
+          group: catName(pt.category || pt.buildingDef?.category || stateManager.buildingsData?.buildings?.[pt.segmentBuildingId || pt.id]?.category)
+        }));
+        const hasSlots = slots.length > 0;
         const hasFirePoints = firePointsOf(bDef).length > 0 || Boolean(uiState.enabledFeatures?.firePoints);
         const hasPartialBases = (Array.isArray(bDef.partialBases) && bDef.partialBases.length > 0) || Boolean(uiState.enabledFeatures?.partialBases);
         const hasGarrison = canGarrison(bDef) || Boolean(uiState.enabledFeatures?.garrison);
         const hasEnvAbilities = getBuildingAbilities(bDef).length > 0 || Boolean(uiState.enabledFeatures?.envAbilities);
 
         const featureDefs = [
+          { key: 'slots', label: 'Add-on Slots (Circle / On-Span)', active: hasSlots },
           { key: 'firePoints', label: 'Fire Points (Shooting)', active: hasFirePoints },
           { key: 'partialBases', label: 'Partial Buildings (Built from here)', active: hasPartialBases },
           { key: 'garrison', label: 'Enterable / Garrison', active: hasGarrison },
@@ -235,7 +236,7 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
             }
           </div>
           ${hasFirePoints ? featureCard('firePoints', 'Fire Points', renderFirePointsHtml(bDef, null, uiState.selectedFirePointId, uiState.fpScope || 'base')) : ''}
-          ${hasPartialBases ? featureCard('partialBases', 'Partial Buildings (Built from here)', renderChipPickerHtml('bld-base', partials, bDef.partialBases, { emptyText: 'None', tip: 'Partial buildings (fence, wall, bridge...) this building can start or end.' })) : ''}
+          ${hasPartialBases ? featureCard('partialBases', 'Partial Buildings (Built from here)', renderChipPickerHtml('bld-base', partials, bDef.partialBases, { emptyText: 'None', groupByCategory: true, tip: 'Partial buildings (fence, wall, bridge...) this building can start or end.' })) : ''}
           ${hasGarrison ? featureCard('garrison', 'Enterable / Garrison', renderGarrisonBlockHtml(bDef)) : ''}
           ${hasEnvAbilities ? featureCard('envAbilities', 'Environment Abilities', renderEnvironmentAbilitiesHtml(bDef, uiState.rules || {})) : ''}
         `;

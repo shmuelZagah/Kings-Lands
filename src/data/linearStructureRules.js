@@ -1,5 +1,28 @@
 /**
- * Kings Lands — Pure Linear Structure Rules (src/data/linearStructureRules.js)
+ * Kings Lands — Pure Partial Buildings & Linear Structure Rules (src/data/linearStructureRules.js)
+ *
+ * === DATA CONTRACT (P1 / P2 / P3) ===
+ * 1. `linearStructures.types[id]` is the single source of truth for every partial building:
+ *    - `kind: 'segment' | 'building'`
+ *      * `'segment'`: stretched linear piece (fence, wall, bridge). Has `segmentBuildingId`,
+ *        `segmentLength`, optional `segmentWidth`, `mode` ('stretch'|'single'), `anchors`,
+ *        `walkable`, `maxCrossDepth` (number | null; null = infinite), `segmentBuildingDef`.
+ *      * `'building'`: normal-looking building that is only part of a wall/fence/bridge
+ *        (wall_gate, wall_tower, stairs_tower, bridge_pillar). Carries `buildingDef` (full
+ *        general building schema) and optional `category` (label only).
+ * 2. Runtime projection (`projectPartialBuildingsIntoBuildingsMap`):
+ *    - `dataRegistry.getBuildings().buildings` (and `assembleBundle`) ALWAYS contains every
+ *      partial's building entry by id (`wall_segment`, `wall_gate`, `bridge_pillar`, ...) with
+ *      `partialOnly: true` so sim/render/saves work unchanged.
+ *    - General Buildings tab & Worker Build Bar filter out entries where `partialOnly === true`.
+ * 3. "Build on myself" (`bDef.partialBases` = array of partial ids):
+ *    - If `partial.kind === 'segment'`: player stretches it from the base building and chooses count.
+ *    - If `partial.kind === 'building'`: replaces the base building with that partial building.
+ * 4. Walkable ground partials (`walkable.layer === 'ground'`):
+ *    - `overridesBlockers` is derived automatically as `['water']` (never written by hand).
+ *    - `maxCrossDepth`: max water depth / cliff height in meters (`null` = infinite).
+ *
+ * Original module notes:
  *
  * Shared pure helpers for data-driven linear structures (walls, fences, bridges, future spans):
  *  - Normalization of structure type defs & building accessPoints
@@ -17,6 +40,7 @@ import { normalizeIdList, canBeBaseOf, getBuildingSlots } from './slotRules.js';
 
 export { canBeBaseOf };
 
+export const PARTIAL_BUILDING_KINDS = Object.freeze(['segment', 'building']);
 export const LINEAR_STRUCTURE_MODES = Object.freeze(['stretch', 'single']);
 export const LINEAR_HP_SCOPES = Object.freeze(['perSegment', 'shared']);
 export const COLLAPSE_WHEN_MODES = Object.freeze(['never', 'anyAnchor', 'allAnchors']);
@@ -52,9 +76,11 @@ export function normalizeAccessPoints(accessPoints) {
 export function normalizeWalkableConfig(w) {
   if (!w || typeof w !== 'object') return null;
   const layer = w.layer === 'wallTop' ? 'wallTop' : 'ground';
+  // Derived automatically: ground walkable structures always cross water/gaps; wallTop does not.
+  const overridesBlockers = layer === 'ground' ? ['water'] : [];
   return {
     layer,
-    overridesBlockers: normalizeIdList(w.overridesBlockers),
+    overridesBlockers,
     freeEntryAtEnds: Boolean(w.freeEntryAtEnds)
   };
 }
@@ -75,6 +101,29 @@ export function normalizeLinearStructureType(raw, fallbackId = '') {
   if (!raw || typeof raw !== 'object') return null;
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : String(fallbackId || '').trim();
   if (!id) return null;
+  const kind = raw.kind === 'building' ? 'building' : 'segment';
+  if (kind === 'building') {
+    const bDefRaw = raw.buildingDef && typeof raw.buildingDef === 'object' ? raw.buildingDef : {};
+    const buildingDef = { ...bDefRaw, id, partialOnly: true };
+    delete buildingDef.structurePiece;
+    const category = typeof raw.category === 'string' && raw.category.trim()
+      ? raw.category.trim()
+      : (typeof buildingDef.category === 'string' && buildingDef.category.trim() ? buildingDef.category.trim() : '');
+    if (category) buildingDef.category = category;
+    const label = typeof buildingDef.name === 'string' && buildingDef.name.trim()
+      ? buildingDef.name.trim()
+      : (typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : id);
+    const out = {
+      id,
+      label,
+      kind: 'building',
+      ...(category ? { category } : {}),
+      buildingDef
+    };
+    const requirements = normalizeIdList(raw.buildRequirements || buildingDef.buildRequirements);
+    if (requirements.length) out.buildRequirements = requirements;
+    return out;
+  }
   const mode = LINEAR_STRUCTURE_MODES.includes(raw.mode) ? raw.mode : 'stretch';
   const stretchToFit = Boolean(raw.stretchToFit);
   const segLenRaw = Number(raw.segmentLength);
@@ -94,21 +143,38 @@ export function normalizeLinearStructureType(raw, fallbackId = '') {
   const hpScope = LINEAR_HP_SCOPES.includes(raw.hpScope) ? raw.hpScope : 'perSegment';
   const collapseWhen = COLLAPSE_WHEN_MODES.includes(raw.collapseWhen) ? raw.collapseWhen : 'never';
 
+  const segWidthRaw = Number(raw.segmentWidth);
+  const segmentWidth = Number.isFinite(segWidthRaw) && segWidthRaw > 0 ? Math.round(segWidthRaw * 100) / 100 : undefined;
+  let maxCrossDepth = null;
+  if (raw.maxCrossDepth !== undefined && raw.maxCrossDepth !== null && raw.maxCrossDepth !== '') {
+    const mcd = Number(raw.maxCrossDepth);
+    if (Number.isFinite(mcd) && mcd > 0) maxCrossDepth = Math.round(mcd * 100) / 100;
+  }
+  const walkableNorm = raw.walkable ? normalizeWalkableConfig(raw.walkable) : null;
   const out = {
     id,
     label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : id,
+    kind: 'segment',
+    ...(typeof raw.category === 'string' && raw.category.trim() ? { category: raw.category.trim() } : {}),
     mode,
     stretchToFit,
     ...(maxLength !== undefined ? { maxLength } : {}),
     segmentBuildingId: typeof raw.segmentBuildingId === 'string' ? raw.segmentBuildingId.trim() : '',
     segmentLength,
+    ...(segmentWidth !== undefined ? { segmentWidth } : {}),
     hpScope,
     anchors: {
       maxSpan
     },
     collapseWhen,
-    walkable: raw.walkable ? normalizeWalkableConfig(raw.walkable) : null
+    walkable: walkableNorm,
+    ...(walkableNorm?.layer === 'ground' || raw.maxCrossDepth !== undefined ? { maxCrossDepth } : {})
   };
+  if (raw.segmentBuildingDef && typeof raw.segmentBuildingDef === 'object' && out.segmentBuildingId) {
+    const segDef = { ...raw.segmentBuildingDef, id: out.segmentBuildingId, partialOnly: true };
+    delete segDef.structurePiece;
+    out.segmentBuildingDef = segDef;
+  }
 
   const cost = normalizeCostOverride(raw.cost);
   if (cost) out.cost = cost;
@@ -134,6 +200,31 @@ export function normalizeLinearStructuresData(data) {
     version: Number(src.version) || 1,
     types
   };
+}
+
+
+export function projectPartialBuildingsIntoBuildingsMap(linearStructuresData, buildingsMap) {
+  if (!linearStructuresData?.types || !buildingsMap || typeof buildingsMap !== 'object') return;
+  for (const [tid, st] of Object.entries(linearStructuresData.types)) {
+    if (!st || typeof st !== 'object') continue;
+    if (st.kind === 'building') {
+      const base = st.buildingDef && typeof st.buildingDef === 'object'
+        ? st.buildingDef
+        : (buildingsMap[tid] || { id: tid, name: st.label || tid });
+      const merged = { ...base, id: tid, partialOnly: true };
+      delete merged.structurePiece;
+      buildingsMap[tid] = merged;
+    } else if (st.segmentBuildingId) {
+      if (st.segmentBuildingDef && typeof st.segmentBuildingDef === 'object') {
+        const merged = { ...st.segmentBuildingDef, id: st.segmentBuildingId, partialOnly: true };
+        delete merged.structurePiece;
+        buildingsMap[st.segmentBuildingId] = merged;
+      } else if (buildingsMap[st.segmentBuildingId]) {
+        buildingsMap[st.segmentBuildingId].partialOnly = true;
+        delete buildingsMap[st.segmentBuildingId].structurePiece;
+      }
+    }
+  }
 }
 
 /** Ids of every building that declares itself a base for partial building `partialId`. */
@@ -270,6 +361,23 @@ export function validateLinearStructures(linearStructuresData = null, buildingsM
     const goto = { linearStructure: tid };
     if (st.id && st.id !== tid) {
       add('error', `Linear structure "${tid}": id "${st.id}" does not match key "${tid}"`, goto);
+    }
+    const kind = st.kind === 'building' ? 'building' : 'segment';
+    if (st.kind !== undefined && !PARTIAL_BUILDING_KINDS.includes(st.kind)) {
+      add('error', `Linear structure "${tid}": kind "${st.kind}" must be segment or building`, goto);
+    }
+    if (kind === 'building') {
+      const bObj = st.buildingDef || bMap[tid];
+      if (!bObj || typeof bObj !== 'object') {
+        add('error', `Partial building "${tid}": buildingDef is required for kind "building"`, goto);
+      }
+      continue;
+    }
+    if (st.maxCrossDepth !== undefined && st.maxCrossDepth !== null) {
+      const mcd = Number(st.maxCrossDepth);
+      if (!Number.isFinite(mcd) || mcd <= 0) {
+        add('error', `Linear structure "${tid}": maxCrossDepth must be null (infinite) or > 0`, goto);
+      }
     }
     if (!LINEAR_STRUCTURE_MODES.includes(st.mode)) {
       add('error', `Linear structure "${tid}": mode "${st.mode}" must be stretch or single`, goto);

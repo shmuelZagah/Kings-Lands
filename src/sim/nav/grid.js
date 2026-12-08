@@ -7,6 +7,7 @@
  * - Seamless support for Custom Map height overrides, custom bridges, custom water level, and painted biomes.
  */
 
+import { walkableCrossesGaps } from '../../data/structureAnchorRules.js';
 import {
   FX_ONE,
   PERMILLE_ONE,
@@ -471,7 +472,7 @@ export class NavGrid {
           }
         }
 
-        const overridesWater = w.layer === 'ground' && Array.isArray(w.overridesBlockers) && w.overridesBlockers.includes('water');
+        const overridesWater = walkableCrossesGaps(w) && w.layer === 'ground';
         if (!overridesWater) continue;
 
         for (let i = 0; i < slots.length; i++) {

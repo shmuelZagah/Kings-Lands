@@ -28,7 +28,32 @@ export const studioGearGalleryMethods = {
     return this._gearItemsFor(this._slotOf(joint), joint) || [];
   },
 
+  /** One card (shared by gear and slot-skin pickers). `eye` adds the "view alone" button. */
+  _galleryCardHtml({ id, label, pic, on, eye = false }) {
+    return `<div data-gallery-card="${esc(id)}" class="cursor-pointer rounded border ${on ? 'border-emerald-400 bg-emerald-500/15' : 'border-slate-700 bg-slate-900 hover:border-slate-500'} p-1" title="${esc(label)}">
+        <div class="relative aspect-square w-full overflow-hidden rounded bg-slate-950">${pic}
+          ${eye ? `<button type="button" data-gallery-eye="${esc(id)}" class="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded bg-slate-900/80 text-slate-200 hover:bg-sky-600" title="View alone">${EYE_SVG}</button>` : ''}
+        </div>
+        <div class="mt-0.5 truncate text-center text-[10px] ${on ? 'font-bold text-emerald-300' : 'text-slate-300'}">${esc(label)}</div>
+      </div>`;
+  },
+
+  /** Panel frame: title, optional Import button, close, and the card grid. */
+  _galleryShellHtml({ title, cardsHtml, importLabel = '' }) {
+    return `<div class="flex items-center gap-1 border-b border-slate-700 px-2 py-1.5">
+        <span class="min-w-0 flex-1 truncate text-[11px] font-bold text-slate-200">${esc(title)}</span>
+        ${importLabel ? `<button type="button" data-gallery-import class="rounded bg-sky-600 hover:bg-sky-500 px-2 py-0.5 text-[10px] font-bold text-slate-950">${esc(importLabel)}</button>` : ''}
+        <button type="button" data-gallery-close class="rounded px-1.5 text-slate-400 hover:bg-slate-800 hover:text-white" title="Close">✕</button>
+      </div>
+      <div class="grid flex-1 min-h-0 grid-cols-2 gap-1.5 overflow-y-auto p-1.5">${cardsHtml}</div>`;
+  },
+
+  _noneCardHtml(on, label = 'None') {
+    return `<div data-gallery-card="" class="cursor-pointer rounded border ${on ? 'border-emerald-400 bg-emerald-500/15' : 'border-slate-700 bg-slate-900 hover:border-slate-500'} p-1 flex items-center justify-center text-[10px] text-slate-300 min-h-[64px]">${esc(label)}</div>`;
+  },
+
   _gearGalleryHtml() {
+    if (this._gearGallery?.skin) return this._skinGalleryHtml();
     const joint = this._gearGallery?.joint;
     if (!joint) return '';
     const prefabs = this.unitsData?.prefabs || {};
@@ -36,23 +61,97 @@ export const studioGearGalleryMethods = {
     const cur = this._eq()?.[joint]?.prefab || '';
     const card = (id) => {
       const url = readGearThumbnail(prefabs, id);
-      const on = id === cur;
       const pic = url
         ? `<img data-gear-img="${esc(id)}" src="${url}" alt="" class="h-full w-full object-contain" draggable="false">`
         : `<div data-gear-img="${esc(id)}" class="flex h-full w-full items-center justify-center text-[10px] text-slate-600">…</div>`;
-      return `<div data-gallery-card="${esc(id)}" class="cursor-pointer rounded border ${on ? 'border-emerald-400 bg-emerald-500/15' : 'border-slate-700 bg-slate-900 hover:border-slate-500'} p-1" title="${esc(this._friendlyPrefabLabel(id, prefabs[id]))}">
-        <div class="relative aspect-square w-full overflow-hidden rounded bg-slate-950">${pic}
-          <button type="button" data-gallery-eye="${esc(id)}" class="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded bg-slate-900/80 text-slate-200 hover:bg-sky-600" title="View alone">${EYE_SVG}</button>
-        </div>
-        <div class="mt-0.5 truncate text-center text-[10px] ${on ? 'font-bold text-emerald-300' : 'text-slate-300'}">${esc(this._friendlyPrefabLabel(id, prefabs[id]))}</div>
-      </div>`;
+      return this._galleryCardHtml({ id, label: this._friendlyPrefabLabel(id, prefabs[id]), pic, on: id === cur, eye: true });
     };
-    const emptyCard = `<div data-gallery-card="" class="cursor-pointer rounded border ${cur ? 'border-slate-700 bg-slate-900 hover:border-slate-500' : 'border-emerald-400 bg-emerald-500/15'} p-1 flex items-center justify-center text-[10px] text-slate-300 min-h-[64px]">None</div>`;
-    return `<div class="flex items-center gap-1 border-b border-slate-700 px-2 py-1.5">
-        <span class="min-w-0 flex-1 truncate text-[11px] font-bold text-slate-200">${esc(this._galleryTitle(joint))}</span>
-        <button type="button" data-gallery-close class="rounded px-1.5 text-slate-400 hover:bg-slate-800 hover:text-white" title="Close">✕</button>
-      </div>
-      <div class="grid flex-1 min-h-0 grid-cols-2 gap-1.5 overflow-y-auto p-1.5">${emptyCard}${ids.map(card).join('')}</div>`;
+    return this._galleryShellHtml({
+      title: this._galleryTitle(joint),
+      cardsHtml: this._noneCardHtml(!cur) + ids.map(card).join(''),
+      importLabel: 'Import'
+    });
+  },
+
+  // ------------------------------------------------------------- slot skins (same panel, other items)
+
+  /**
+   * Skin choices for the open slot-skin panel. `which` is 'pad' (the slot floor) or 'addon' (a building that can
+   * stand in the slot; `aIdx` is its position in `slots.allowed`). Data fields: `slots.slotSkinId`, `slots.allowed[i].skinId`.
+   */
+  _slotSkinOptions(which, aIdx = 0) {
+    const slots = this.ubStateManager?.buildingsData?.buildings?.[this.currentUnitId]?.slots;
+    if (!slots || Array.isArray(slots)) return null;
+    if (which === 'pad') {
+      const list = [['default', 'Default Slate'], ['stone_pad', 'Stone Pad'], ['wood_platform', 'Wood Platform'], ['marble_pad', 'Marble Pad'], ['gold_trim', 'Gold Trim']];
+      const cur = slots.slotSkinId || 'default';
+      return { title: 'Slot Pad Skin', cur, none: null, items: list.map(([id, label]) => ({ id, label, thumb: '' })), importBuildingId: '' };
+    }
+    const entry = slots.allowed?.[aIdx];
+    if (!entry) return null;
+    const bid = entry.buildingId;
+    const doc = dataRegistry.getBuildingSkins?.()?.[bid];
+    const name = this.ubStateManager?.buildingsData?.buildings?.[bid]?.name || bid;
+    const items = [{ id: 'default', label: 'Default look', thumb: '' }];
+    for (const [id, sk] of Object.entries(doc?.items || {})) items.push({ id, label: sk?.name || id, thumb: this._skinThumb?.(sk) || '' });
+    return { title: `${name} skin in slot`, cur: entry.skinId || '', none: 'Follow active skin', items, importBuildingId: bid };
+  },
+
+  _skinGalleryHtml() {
+    const ref = this._gearGallery.skin;
+    const opt = this._slotSkinOptions(ref.which, ref.aIdx);
+    if (!opt) return '';
+    const card = (it) => this._galleryCardHtml({
+      id: it.id, label: it.label, on: it.id === opt.cur,
+      pic: it.thumb
+        ? `<img src="${it.thumb}" alt="" class="h-full w-full object-contain" draggable="false">`
+        : `<div class="flex h-full w-full items-center justify-center text-[10px] text-slate-500">${esc(it.label)}</div>`
+    });
+    return this._galleryShellHtml({
+      title: opt.title,
+      cardsHtml: (opt.none ? this._noneCardHtml(opt.cur === '', opt.none) : '') + opt.items.map(card).join(''),
+      importLabel: opt.importBuildingId ? 'Import skin' : ''
+    });
+  },
+
+  _openSkinGallery(which, aIdx = 0) {
+    this._gearGallery = { joint: null, skin: { which, aIdx: aIdx | 0 } };
+    this._renderGearGallery();
+  },
+
+  _pickSkinFromGallery(id) {
+    const ref = this._gearGallery?.skin;
+    const slots = this.ubStateManager?.buildingsData?.buildings?.[this.currentUnitId]?.slots;
+    if (!ref || !slots || Array.isArray(slots)) return;
+    if (ref.which === 'pad') {
+      if (id && id !== 'default') slots.slotSkinId = id; else delete slots.slotSkinId;
+    } else {
+      const entry = slots.allowed?.[ref.aIdx];
+      if (!entry) return;
+      if (id) entry.skinId = id; else delete entry.skinId;
+    }
+    this.ubStateManager?.saveAll?.();
+    this._renderGearPanel?.();   // refreshes the button label and re-renders this panel
+  },
+
+  /** The gallery's Import button: gear opens the Import tab on the joint's slot kind; skins open it for the add-on building. */
+  _galleryImport() {
+    const ref = this._gearGallery?.skin;
+    if (ref) {
+      const opt = this._slotSkinOptions(ref.which, ref.aIdx);
+      if (!opt?.importBuildingId) return;
+      this._impState().kind = 'building';
+      this._imp.buildingId = opt.importBuildingId;
+    } else {
+      const joint = this._gearGallery?.joint;
+      if (!joint) return;
+      const st = this._impState();
+      st.kind = 'gear';
+      const slot = this._slotOf?.(joint);
+      if (slot) st.slot = slot;
+    }
+    this._renderImportPanel?.();
+    this.inspectorPanel?.switchTab?.('import');
   },
 
   _galleryTitle(joint) {
@@ -63,7 +162,9 @@ export const studioGearGalleryMethods = {
   _renderGearGallery() {
     const host = this._galleryHost();
     if (!host) return;
-    const open = Boolean(this._gearGallery?.joint) && this._galleryItemIds(this._gearGallery.joint).length > 0;
+    const open = this._gearGallery?.skin
+      ? Boolean(this._slotSkinOptions(this._gearGallery.skin.which, this._gearGallery.skin.aIdx))
+      : Boolean(this._gearGallery?.joint) && this._galleryItemIds(this._gearGallery.joint).length > 0;
     host.classList.toggle('hidden', !open);
     host.classList.toggle('flex', open);
     if (!open) { host.innerHTML = ''; return; }
@@ -72,23 +173,24 @@ export const studioGearGalleryMethods = {
       host.addEventListener('click', (e) => this._onGearGalleryClick(e));
       host._galleryBound = true;
     }
-    this._queueGearThumbs(this._galleryItemIds(this._gearGallery.joint));
+    if (!this._gearGallery.skin) this._queueGearThumbs(this._galleryItemIds(this._gearGallery.joint));
   },
 
   _openGearGallery(joint) {
-    this._gearGallery = { joint };
+    this._gearGallery = { joint, skin: null };
     this._renderGearGallery();
   },
 
   _closeGearGallery() {
     this._exitViewAlone?.();
-    this._gearGallery = { joint: null };
+    this._gearGallery = { joint: null, skin: null };
     this._renderGearGallery();
   },
 
   _onGearGalleryClick(e) {
     const t = e.target;
     if (t.closest?.('[data-gallery-close]')) { this._closeGearGallery(); return; }
+    if (t.closest?.('[data-gallery-import]')) { this._galleryImport(); return; }
     const eye = t.closest?.('[data-gallery-eye]');
     if (eye) {
       e.stopPropagation?.();
@@ -98,7 +200,10 @@ export const studioGearGalleryMethods = {
       return;
     }
     const cardEl = t.closest?.('[data-gallery-card]');
-    if (cardEl) this._pickGearFromGallery(cardEl.dataset.galleryCard || '');
+    if (cardEl) {
+      if (this._gearGallery?.skin) this._pickSkinFromGallery(cardEl.dataset.galleryCard || '');
+      else this._pickGearFromGallery(cardEl.dataset.galleryCard || '');
+    }
   },
 
   _pickGearFromGallery(prefabId) {

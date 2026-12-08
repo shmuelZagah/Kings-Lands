@@ -7,7 +7,9 @@
  */
 
 import { renderChipPickerHtml } from './chipPicker.js';
+import { renderBuildingRightInspectorHtml } from './buildingsTabRenderer.js';
 import {
+  PARTIAL_BUILDING_KINDS,
   LINEAR_STRUCTURE_MODES,
   LINEAR_HP_SCOPES,
   COLLAPSE_WHEN_MODES,
@@ -27,6 +29,7 @@ function modeIcon(st) {
   if (!st) return '📏';
   if (st.walkable?.layer === 'ground' && st.walkable?.overridesBlockers?.includes('water')) return '🌉';
   if (st.walkable?.layer === 'wallTop') return '🏰';
+  if (st.kind === 'building') return '🏛️';
   if (st.mode === 'single') return '📐';
   return '🚧';
 }
@@ -41,7 +44,8 @@ export function renderLinearStructuresLeftListHtml(stateManager, selectedId, del
   const rows = typesList
     .map((st) => {
       const active = st.id === activeId;
-      const layerNote = st.walkable ? st.walkable.layer : 'no-walk';
+      const isBldKind = st.kind === 'building';
+      const layerNote = isBldKind ? 'building' : `${st.mode} · ${st.walkable ? st.walkable.layer : 'no-walk'}`;
       return `
         <div
           class="w-full flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition ${
@@ -58,7 +62,7 @@ export function renderLinearStructuresLeftListHtml(stateManager, selectedId, del
             <span class="text-sm shrink-0">${modeIcon(st)}</span>
             <div class="flex-1 min-w-0">
               <div class="text-xs truncate">${esc(st.label || st.id)}</div>
-              <div class="text-[10px] text-slate-400 mono truncate">${esc(st.mode)} · ${esc(layerNote)}</div>
+              <div class="text-[10px] text-slate-400 mono truncate">${esc(layerNote)}</div>
             </div>
           </button>
           ${
@@ -129,17 +133,56 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
     const opts = allBuildings
       .map(
         (b) =>
-          `<option value="${esc(b.id)}" ${b.id === selectedBid ? 'selected' : ''}>${esc(b.name || b.id)} (${esc(b.id)})${b.structurePiece ? ' [Piece]' : ''}</option>`
+          `<option value="${esc(b.id)}" ${b.id === selectedBid ? 'selected' : ''}>${esc(b.name || b.id)} (${esc(b.id)})${b.partialOnly ? ' [Partial]' : ''}</option>`
       )
       .join('');
     return emptyOpt + opts;
   };
 
+  const isBuildingKind = st.kind === 'building';
+  const categories = Array.isArray(stateManager.buildingsData?.buildingCategories) ? stateManager.buildingsData.buildingCategories : [];
+  const curCat = st.category || st.buildingDef?.category || bMap[st.segmentBuildingId || st.id]?.category || '';
+  const segBld = bMap[st.segmentBuildingId];
+  const segWidthVal = st.segmentWidth ?? segBld?.footprintWidth ?? 2.5;
+  const isInfDepth = st.maxCrossDepth === null || st.maxCrossDepth === undefined;
+
+  const kindHeaderHtml = `
+      <!-- Partial Building Kind & Category -->
+      <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-black text-amber-300">Partial Building</span>
+          <div class="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5">
+            ${PARTIAL_BUILDING_KINDS.map((k) => {
+              const active = (st.kind || 'segment') === k;
+              return `<button type="button" data-ls-kind="${k}" class="px-2.5 py-0.5 rounded-md text-[11px] font-extrabold cursor-pointer transition ${active ? 'bg-amber-500 text-slate-950 shadow' : 'text-slate-300 hover:text-white'}">${k === 'segment' ? 'Segment' : 'Building'}</button>`;
+            }).join('')}
+          </div>
+        </div>
+        <label class="flex flex-col gap-0.5" data-tip="Category label for grouping in menus (does not affect gameplay).">
+          <span class="text-[10px] font-semibold text-slate-400">Category</span>
+          <select data-ls-category class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
+            <option value="" ${!curCat ? 'selected' : ''}>Uncategorized</option>
+            ${categories.map((c) => `<option value="${esc(c.id)}" ${curCat === c.id ? 'selected' : ''}>${esc(c.name || c.id)}</option>`).join('')}
+          </select>
+        </label>
+      </div>`;
+
+  if (isBuildingKind) {
+    return `
+      <div class="p-3.5 flex flex-col gap-3 text-left" dir="ltr">
+        ${kindHeaderHtml}
+        ${renderBuildingRightInspectorHtml(stateManager, st.id, 1, { isPartialContext: true })}
+      </div>
+    `;
+  }
+
   return `
     <div class="p-3.5 flex flex-col gap-3 text-left" dir="ltr">
-      <!-- Identity & Mode -->
+      ${kindHeaderHtml}
+
+      <!-- Placement & Mode -->
       <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
-        <span class="text-xs font-black text-amber-300">Partial Building</span>
+        <span class="text-xs font-black text-amber-300">Placement & Mode</span>
         <div class="grid grid-cols-2 gap-2">
           <label class="flex flex-col gap-0.5" data-tip="stretch: drag line placing repeated segments; single: placed once.">
             <span class="text-[10px] font-semibold text-slate-400">Placement Mode</span>
@@ -171,43 +214,6 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
         }
       </div>
 
-      <!-- Segment Building General Stats (edited directly on the segment building) -->
-      ${(() => {
-        const segBld = bMap[st.segmentBuildingId];
-        if (!segBld) return '';
-        const segBuildSec = Math.round(((segBld.buildTimeTicks || 600) / 20) * 10) / 10;
-        const segArrowProt = Math.round((segBld.arrowProtectionPermille ?? 700) / 10);
-        const segMeleeProt = Math.round((segBld.meleeProtectionPermille ?? 350) / 10);
-        const segNum = (field, label, val, step = 1, min = 0, max = 99999) => `
-          <label class="flex flex-col gap-0.5">
-            <span class="text-[10px] font-semibold text-slate-400 truncate">${label}</span>
-            <input type="number" data-ls-seg-field="${field}" value="${val ?? 0}" step="${step}" min="${min}" max="${max}" class="w-full rounded bg-slate-900 border border-slate-700 focus:border-amber-400 px-2 py-1 text-xs font-bold text-slate-100 mono outline-none" />
-          </label>`;
-        return `
-          <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
-            <span class="text-xs font-black text-amber-300">Segment Building Stats (General)</span>
-            <label class="flex flex-col gap-0.5">
-              <span class="text-[10px] font-semibold text-slate-400">Building Name</span>
-              <input type="text" data-ls-seg-str="name" value="${esc(segBld.name || st.segmentBuildingId)}" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100" />
-            </label>
-            <div class="grid grid-cols-3 gap-2">
-              ${segNum('buildTimeSec', 'Build Time (s)', segBuildSec, 1, 1, 600)}
-              ${segNum('maxHp', 'Max HP', segBld.maxHp ?? 800, 50, 50, 20000)}
-              ${segNum('footprintLength', 'Length (m)', segBld.footprintLength ?? (segBld.footprintRadiusMeters ?? 2.5) * 2, 0.5, 1, 30)}
-              ${segNum('footprintWidth', 'Width (m)', segBld.footprintWidth ?? (segBld.footprintRadiusMeters ?? 2.5) * 2, 0.5, 1, 30)}
-              ${segNum('arrowProtectionPct', 'Arrow Prot (%)', segArrowProt, 5, 0, 95)}
-              ${segNum('meleeProtectionPct', 'Melee Prot (%)', segMeleeProt, 5, 0, 95)}
-            </div>
-            <div class="grid grid-cols-4 gap-1.5 pt-1">
-              ${segNum('cost.coins', '🪙 Coins', segBld.cost?.coins ?? 0, 10, 0, 10000)}
-              ${segNum('cost.wood', '🪵 Wood', segBld.cost?.wood ?? 0, 10, 0, 10000)}
-              ${segNum('cost.stone', '🪨 Stone', segBld.cost?.stone ?? 0, 10, 0, 10000)}
-              ${segNum('cost.iron', '⛓️ Iron', segBld.cost?.iron ?? 0, 10, 0, 10000)}
-            </div>
-          </div>
-        `;
-      })()}
-
       <!-- Pieces & Collapse -->
       <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
         <span class="text-xs font-black text-sky-300">Pieces & Collapse</span>
@@ -217,10 +223,14 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
             ${buildingOptionsHtml(st.segmentBuildingId, false)}
           </select>
         </label>
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-3 gap-2">
           <label class="flex flex-col gap-0.5" data-tip="Center-to-center length (m) of one segment piece.">
             <span class="text-[10px] font-semibold text-slate-400">Segment Length (m)</span>
             <input type="number" data-ls-num="segmentLength" value="${st.segmentLength ?? 5}" step="0.5" min="0.5" max="100" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
+          </label>
+          <label class="flex flex-col gap-0.5" data-tip="Width (m) of one segment piece.">
+            <span class="text-[10px] font-semibold text-slate-400">Segment Width (m)</span>
+            <input type="number" data-ls-opt-num="segmentWidth" value="${segWidthVal}" step="0.5" min="0.5" max="50" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
           </label>
           <label class="flex flex-col gap-0.5" data-tip="When anchors fall: never = pieces stand alone; anyAnchor = destroy span if any anchor dies; allAnchors = destroy span when all anchors die.">
             <span class="text-[10px] font-semibold text-slate-400">Collapse When</span>
@@ -240,7 +250,7 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
             <input type="number" data-ls-anchor-num="maxSpan" value="${anchors.maxSpan ?? 25}" step="1" min="1" max="200" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
           </label>
         </div>
-        <div class="flex flex-col gap-1" data-tip="Buildings that tick this partial building under 'Base for partial buildings' (Buildings tab). It starts and ends at their centre; a free end gets a copy of the building it started from.">
+        <div class="flex flex-col gap-1" data-tip="Buildings that list this partial building under Partial Buildings (Add-ons tab).">
           <span class="text-[10px] font-semibold text-slate-400">Built from (bases)</span>
           <div class="flex flex-wrap gap-1">${
             baseIds.length
@@ -263,7 +273,7 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
           walkable
             ? `
               <div class="grid grid-cols-2 gap-2">
-                <label class="flex flex-col gap-0.5" data-tip="ground: surface joins ground layer (e.g. bridges); wallTop: elevated layer reachable via accessPoints.">
+                <label class="flex flex-col gap-0.5" data-tip="ground: surface crosses water/gaps automatically; wallTop: elevated layer reachable via accessPoints.">
                   <span class="text-[10px] font-semibold text-slate-400">Nav Layer</span>
                   <select data-ls-walkable-select="layer" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
                     ${WALKABLE_LAYERS.map((ly) => `<option value="${ly}" ${walkable.layer === ly ? 'selected' : ''}>${ly}</option>`).join('')}
@@ -274,6 +284,20 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
                   <span class="text-[11px] font-bold text-slate-200">Free Entry At Ends</span>
                 </label>
               </div>
+              ${
+                walkable.layer === 'ground'
+                  ? `<div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/70">
+                      <label class="flex flex-col gap-0.5" data-tip="Max water depth or cliff height (m) this bridge may cross. Check Infinity for no limit.">
+                        <span class="text-[10px] font-semibold text-slate-400">Max Cross Depth / Height (m)</span>
+                        <input type="number" data-ls-cross-depth value="${isInfDepth ? '' : st.maxCrossDepth}" ${isInfDepth ? 'disabled' : ''} placeholder="∞" step="0.5" min="0.5" max="200" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono disabled:opacity-40" />
+                      </label>
+                      <label class="flex items-center gap-1.5 pt-4 cursor-pointer" data-tip="Allow crossing any water depth or cliff height.">
+                        <input type="checkbox" id="ub-ls-cross-depth-inf" ${isInfDepth ? 'checked' : ''} class="accent-teal-400" />
+                        <span class="text-[11px] font-bold text-slate-200">Infinity (No limit)</span>
+                      </label>
+                    </div>`
+                  : ''
+              }
             `
             : '<span class="text-[10px] text-slate-500">Units cannot walk on top of this structure.</span>'
         }
@@ -287,7 +311,7 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
           ${renderChipPickerHtml('ls-req', traits.map((t) => ({ id: t.id, name: t.name || t.id })), st.buildRequirements, { emptyText: 'Any builder' })}
         </div>
         <div class="grid grid-cols-2 gap-2">
-          ${walkable ? `          <label class="flex flex-col gap-0.5" data-tip="Heaviest single unit (mass) the structure carries. 0 or empty = no limit. Bridges only.">
+          ${walkable ? `<label class="flex flex-col gap-0.5" data-tip="Heaviest single unit (mass) the structure carries. 0 or empty = no limit. Bridges only.">
             <span class="text-[10px] font-semibold text-slate-400">Max Unit Mass</span>
             <input type="number" data-ls-opt-num="maxUnitMass" value="${st.maxUnitMass ?? ''}" placeholder="No limit" step="10" min="0" max="5000" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
           </label>` : ''}
@@ -307,6 +331,11 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
             .join('')}
         </div>
       </div>
+
+      ${segBld ? `<details class="rounded-xl border border-slate-800 bg-slate-950/60 p-2">
+        <summary class="cursor-pointer select-none px-1.5 py-1 text-xs font-black text-slate-300">Segment Building Full Parameters (${esc(segBld.name || st.segmentBuildingId)})</summary>
+        ${renderBuildingRightInspectorHtml(stateManager, st.segmentBuildingId, 1, { isPartialContext: true })}
+      </details>` : ''}
 
     </div>
   `;

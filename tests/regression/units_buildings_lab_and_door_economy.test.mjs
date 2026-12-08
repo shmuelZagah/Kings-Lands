@@ -65,6 +65,7 @@ import {
   renderBuildingsLeftListHtml,
   renderBuildingRightInspectorHtml
 } from '../../src/tools/units_buildings/buildingsTabRenderer.js';
+import { renderAddonsRightInspectorHtml } from '../../src/tools/units_buildings/addonsTabRenderer.js';
 import { BuildingModelFactory } from '../../src/render/buildingModelFactory.js';
 
 const engineConfig = readEngineConfig();
@@ -153,9 +154,9 @@ export async function runUnitsBuildingsLabAndDoorTests() {
     assert.ok(!rightUnitsHtml.includes('Visual Appearance (Cosmetic)'), 'Cosmetic appearance moved exclusively to Studio');
     assert.ok(rightUnitsHtml.includes('data-unit-field="visionRangeMeters"'), 'Fix 3: Vision Range field present on unit');
     assert.ok(!rightUnitsHtml.includes('Blacksmith Upgrade Bonuses'), 'Blacksmith bonuses are no longer edited per unit (upgrades come from the buildings)');
-    assert.ok(rightBldHtml.includes('Has Levels') && rightBldHtml.includes('Has fire points'), 'Building toggles Has Levels & Has fire points present');
+    assert.ok(rightBldHtml.includes('Has Levels'), 'Building toggle Has Levels present');
     assert.ok(!rightBldHtml.includes('Muzzle X') && !rightBldHtml.includes('Watchtower Preview'), 'legacy tower controls are gone');
-    assert.ok(rightBldHtml.includes('data-fp-root'), 'fire points panel is shown for a building that has fire points');
+    assert.ok(renderAddonsRightInspectorHtml(sm, 'watchtower', {}).includes('data-fp-root'), 'fire points panel lives in the Slots (add-ons) tab and is shown for a building that has fire points');
 
     const duel = sm.simulateUnitDuel('cavalry', 'archer', 'squad');
     assert.ok(duel && duel.winnerId === 'cavalry', 'Enhancement 2: Live Squad Duel Simulator computes DPS, TTK & winner');

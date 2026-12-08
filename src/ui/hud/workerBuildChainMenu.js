@@ -3,43 +3,35 @@
  *
  * One circle per building category (categories + each building's `category` come from the lab, see data/buildingRules.js).
  * Click a circle -> its buildings fan out to the left with an animation; click a building to place it.
- * Also offers a Linear Structures category (fences, walls, bridges) configured in linearStructures.json.
+ * Partial buildings (fence, wall, bridge and the parts that only exist with them) are NOT offered here:
+ * they are started from the building they grow out of (see buildingRadialMenu.js).
  */
 
 import { BUILDING_SVG_ICONS } from './hudIcons.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { groupBuildingsByCategory } from '../../data/buildingRules.js';
-import { resolvePieceCostAndTime } from '../../data/linearStructureRules.js';
-import { canBuildWithTraits, canBeBaseOf } from '../../data/slotRules.js';
+import { canBuildWithTraits } from '../../data/slotRules.js';
 import { isIconData } from '../../data/iconData.js';
 
 const CIRCLE = 'relative z-10 w-9 h-9 rounded-full border-2 flex items-center justify-center overflow-hidden transition select-none';
 const FILL_IMG = (src) => `<img src="${src}" alt="" draggable="false" class="pointer-events-none absolute inset-0 h-full w-full object-cover" />`;
 const FAN_MS = 180;
-const LINEAR_GROUP_ID = '__linear_structures__';
 
 export class WorkerBuildChainMenu {
   constructor({
     buildingDefs,
-    linearStructureDefs,
     canAffordBuildingFn,
-    canAffordLinearStructureFn,
     unmetRequirementsFn,
     getEconomyFn,
-    onSelectBuildingType,
-    onSelectLinearStructure
+    onSelectBuildingType
   }) {
     this.getEconomy = getEconomyFn || (() => null);
     this.buildingDefs = buildingDefs;
-    this.linearStructureDefs = linearStructureDefs || dataRegistry.getLinearStructures()?.types || {};
     this.canAffordBuilding = canAffordBuildingFn;
-    this.canAffordLinearStructure = canAffordLinearStructureFn || (() => true);
     this.unmetRequirements = unmetRequirementsFn || (() => []);
     this.onSelectBuildingType = onSelectBuildingType;
-    this.onSelectLinearStructure = onSelectLinearStructure;
 
     this.chainButtons = new Map();   // building id -> option button
-    this.linearButtons = new Map();  // linear structure id -> option button
     this.groupEls = new Map();       // group id -> { circle, fan, ids }
     this.openGroupId = null;
     this._isVisible = true;
@@ -70,9 +62,8 @@ export class WorkerBuildChainMenu {
     return this._builderTraitSets.some((traits) => canBuildWithTraits(traits, requirements));
   }
 
-  updateDefs(buildingDefs, linearStructureDefs) {
+  updateDefs(buildingDefs) {
     this.buildingDefs = buildingDefs || this.buildingDefs;
-    this.linearStructureDefs = linearStructureDefs || dataRegistry.getLinearStructures()?.types || {};
     const wasVisible = !this.chainRootEl?.classList.contains('hidden');
     this._buildDom();
     if (!wasVisible) {
@@ -88,7 +79,6 @@ export class WorkerBuildChainMenu {
     }
 
     this.chainButtons.clear();
-    this.linearButtons.clear();
     this.groupEls.clear();
     this.openGroupId = null;
 
@@ -107,7 +97,7 @@ export class WorkerBuildChainMenu {
     const groups = groupBuildingsByCategory(
       this.buildingDefs,
       categories,
-      (_id, def) => !def.structurePiece && this._canSelectedBuild(def.buildRequirements)
+      (_id, def) => !def.structurePiece && !def.partialOnly && this._canSelectedBuild(def.buildRequirements)
     );
     const hasCategories = groups.some((g) => g.id !== '');
 
@@ -125,13 +115,6 @@ export class WorkerBuildChainMenu {
       } else {
         wrapper.appendChild(this._makeGroup(g));
       }
-    }
-
-    const linearList = Object.values(this.linearStructureDefs || {}).filter(
-      (st) => st && st.id && this._canSelectedBuild(st.buildRequirements)
-    );
-    if (linearList.length > 0) {
-      wrapper.appendChild(this._makeLinearGroup(linearList));
     }
 
     this.chainRootEl.appendChild(wrapper);
@@ -181,49 +164,7 @@ export class WorkerBuildChainMenu {
 
     holder.appendChild(circle);
     holder.appendChild(fan);
-    this.groupEls.set(g.id, { circle, fan, ids: g.buildingIds, linearIds: [] });
-    return holder;
-  }
-
-  _makeLinearGroup(linearList) {
-    const holder = document.createElement('div');
-    holder.className = 'relative z-10';
-
-    const circle = document.createElement('button');
-    circle.type = 'button';
-    circle.dataset.buildingCategory = LINEAR_GROUP_ID;
-    circle.className = `${CIRCLE} border-amber-400/85 bg-slate-900/95 hover:border-teal-300 hover:scale-110 shadow-lg cursor-pointer`;
-    circle.innerHTML = this._icon('wall_segment');
-    circle.addEventListener('mousedown', (e) => e.stopPropagation());
-    circle.addEventListener('mouseenter', () => this._showText(circle, 'Linear Structures'));
-    circle.addEventListener('mouseleave', () => this.tooltipEl.classList.add('hidden'));
-    circle.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this._toggleGroup(LINEAR_GROUP_ID);
-    });
-
-    const fan = document.createElement('div');
-    fan.className = 'absolute right-full top-1/2 -translate-y-1/2 mr-2 flex flex-row-reverse items-center gap-1.5 rounded-full border border-amber-500/40 bg-slate-950/90 px-1.5 py-1 shadow-2xl backdrop-blur-md';
-    fan.style.pointerEvents = 'none';
-    fan.style.opacity = '0';
-    fan.style.transformOrigin = 'right center';
-    fan.style.transform = 'translateY(-50%) scaleX(0.3)';
-    fan.style.transition = `opacity ${FAN_MS}ms ease, transform ${FAN_MS}ms ease`;
-
-    const linearIds = [];
-    linearList.forEach((st, i) => {
-      const opt = this._makeLinearOption(st);
-      opt.style.transition = `opacity ${FAN_MS}ms ease ${i * 35}ms, transform ${FAN_MS}ms ease ${i * 35}ms`;
-      opt.style.opacity = '0';
-      opt.style.transform = 'translateX(14px) scale(0.5)';
-      fan.appendChild(opt);
-      linearIds.push(st.id);
-    });
-
-    holder.appendChild(circle);
-    holder.appendChild(fan);
-    this.groupEls.set(LINEAR_GROUP_ID, { circle, fan, ids: [], linearIds });
+    this.groupEls.set(g.id, { circle, fan, ids: g.buildingIds });
     return holder;
   }
 
@@ -246,36 +187,6 @@ export class WorkerBuildChainMenu {
       this.onSelectBuildingType?.(key);
     });
     this.chainButtons.set(key, btn);
-    return btn;
-  }
-
-  _linearUnmetReqs(structDef, segDef) {
-    if (structDef?.requires?.length) return this.unmetRequirements(structDef);
-    if (segDef?.requires?.length) return this.unmetRequirements(segDef);
-    return [];
-  }
-
-  _makeLinearOption(structDef) {
-    const segDef = this.buildingDefs[structDef.segmentBuildingId];
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.dataset.linearStructure = structDef.id;
-    btn.className = `${CIRCLE} border-amber-400/85 bg-slate-900/95 hover:border-teal-300 hover:scale-110 shadow-lg cursor-pointer`;
-    btn.innerHTML = isIconData(segDef?.icon)
-      ? FILL_IMG(segDef.icon)
-      : this._icon(structDef.segmentBuildingId);
-    btn.addEventListener('mouseenter', () => this._showLinearTooltip(btn, structDef, segDef));
-    btn.addEventListener('mouseleave', () => this.tooltipEl.classList.add('hidden'));
-    btn.addEventListener('mousedown', (e) => e.stopPropagation());
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!this.canAffordLinearStructure(structDef) || this._linearUnmetReqs(structDef, segDef).length) return;
-      this._closeGroup();
-      this.tooltipEl.classList.add('hidden');
-      this.onSelectLinearStructure?.(structDef.id);
-    });
-    this.linearButtons.set(structDef.id, btn);
     return btn;
   }
 
@@ -339,37 +250,6 @@ export class WorkerBuildChainMenu {
     this.tooltipEl.classList.remove('hidden');
   }
 
-  _showLinearTooltip(anchor, structDef, segDef) {
-    const { cost, buildTimeTicks } = resolvePieceCostAndTime(structDef, segDef);
-    const eco = this.getEconomy() || {};
-    const costParts = [['coins', 'Coins'], ['wood', 'Wood'], ['stone', 'Stone'], ['iron', 'Iron']]
-      .filter(([k]) => (cost[k] | 0) > 0)
-      .map(([k, label]) => `<span class="${(eco[k] ?? 0) >= cost[k] ? 'text-teal-300' : 'text-rose-400'}">${cost[k]} ${label}</span>`);
-    const buildSec = Math.round(buildTimeTicks / 20);
-    const modeLabel = structDef.mode === 'single'
-      ? (structDef.stretchToFit ? `Single Stretch (max ${structDef.maxLength || structDef.anchors?.maxSpan || 50}m)` : 'Single Span')
-      : `Drag Stretch (anchor every ${structDef.anchors?.maxSpan || 25}m)`;
-    const baseNames = Object.values(this.buildingDefs || {})
-      .filter((b) => canBeBaseOf(b, structDef.id))
-      .map((b) => b.name || b.id)
-      .join(', ') || 'none';
-
-    const missing = this._linearUnmetReqs(structDef, segDef)
-      .map((r) => `${this.buildingDefs[r.building]?.name || r.building} Lv ${r.level}`)
-      .join(', ');
-
-    this._placeTooltip(anchor);
-    this.tooltipEl.innerHTML = `
-      <div class="text-xs font-extrabold uppercase tracking-wider text-amber-300">${structDef.label || structDef.id}</div>
-      <div class="text-[10px] font-bold text-sky-300 mt-0.5">${modeLabel}</div>
-      <div class="text-[10.5px] font-semibold mono mt-0.5">${[...costParts, `<span class="text-teal-300">⏱ ${buildSec}s / piece</span>`].join('<span class="text-slate-500"> • </span>')}</div>
-      ${missing ? `<div class="text-[10.5px] font-bold text-rose-400 mt-0.5">Needs: ${missing}</div>` : ''}
-      <div class="text-[10px] text-slate-300 mt-1">Built from: <span class="text-amber-200">${baseNames}</span></div>
-      <div class="text-[10px] text-slate-400 mt-0.5">Drag from anchor to destination to build.</div>
-    `;
-    this.tooltipEl.classList.remove('hidden');
-  }
-
   setVisible(visible) {
     this._isVisible = Boolean(visible);
     if (visible) {
@@ -397,27 +277,10 @@ export class WorkerBuildChainMenu {
       btn.dataset.unavailable = usable ? 'false' : 'true';
     }
 
-    for (const [id, btn] of this.linearButtons.entries()) {
-      const st = this.linearStructureDefs[id];
-      const segDef = this.buildingDefs[st?.segmentBuildingId];
-      const usable = this.canAffordLinearStructure(st) && !this._linearUnmetReqs(st, segDef).length;
-      const isSelected = id === activeLinearStructureId;
-      const state = !usable
-        ? 'border-slate-700 bg-slate-900/75 opacity-40 grayscale shadow-inner cursor-not-allowed'
-        : isSelected
-          ? 'border-teal-300 bg-teal-500/30 scale-110 shadow-[0_0_14px_rgba(45,212,191,0.65)] cursor-pointer'
-          : 'border-amber-400/85 bg-slate-900/95 hover:border-teal-300 hover:scale-110 shadow-lg cursor-pointer';
-      const cls = `${CIRCLE} ${state}`;
-      if (btn.className !== cls) btn.className = cls;
-      btn.setAttribute('aria-disabled', usable ? 'false' : 'true');
-      btn.dataset.unavailable = usable ? 'false' : 'true';
-    }
-
     for (const [id, g] of this.groupEls.entries()) {
       const active =
         id === this.openGroupId ||
-        (!activeLinearStructureId && g.ids.includes(activePlacementType)) ||
-        (activeLinearStructureId && g.linearIds?.includes(activeLinearStructureId));
+        (!activeLinearStructureId && g.ids.includes(activePlacementType));
       const cls = `${CIRCLE} ${active ? 'border-teal-300 bg-teal-500/20 shadow-[0_0_12px_rgba(45,212,191,0.55)]' : 'border-amber-400/85 bg-slate-900/95 hover:border-teal-300 hover:scale-110 shadow-lg'} cursor-pointer`;
       if (g.circle.className !== cls) g.circle.className = cls;
     }
