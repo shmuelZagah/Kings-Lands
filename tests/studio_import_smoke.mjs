@@ -47,6 +47,11 @@ ok(ctx.unitsData.units.swordsman.equipment.arm_R?.prefab === 'imp_golden_pauldro
 globalThis.confirm = () => true;
 ctx._deleteImportedGear('imp_golden_pauldron_R');
 ok(!pf.imp_golden_pauldron_R && !ctx.unitsData.units.swordsman.equipment.arm_R, 'gear: delete removes the prefab and unequips it');
+// weapon (from the gallery: type comes from the joint the character holds)
+ctx._imp = null; ctx._impState(); Object.assign(ctx._imp, { kind: 'weapon', file, equip: true, target: { joint: 'weapon_socket_R', label: 'Weapon R', weaponType: 'melee_long_one_hand' } });
+ctx._importWeapon(conv, await scene(), 'Frost Blade', 800, 0, ctx._imp);
+ok(pf.imp_frost_blade?.slot === 'hand' && pf.imp_frost_blade.weaponType === 'melee_long_one_hand' && pf.imp_frost_blade.defaultSocket === 'weapon_socket_R', 'weapon: hand prefab of the held weapon type');
+ok(ctx.unitsData.units.swordsman.equipment.weapon_socket_R?.prefab === 'imp_frost_blade', 'weapon: equipped');
 // building skin
 ctx._imp.buildingId = 'barracks'; ctx._imp.scale = 1;
 ctx._importBuildingSkin(conv, await scene(), 'Winter Barracks', 2000, 0, ctx._imp);

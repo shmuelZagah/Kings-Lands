@@ -19,6 +19,15 @@ const EYE_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" str
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const THUMBS_PER_TICK = 3;
 
+/** Built-in floor skins of a slot (the add-on buildings have their own skins). Colours match the game's pad look. */
+const SLOT_PAD_SKINS = [['default', 'Default Slate'], ['stone_pad', 'Stone Pad'], ['wood_platform', 'Wood Platform'], ['marble_pad', 'Marble Pad'], ['gold_trim', 'Gold Trim']];
+export const padSkinKey = (hostId) => `slotpad:${hostId}`;
+const PAD_RADIUS = 2.6;
+const SLOT_PAD_COLORS = {
+  default: [0x334155, 0xf59e0b], stone_pad: [0x64748b, 0xcbd5e1], wood_platform: [0x78350f, 0xd97706],
+  marble_pad: [0xcbd5e1, 0x38bdf8], gold_trim: [0x451a03, 0xfbbf24]
+};
+
 export const studioGearGalleryMethods = {
   _galleryHost() { return this.rootContainer?.querySelector?.('#st-gear-gallery') || null; },
 
@@ -29,9 +38,10 @@ export const studioGearGalleryMethods = {
   },
 
   /** One card (shared by gear and slot-skin pickers). `eye` adds the "view alone" button. */
-  _galleryCardHtml({ id, label, pic, on, eye = false }) {
+  _galleryCardHtml({ id, label, pic, on, eye = false, del = false }) {
     return `<div data-gallery-card="${esc(id)}" class="cursor-pointer rounded border ${on ? 'border-emerald-400 bg-emerald-500/15' : 'border-slate-700 bg-slate-900 hover:border-slate-500'} p-1" title="${esc(label)}">
-        <div class="relative aspect-square w-full overflow-hidden rounded bg-slate-950">${pic}
+        <div class="relative aspect-square w-full overflow-hidden rounded bg-slate-950" style="aspect-ratio:1/1">${pic}
+          ${del ? `<button type="button" data-gallery-del="${esc(id)}" class="absolute left-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded bg-rose-700/90 text-white text-[11px] font-bold hover:bg-rose-600" title="Delete this skin">✕</button>` : ''}
           ${eye ? `<button type="button" data-gallery-eye="${esc(id)}" class="absolute right-0.5 top-0.5 flex h-5 w-5 items-center justify-center rounded bg-slate-900/80 text-slate-200 hover:bg-sky-600" title="View alone">${EYE_SVG}</button>` : ''}
         </div>
         <div class="mt-0.5 truncate text-center text-[10px] ${on ? 'font-bold text-emerald-300' : 'text-slate-300'}">${esc(label)}</div>
@@ -45,7 +55,7 @@ export const studioGearGalleryMethods = {
         ${importLabel ? `<button type="button" data-gallery-import class="rounded bg-sky-600 hover:bg-sky-500 px-2 py-0.5 text-[10px] font-bold text-slate-950">${esc(importLabel)}</button>` : ''}
         <button type="button" data-gallery-close class="rounded px-1.5 text-slate-400 hover:bg-slate-800 hover:text-white" title="Close">✕</button>
       </div>
-      <div class="grid flex-1 min-h-0 grid-cols-2 gap-1.5 overflow-y-auto p-1.5">${cardsHtml}</div>`;
+      <div class="grid flex-1 min-h-0 grid-cols-2 gap-1.5 overflow-y-auto p-1.5 content-start" style="grid-template-columns:repeat(2,minmax(0,1fr))">${cardsHtml}</div>`;
   },
 
   _noneCardHtml(on, label = 'None') {
@@ -83,35 +93,144 @@ export const studioGearGalleryMethods = {
     const slots = this.ubStateManager?.buildingsData?.buildings?.[this.currentUnitId]?.slots;
     if (!slots || Array.isArray(slots)) return null;
     if (which === 'pad') {
-      const list = [['default', 'Default Slate'], ['stone_pad', 'Stone Pad'], ['wood_platform', 'Wood Platform'], ['marble_pad', 'Marble Pad'], ['gold_trim', 'Gold Trim']];
       const cur = slots.slotSkinId || 'default';
-      return { title: 'Slot Pad Skin', cur, none: null, items: list.map(([id, label]) => ({ id, label, thumb: '' })), importBuildingId: '' };
+      const key = padSkinKey(this.currentUnitId);
+      const custom = Object.entries(dataRegistry.getBuildingSkins?.()?.[key]?.items || {}).map(([id, sk]) => ({ id, label: sk?.name || id, custom: true }));
+      return { title: 'Slot Pad Skin', cur, none: null, items: [...SLOT_PAD_SKINS.map(([id, label]) => ({ id, label })), ...custom], importBuildingId: key };
     }
     const entry = slots.allowed?.[aIdx];
     if (!entry) return null;
     const bid = entry.buildingId;
     const doc = dataRegistry.getBuildingSkins?.()?.[bid];
     const name = this.ubStateManager?.buildingsData?.buildings?.[bid]?.name || bid;
-    const items = [{ id: 'default', label: 'Default look', thumb: '' }];
-    for (const [id, sk] of Object.entries(doc?.items || {})) items.push({ id, label: sk?.name || id, thumb: this._skinThumb?.(sk) || '' });
+    const items = [{ id: 'default', label: 'Default look' }];
+    for (const [id, sk] of Object.entries(doc?.items || {})) items.push({ id, label: sk?.name || id, custom: true });
     return { title: `${name} skin in slot`, cur: entry.skinId || '', none: 'Follow active skin', items, importBuildingId: bid };
+  },
+
+  // ---- pictures of slot skins: a captured picture is stored with the skin, otherwise one is drawn automatically
+
+  _skinThumbKey(which, aIdx, id) { return `${which}:${which === 'pad' ? this.currentUnitId : aIdx}:${id}`; },
+
+  /** Where the captured picture of one skin lives (add-on skin item, add-on default look, or the host's pad list). */
+  _skinThumbRef(which, aIdx, id) {
+    const opt = this._slotSkinOptions(which, aIdx);
+    if (!opt) return null;
+    const bid = opt.importBuildingId;
+    const skins = dataRegistry.getBuildingSkins?.() || {};
+    const entry = skins[bid] ? JSON.parse(JSON.stringify(skins[bid])) : { active: 'default', items: {} };
+    const item = () => (id !== 'default' ? entry.items?.[id] : null);
+    // imported skin -> its own item; built-in look -> a small list on the entry
+    const slot = () => {
+      if (item()) return [item(), 'thumbnailUrl'];
+      const list = which === 'pad' ? (entry.padThumbs = entry.padThumbs || {}) : (entry.defaultThumbs = entry.defaultThumbs || {});
+      return [list, which === 'pad' ? id : 'slot'];
+    };
+    const save = () => dataRegistry.saveBuildingSkin(bid, entry)?.ok !== false;
+    return {
+      get: () => (item() ? item().thumbnailUrl : which === 'pad' ? entry.padThumbs?.[id] : entry.defaultThumbs?.slot) || '',
+      set: (url) => { const [h, f] = slot(); h[f] = url; return save(); },
+      clear: () => { const [h, f] = slot(); delete h[f]; return save(); }
+    };
+  },
+
+  /** The object a skin card stands for: a building wearing that skin, or the pad disc. */
+  _buildSkinPreviewObject(which, aIdx, id) {
+    const THREE_ = THREE;
+    const factory = this._buildingModelFactory;
+    if (which === 'pad') {
+      const key = padSkinKey(this.currentUnitId);
+      const custom = dataRegistry.getBuildingSkins?.()?.[key]?.items?.[id];
+      if (custom?.mesh?.faces?.length && factory?._skinGeometry) {
+        const k = PAD_RADIUS / (custom.fitRadius || PAD_RADIUS);
+        const m = new THREE_.Mesh(factory._skinGeometry(key, { id, ...custom }), new THREE_.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 }));
+        m.scale.set(k, k, k);
+        const g = new THREE_.Group(); g.add(m); return g;
+      }
+      const [base, rim] = SLOT_PAD_COLORS[id] || SLOT_PAD_COLORS.default;
+      const g = new THREE_.Group();
+      const disc = new THREE_.Mesh(new THREE_.CylinderGeometry(2.5, 2.7, 0.22, 24), new THREE_.MeshStandardMaterial({ color: base, roughness: 0.85 }));
+      disc.position.y = 0.11;
+      const ring = new THREE_.Mesh(new THREE_.RingGeometry(2.45, 2.75, 28), new THREE_.MeshBasicMaterial({ color: rim, side: THREE_.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.24;
+      g.add(disc, ring);
+      return g;
+    }
+    const opt = this._slotSkinOptions(which, aIdx);
+    const bid = opt?.importBuildingId;
+    const bDef = this.ubStateManager?.buildingsData?.buildings?.[bid];
+    if (!bid || !factory?.createBuildingActor) return null;
+    const actor = factory.createBuildingActor(
+      { type: bid, team: 1, x: 0, y: 0, z: 0, level: 1, isCompleted: true, footprintRadiusMeters: Number(bDef?.footprintRadiusMeters) || 5 },
+      { skinId: id }
+    );
+    return actor?.group || actor?.root || (actor?.isObject3D ? actor : null);
+  },
+
+  _skinThumbUrl(which, aIdx, id) {
+    const saved = this._skinThumbRef(which, aIdx, id)?.get();
+    if (saved) return saved;
+    this._skinAutoThumbs = this._skinAutoThumbs || new Map();
+    const key = this._skinThumbKey(which, aIdx, id);
+    if (this._skinAutoThumbs.has(key)) return this._skinAutoThumbs.get(key);
+    let url = '';
+    try {
+      const g = this._buildSkinPreviewObject(which, aIdx, id);
+      if (g) { try { url = renderGearThumbnail(g) || ''; } finally { disposeVisual?.(g); } }
+    } catch (_) { url = ''; }
+    this._skinAutoThumbs.set(key, url);
+    return url;
+  },
+
+  _setSkinCardImage(id, url) {
+    const el = this._galleryHost()?.querySelector?.(`[data-skin-img="${id}"]`);
+    if (!el || !url) return;
+    if (el.tagName === 'IMG') { el.src = url; return; }
+    const img = el.ownerDocument.createElement('img');
+    img.setAttribute('data-skin-img', id);
+    img.className = 'h-full w-full object-contain';
+    img.src = url;
+    el.replaceWith(img);
   },
 
   _skinGalleryHtml() {
     const ref = this._gearGallery.skin;
     const opt = this._slotSkinOptions(ref.which, ref.aIdx);
     if (!opt) return '';
-    const card = (it) => this._galleryCardHtml({
-      id: it.id, label: it.label, on: it.id === opt.cur,
-      pic: it.thumb
-        ? `<img src="${it.thumb}" alt="" class="h-full w-full object-contain" draggable="false">`
-        : `<div class="flex h-full w-full items-center justify-center text-[10px] text-slate-500">${esc(it.label)}</div>`
-    });
+    const card = (it) => {
+      const url = this._skinThumbUrl(ref.which, ref.aIdx, it.id);
+      return this._galleryCardHtml({
+        id: it.id, label: it.label, on: it.id === opt.cur, eye: true, del: Boolean(it.custom),
+        pic: url
+          ? `<img data-skin-img="${esc(it.id)}" src="${url}" alt="" class="h-full w-full object-contain" draggable="false">`
+          : `<div data-skin-img="${esc(it.id)}" class="flex h-full w-full items-center justify-center text-[10px] text-slate-500">${esc(it.label)}</div>`
+      });
+    };
     return this._galleryShellHtml({
       title: opt.title,
       cardsHtml: (opt.none ? this._noneCardHtml(opt.cur === '', opt.none) : '') + opt.items.map(card).join(''),
-      importLabel: opt.importBuildingId ? 'Import skin' : ''
+      importLabel: 'Import skin'
     });
+  },
+
+  /** Eye on a skin card: show that skin alone on the viewport (Capture then saves the picture for it). */
+  _enterViewAloneSkin(id) {
+    const ref = this._gearGallery?.skin;
+    if (!ref) return false;
+    const g = this._buildSkinPreviewObject(ref.which, ref.aIdx, id);
+    return g ? this._showViewAlone(id, g, { which: ref.which, aIdx: ref.aIdx, id }) : false;
+  },
+
+  _deleteSlotSkin(id) {
+    const ref = this._gearGallery?.skin;
+    const opt = ref && this._slotSkinOptions(ref.which, ref.aIdx);
+    if (!opt) return;
+    this._exitViewAlone?.();
+    this._deleteBuildingSkin?.(opt.importBuildingId, id);
+    const slots = this.ubStateManager?.buildingsData?.buildings?.[this.currentUnitId]?.slots;
+    if (ref.which === 'pad' && slots?.slotSkinId === id) { delete slots.slotSkinId; this.ubStateManager?.saveAll?.(); }
+    if (ref.which === 'addon') { const e = slots?.allowed?.[ref.aIdx]; if (e?.skinId === id) { delete e.skinId; this.ubStateManager?.saveAll?.(); } }
+    this._renderGearPanel?.();
   },
 
   _openSkinGallery(which, aIdx = 0) {
@@ -146,9 +265,16 @@ export const studioGearGalleryMethods = {
       const joint = this._gearGallery?.joint;
       if (!joint) return;
       const st = this._impState();
-      st.kind = 'gear';
       const slot = this._slotOf?.(joint);
-      if (slot) st.slot = slot;
+      if (slot === 'hand') {
+        // weapons: straight to the weapon type this joint holds (one-hand, ranged, a future "blue weapons" group...)
+        st.kind = 'weapon';
+        st.target = { joint, label: this._galleryTitle(joint), weaponType: this._handWeaponType?.(joint) || '' };
+      } else {
+        st.kind = 'gear';
+        if (slot) st.slot = slot;
+        st.target = { joint, label: this._galleryTitle(joint) };
+      }
     }
     this._renderImportPanel?.();
     this.inspectorPanel?.switchTab?.('import');
@@ -191,11 +317,18 @@ export const studioGearGalleryMethods = {
     const t = e.target;
     if (t.closest?.('[data-gallery-close]')) { this._closeGearGallery(); return; }
     if (t.closest?.('[data-gallery-import]')) { this._galleryImport(); return; }
+    const del = t.closest?.('[data-gallery-del]');
+    if (del) {
+      e.stopPropagation?.();
+      this._deleteSlotSkin(del.dataset.galleryDel);
+      return;
+    }
     const eye = t.closest?.('[data-gallery-eye]');
     if (eye) {
       e.stopPropagation?.();
       const id = eye.dataset.galleryEye;
       if (this._viewAlone?.id === id) this._exitViewAlone();   // second click on the same eye = back to the unit
+      else if (this._gearGallery?.skin) this._enterViewAloneSkin(id);
       else this._enterViewAlone(id);
       return;
     }
@@ -340,9 +473,13 @@ export const studioGearGalleryMethods = {
   _enterViewAlone(prefabId) {
     const pf = this.unitsData?.prefabs?.[prefabId];
     if (!pf) return false;
-    if (this._viewAlone) this._exitViewAlone();
     const g = this.modelFactory.createPrefab(prefabId, FACTION_TEAM_COLORS[this.currentFaction] || null);
-    if (!g) return false;
+    return g ? this._showViewAlone(prefabId, g, null) : false;
+  },
+
+  /** Show any object alone in the viewport (rotate / zoom). `skin` marks a slot-skin item so Capture saves it there. */
+  _showViewAlone(id, g, skin) {
+    if (this._viewAlone) this._exitViewAlone();
     g.matrixAutoUpdate = true;
     g.position.set(0, 0, 0);
     g.rotation.set(0, 0, 0);
@@ -375,7 +512,7 @@ export const studioGearGalleryMethods = {
       cam.lookAt(orbit.target);
       orbit.update();
     }
-    this._viewAlone = { id: prefabId, group: pivot, item: g, prev };
+    this._viewAlone = { id, group: pivot, item: g, prev, skin };
     this._setViewAloneUi(true);
     return true;
   },
@@ -439,9 +576,15 @@ export const studioGearGalleryMethods = {
     if (!v) return { ok: false };
     const url = this._gearCaptureDataUrl();
     if (!url) { this._toast('Capture failed'); return { ok: false }; }
-    writeGearThumbnail(this.unitsData.prefabs, v.id, url, 'captured');
-    const saved = this._persistGearThumbs([v.id]);
-    this._setGearCardImage(v.id, url);
+    let saved;
+    if (v.skin) {
+      saved = this._skinThumbRef(v.skin.which, v.skin.aIdx, v.skin.id)?.set(url) !== false;
+      this._setSkinCardImage(v.skin.id, url);
+    } else {
+      writeGearThumbnail(this.unitsData.prefabs, v.id, url, 'captured');
+      saved = this._persistGearThumbs([v.id]);
+      this._setGearCardImage(v.id, url);
+    }
     this._setViewAloneUi(true);
     this._toast(saved ? 'Picture captured' : 'Picture captured but could not be saved');
     return { ok: saved, url };
@@ -451,6 +594,14 @@ export const studioGearGalleryMethods = {
   _resetGearPicture() {
     const id = this._viewAlone?.id;
     if (!id) return false;
+    const sk = this._viewAlone.skin;
+    if (sk) {
+      this._skinThumbRef(sk.which, sk.aIdx, sk.id)?.clear();
+      this._skinAutoThumbs?.delete(this._skinThumbKey(sk.which, sk.aIdx, sk.id));
+      this._setSkinCardImage(sk.id, this._skinThumbUrl(sk.which, sk.aIdx, sk.id));
+      this._setViewAloneUi(true);
+      return true;
+    }
     const prefabs = this.unitsData.prefabs;
     clearGearThumbnail(prefabs, id);
     this._persistGearThumbs([id]);

@@ -36,6 +36,7 @@ const GEAR_SLOTS = [
 const DETAIL = {
   unit:       { low: 3000, medium: 6000, high: 10000 },
   gear:       { low: 600,  medium: 1800, high: 4500 },
+  weapon:     { low: 600,  medium: 1800, high: 4500 },
   building:   { low: 4000, medium: 9000, high: 16000 },
   animations: { low: 3000, medium: 6000, high: 10000 }
 };
@@ -53,7 +54,7 @@ export const studioImportMethods = {
     const isBld = this._isBuildingNow();
     if (isBld) {
       this._imp.kind = 'building';
-    } else if (this._imp.kind !== 'unit' && this._imp.kind !== 'gear' && this._imp.kind !== 'animations') {
+    } else if (this._imp.kind !== 'unit' && this._imp.kind !== 'gear' && this._imp.kind !== 'weapon' && this._imp.kind !== 'animations') {
       this._imp.kind = 'unit';
     }
     return this._imp;
@@ -195,6 +196,7 @@ export const studioImportMethods = {
     if (!slots.some((s) => s.slot === st.slot)) st.slot = slots[0]?.slot || 'head';
     const slotDef = GEAR_SLOTS.find((s) => s.slot === st.slot) || GEAR_SLOTS[0];
     const blds = this._buildingIds();
+    if (/^slotpad:/.test(st.buildingId || '') && !blds.includes(st.buildingId)) blds.push(st.buildingId);
     if (!st.buildingId || !blds.includes(st.buildingId)) st.buildingId = blds.includes(curId) ? curId : blds[0] || '';
     const budget = this._budgetFor(st);
 
@@ -202,9 +204,12 @@ export const studioImportMethods = {
     const myUnits = !isBldNow ? Object.entries(data.units || {}).filter(([, u]) => u?.importInfo) : [];
     const myGear = !isBldNow ? Object.entries(data.prefabs || {}).filter(([, p]) => p?.importInfo) : [];
     const row = (label, sub, attr) => `<div class="flex items-center gap-1.5 rounded bg-slate-950/60 border border-slate-800 px-2 py-1"><div class="min-w-0 flex-1"><div class="truncate text-slate-200">${esc(label)}</div><div class="truncate text-[10px] text-slate-500">${esc(sub)}</div></div><button type="button" ${attr} title="Delete imported model" class="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-rose-700 hover:bg-rose-600 text-[11px] font-bold text-white cursor-pointer">✕</button></div>`;
+    const tgt = !isBldNow && (st.kind === 'weapon' || st.kind === 'gear') ? st.target : null;
     const kindTabsHtml = isBldNow
       ? seg('building', 'Import building skin', true)
-      : `${seg('unit', 'Base unit', st.kind === 'unit')}${seg('gear', 'Armour', st.kind === 'gear')}${seg('animations', 'Anims (.fbx/.glb)', st.kind === 'animations')}`;
+      : tgt
+        ? `<div class="flex flex-1 items-center gap-1.5 rounded bg-sky-500/15 border border-sky-500/50 px-2 py-1 text-[11px] text-sky-200"><span class="min-w-0 flex-1 truncate">Importing for: <b>${esc(tgt.label)}</b></span><button type="button" data-imp-clear-target class="rounded px-1.5 text-slate-300 hover:bg-slate-800" title="Show all import types">✕</button></div>`
+        : `${seg('weapon', 'Weapon', st.kind === 'weapon')}${seg('unit', 'Base unit', st.kind === 'unit')}${seg('gear', 'Armour', st.kind === 'gear')}${seg('animations', 'Anims (.fbx/.glb)', st.kind === 'animations')}`;
 
     const canSubmit = Boolean(
       st.file &&
@@ -282,10 +287,20 @@ export const studioImportMethods = {
           ${this._clipMappingRowsHtml(st, inp)}
         ` : ''}
 
+        ${st.kind === 'weapon' ? `
+          <label class="flex flex-col gap-0.5"><span class="text-slate-400">Name</span><input id="imp-name" class="${inp}" placeholder="${esc(st.file ? st.file.name.replace(/\.[^.]+$/, '') : 'e.g. Frost Blade')}" value="${esc(st.name)}" /></label>
+          ${tgt ? `<div class="text-slate-300">Weapon type: <b class="text-sky-300">${esc(tgt.weaponType || 'any')}</b> <span class="text-slate-500">(${esc(tgt.label)})</span></div>`
+            : `<label class="flex flex-col gap-0.5"><span class="text-slate-400">Weapon type</span><select id="imp-wtype" class="${inp}">${this._weaponTypeChoices().map((t) => `<option value="${esc(t.id)}" ${t.id === st.weaponType ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></label>`}
+          <label class="flex flex-col gap-0.5"><span class="text-slate-400">Length in metres (biggest dimension)</span><input id="imp-size" type="number" step="0.05" min="0.1" class="${inp}" placeholder="0.9" value="${esc(st.size)}" /></label>
+          <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-equip" class="accent-sky-400" ${st.equip ? 'checked' : ''} /> <span class="text-slate-300">Put it on the current unit now</span></label>
+          <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-flip" class="accent-sky-400" ${st.flip ? 'checked' : ''} /> <span class="text-slate-300">Turn it 180°</span></label>
+          <div class="text-[10px] text-slate-500">Fine tuning: Gear tab → <b>Fit</b> moves / rotates the weapon in the hand.</div>
+        ` : ''}
+
         ${st.kind === 'gear' ? `
           <label class="flex flex-col gap-0.5"><span class="text-slate-400">Name</span><input id="imp-name" class="${inp}" placeholder="${esc(st.file ? st.file.name.replace(/\.[^.]+$/, '') : 'e.g. Golden Helm')}" value="${esc(st.name)}" /></label>
-          <label class="flex flex-col gap-0.5"><span class="text-slate-400">Where does it go?</span>
-            <select id="imp-slot" class="${inp}">${slots.map((s) => `<option value="${s.slot}" ${s.slot === st.slot ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
+          ${tgt ? `<div class="text-slate-300">Goes on: <b class="text-sky-300">${esc(slotDef.label)}</b></div>` : `<label class="flex flex-col gap-0.5"><span class="text-slate-400">Where does it go?</span>
+            <select id="imp-slot" class="${inp}">${slots.map((s) => `<option value="${s.slot}" ${s.slot === st.slot ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>`}
           ${slotDef.paired ? `<label class="flex flex-col gap-0.5"><span class="text-slate-400">Sides</span>
             <select id="imp-sides" class="${inp}"><option value="both" ${st.sides === 'both' ? 'selected' : ''}>Both (the left one is a mirror copy)</option><option value="R" ${st.sides === 'R' ? 'selected' : ''}>Right only</option><option value="L" ${st.sides === 'L' ? 'selected' : ''}>Left only</option></select></label>` : ''}
           <label class="flex flex-col gap-0.5"><span class="text-slate-400">Size in metres (biggest dimension)</span><input id="imp-size" type="number" step="0.01" min="0.02" class="${inp}" placeholder="${slotDef.size}" value="${esc(st.size)}" /></label>
@@ -296,7 +311,7 @@ export const studioImportMethods = {
 
         ${st.kind === 'building' ? `
           <label class="flex flex-col gap-0.5"><span class="text-slate-400">Which building gets this skin?</span>
-            <select id="imp-building" class="${inp}">${blds.map((b) => `<option value="${esc(b)}" ${b === st.buildingId ? 'selected' : ''}>${esc(this.ubStateManager?.buildingsData?.buildings?.[b]?.name || data.units?.[b]?.displayName || b)}</option>`).join('')}</select></label>
+            <select id="imp-building" class="${inp}">${blds.map((b) => `<option value="${esc(b)}" ${b === st.buildingId ? 'selected' : ''}>${esc(/^slotpad:/.test(b) ? `Slot floor of ${this.ubStateManager?.buildingsData?.buildings?.[b.slice(8)]?.name || b.slice(8)}` : this.ubStateManager?.buildingsData?.buildings?.[b]?.name || data.units?.[b]?.displayName || b)}</option>`).join('')}</select></label>
           <label class="flex flex-col gap-0.5"><span class="text-slate-400">Skin name</span><input id="imp-name" class="${inp}" placeholder="${esc(st.file ? st.file.name.replace(/\.[^.]+$/, '') : 'e.g. Winter Barracks')}" value="${esc(st.name)}" /></label>
           <label class="flex flex-col gap-0.5"><span class="text-slate-400">Scale (1 = fills the building's footprint)</span><input id="imp-scale" type="number" step="0.05" min="0.2" max="3" class="${inp}" value="${esc(st.scale)}" /></label>
           <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-flip" class="accent-sky-400" ${st.flip ? 'checked' : ''} /> <span class="text-slate-300">Turn it 180° (door side)</span></label>
@@ -330,7 +345,9 @@ export const studioImportMethods = {
     const st = this._impState();
     const q = (s) => host.querySelector(s);
     const rerender = () => this._renderImportPanel();
-    host.querySelectorAll('[data-imp-kind]').forEach((b) => b.addEventListener('click', () => { st.kind = b.dataset.impKind; rerender(); }));
+    host.querySelectorAll('[data-imp-kind]').forEach((b) => b.addEventListener('click', () => { st.kind = b.dataset.impKind; st.target = null; rerender(); }));
+    q('[data-imp-clear-target]')?.addEventListener('click', () => { st.target = null; rerender(); });
+    q('#imp-wtype')?.addEventListener('change', (e) => { st.weaponType = e.target.value; });
     host.querySelectorAll('[data-imp-detail]').forEach((b) => b.addEventListener('click', () => { st.detail = b.dataset.impDetail; st.custom = ''; rerender(); }));
     host.querySelectorAll('[data-imp-rig]').forEach((b) => b.addEventListener('click', () => { st.rigMode = b.dataset.impRig; rerender(); }));
     host.querySelectorAll('[data-imp-clip-slot]').forEach((s) => s.addEventListener('change', (e) => {
@@ -402,6 +419,7 @@ export const studioImportMethods = {
       if (st.kind === 'unit') this._importUnit(conv, skinnedConv, animConv, scene, name, budget, rotateYDeg, st);
       else if (st.kind === 'animations') this._importAnimationsOnly(animConv, scene, rotateYDeg, st);
       else if (st.kind === 'gear') this._importGear(conv, scene, name, budget, rotateYDeg, st);
+      else if (st.kind === 'weapon') this._importWeapon(conv, scene, name, budget, rotateYDeg, st);
       else this._importBuildingSkin(conv, scene, name, budget, rotateYDeg, st);
       st.file = null; st.name = ''; st.inspect = null; st.clipMaps = []; st.inspectError = null;
       this._impSceneCache = null;
@@ -593,12 +611,51 @@ export const studioImportMethods = {
     this._toast(`Gear "${name}" → ${slotDef.label}: ${made.map((m) => m.tris.toLocaleString()).join(' + ')} triangles` + (st.equip ? ' · equipped (Gear tab → Fit to adjust)' : ''), 8000);
   },
 
+  _weaponTypeChoices() {
+    const wt = this.unitsData?.weaponTypes || dataRegistry.getWeaponTypesData?.() || {};
+    return Object.entries(wt.types || {}).map(([id, t]) => ({ id, label: t?.label || id }));
+  },
+
+  /** Import a weapon: a hand prefab of the weapon type the character holds (or the one chosen in the panel). */
+  _importWeapon(conv, scene, name, budget, rotateYDeg, st) {
+    const data = this.unitsData;
+    const size = Number(st.size) > 0 ? Number(st.size) : 0.9;
+    const unit = data.units[this.currentUnitId];
+    const race = unit?.race || this.currentFaction;
+    const joint = st.target?.joint || 'weapon_socket_R';
+    const weaponType = st.target?.weaponType || st.weaponType || '';
+    this._beginEdit('import-weapon');
+    data.prefabs = data.prefabs || {};
+    const mesh = conv.buildStaticMeshFromScene(scene, {
+      rotateYDeg, budget, smoothNormals: true,
+      fit: { mode: 'size', size, anchor: 'center', offset: [0, 0, 0] }
+    });
+    const id = this._uniqueId(`imp_${slug(name)}`, data.prefabs);
+    data.prefabs[id] = {
+      id, name, type: 'procedural_3d', gltfUrl: null, race, slot: 'hand', defaultSocket: joint,
+      ...(weaponType ? { weaponType } : {}),
+      gripOffset: [0, 0, 0], gripRotation: [0, 0, 0],
+      parts: [{
+        name: `${slug(name)}_mesh`, shape: 'mesh', pos: [0, 0, 0], vertices: mesh.vertices, faces: mesh.faces, colors: mesh.colors,
+        ...(mesh.normals ? { smooth: true, normals: mesh.normals } : {}), color: '#ffffff', metalness: 0.4, roughness: 0.5
+      }],
+      importInfo: { source: st.file.name, originalTriangles: mesh.info.originalTriangles, triangles: mesh.info.triangles }
+    };
+    if (st.equip) {
+      this._eq(true)[joint] = { prefab: id, gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] };
+      this._restowAll();
+    }
+    this._spawnStudioUnit();
+    this._toast(`Weapon "${name}"${weaponType ? ` (${weaponType})` : ''}: ${mesh.info.triangles.toLocaleString()} triangles` + (st.equip ? ' · equipped (Gear tab → Fit to adjust)' : ''), 8000);
+  },
+
   _importBuildingSkin(conv, scene, name, budget, rotateYDeg, st) {
     const data = this.unitsData;
     const bid = st.buildingId;
     if (!bid) throw new Error('Choose which building gets the skin.');
     const bDef = this.ubStateManager?.buildingsData?.buildings?.[bid] || {};
-    const radius = Number(bDef.footprintRadiusMeters) || 5;
+    const padHost = /^slotpad:(.+)$/.exec(bid)?.[1] || '';   // a floor skin for the slots of a host building
+    const radius = Number(bDef.footprintRadiusMeters) || (padHost ? 2.6 : 5);
     const mesh = conv.buildStaticMeshFromScene(scene, {
       rotateYDeg, budget, smoothNormals: false,
       fit: { mode: 'footprint', radius, anchor: 'base', scale: Number(st.scale) > 0 ? Number(st.scale) : 1 }
@@ -613,10 +670,18 @@ export const studioImportMethods = {
       importInfo: { source: st.file.name, originalTriangles: mesh.info.originalTriangles, triangles: mesh.info.triangles, size: mesh.info.size }
     };
     entry.active = sid;
-    this._lastBuildingId = bid;
+    if (!padHost) this._lastBuildingId = bid;
     const saveRes = dataRegistry.saveBuildingSkin(bid, entry);
     if (!saveRes.ok) {
       this._toast(`Could not save skins (${saveRes.error})`, 6000);
+      return;
+    }
+    if (padHost) {
+      const hostSlots = this.ubStateManager?.buildingsData?.buildings?.[padHost]?.slots;
+      if (hostSlots && !Array.isArray(hostSlots)) hostSlots.slotSkinId = sid;
+      this.ubStateManager?.saveAll?.();
+      this._renderGearPanel?.();
+      this._toast(`Floor skin "${name}" added to the slots of ${padHost} and selected.`, 8000);
       return;
     }
     this.ubStateManager?.saveAll?.();
@@ -748,19 +813,19 @@ export const studioImportMethods = {
     const entry = dataRegistry.getBuildingSkin(bid);
     const active = entry?.active || 'default';
     const sq = (id, label, inner, on, del) => `<div class="relative group">
-      <button type="button" data-skin-pick="${esc(id)}" title="${esc(label)}" class="relative w-full aspect-square rounded-lg overflow-hidden border-2 ${on ? 'border-emerald-400 ring-2 ring-emerald-400/40' : 'border-slate-700 hover:border-slate-400'} bg-slate-950 flex flex-col cursor-pointer">
+      <button type="button" data-skin-pick="${esc(id)}" title="${esc(label)}" style="aspect-ratio:1/1" class="relative w-full min-w-0 aspect-square rounded-lg overflow-hidden border-2 ${on ? 'border-emerald-400 ring-2 ring-emerald-400/40' : 'border-slate-700 hover:border-slate-400'} bg-slate-950 flex flex-col cursor-pointer">
         ${on ? `<span data-skin-check="true" class="pointer-events-none absolute top-1 left-1 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 text-slate-950 text-[11px] font-black shadow ring-2 ring-slate-950">✓</span>` : ''}
-        <div class="flex-1 min-h-0 w-full flex items-center justify-center">${inner}</div>
+        <div class="relative flex-1 min-h-0 w-full overflow-hidden flex items-center justify-center">${inner}</div>
         <div class="truncate px-1 py-0.5 text-[10px] ${on ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-200'}">${esc(label)}</div>
       </button>${del ? `<button type="button" data-skin-del="${esc(id)}" title="Delete this skin" class="absolute top-0.5 right-0.5 z-20 flex h-5 w-5 items-center justify-center rounded bg-rose-700 hover:bg-rose-600 text-white text-[11px] font-bold shadow cursor-pointer">✕</button>` : ''}</div>`;
     const cells = [sq('default', 'Default', '<span class="text-3xl">🏰</span>', active === 'default', false)];
     for (const [sid, it] of Object.entries(entry?.items || {})) {
       const t = this._skinThumb(it);
-      cells.push(sq(sid, it.name || sid, t ? `<img src="${t}" class="h-full w-full object-contain" alt="" />` : '<span class="text-2xl">🏠</span>', active === sid, true));
+      cells.push(sq(sid, it.name || sid, t ? `<img src="${t}" class="absolute inset-0 h-full w-full object-contain" alt="" />` : '<span class="text-2xl">🏠</span>', active === sid, true));
     }
     return `<div class="flex flex-col gap-1">
       <div class="flex items-center justify-between"><span class="text-[10.5px] text-sky-300 font-bold">Skins (${cells.length})</span><button type="button" id="skin-import" class="rounded bg-sky-600 hover:bg-sky-500 px-2 py-0.5 text-[10px] font-bold text-slate-950">+ Import skin</button></div>
-      <div class="grid grid-cols-3 gap-1.5 max-h-52 overflow-y-auto pr-1">${cells.join('')}</div>
+      <div class="grid grid-cols-3 gap-1.5 max-h-52 overflow-y-auto pr-1" style="grid-template-columns:repeat(3,minmax(0,1fr))">${cells.join('')}</div>
     </div>`;
   },
 

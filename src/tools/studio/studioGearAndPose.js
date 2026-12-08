@@ -108,6 +108,16 @@ const CHIP = {
 };
 
 
+/** Weapon type held on a hand joint of an equipment map ('' when nothing / unknown). */
+function handWeaponTypeOf(unitsData, eq, joint) {
+  const entry = eq?.[joint];
+  if (!entry) return '';
+  const wtData = unitsData?.weaponTypes || dataRegistry.getWeaponTypesData();
+  if (entry.weaponType) return resolveWeaponTypeId(entry.weaponType, wtData) || '';
+  const pf = entry.prefab && unitsData?.prefabs?.[entry.prefab];
+  return pf ? weaponTypeOf(pf, wtData) || '' : '';
+}
+
 export const studioGearAndPoseMethods = {
   _renderRigPanel() {
     const mount = this.rootContainer?.querySelector('#st-rig-mount');
@@ -1438,6 +1448,9 @@ export const studioGearAndPoseMethods = {
   },
 
   /** The kind of slot an item fits: its own `slot`, or `hand` for weapons / shields (prefabs made for a weapon socket). */
+  /** Weapon type the character currently holds on a hand joint ('' when none). */
+  _handWeaponType(joint) { return handWeaponTypeOf(this.unitsData, this._eq(), joint); },
+
   _prefabSlot(def) { return def?.slot || (String(def?.defaultSocket || '').startsWith('weapon_socket') ? 'hand' : null); },
 
   _hasBowEquipped() {
@@ -1889,13 +1902,7 @@ export const studioGearAndPoseMethods = {
     const activeRace = unitDefNow?.race || this.currentFaction;
     const sideSuffix = (name) => /_(FL|FR|BL|BR|R|L)$/.exec(String(name || ""))?.[1] || "";
     const wtData = this.unitsData?.weaponTypes || dataRegistry.getWeaponTypesData();
-    const assignedHandType = (joint) => {
-      const entry = eq[joint];
-      if (!entry) return "";
-      if (entry.weaponType) return resolveWeaponTypeId(entry.weaponType, wtData) || "";
-      if (entry.prefab && prefabs[entry.prefab]) return weaponTypeOf(prefabs[entry.prefab], wtData) || "";
-      return "";
-    };
+    const assignedHandType = (joint) => handWeaponTypeOf(this.unitsData, eq, joint);
 
     const items = (slot, joint) => {
       const jSide = sideSuffix(joint);

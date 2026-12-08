@@ -215,13 +215,16 @@ describe('slot skins use the same gallery panel', () => {
     return { ctx, host, bDefs };
   }
 
-  it('pad skin: cards with the current one highlighted, pick saves slotSkinId, no import button', () => {
+  it('pad skin: cards with the current one highlighted, pick saves slotSkinId, Import skin adds floor skins', () => {
     dataRegistry.resetToDefaults();
     const { ctx, bDefs } = skinCtx();
     ctx._openSkinGallery('pad');
     let html = ctx._gearGalleryHtml();
     assert.match(html, /data-gallery-card="stone_pad"/);
-    assert.doesNotMatch(html, /data-gallery-import/, 'pad skins are built in, nothing to import');
+    assert.match(html, /data-gallery-import[^>]*>Import skin</, 'built-in pad skins can be extended with imported ones');
+    assert.equal((html.match(/data-gallery-eye=/g) || []).length, 5, 'every skin card has an eye');
+    ctx._galleryImport();
+    assert.equal(ctx._imp.buildingId, 'slotpad:citadel', 'pad skins are stored as a generic skin list of the host');
     ctx._pickSkinFromGallery('stone_pad');
     assert.equal(bDefs.citadel.slots.slotSkinId, 'stone_pad');
     ctx._pickSkinFromGallery('default');
@@ -246,10 +249,37 @@ describe('slot skins use the same gallery panel', () => {
     assert.equal(bDefs.citadel.slots.allowed[0].skinId, undefined);
   });
 
-  it('weapon/armor panels get the same Import button at the top', () => {
+  it('weapon/armor panels get the same Import button at the top, aimed at what the character holds', () => {
     dataRegistry.resetToDefaults();
     const { ctx } = makeCtx(['sword']);
     ctx._openGearGallery('weapon_socket_R');
     assert.match(ctx._gearGalleryHtml(), /data-gallery-import[^>]*>Import</);
+    ctx._impState = () => (ctx._imp = ctx._imp || {});
+    ctx._renderImportPanel = () => {};
+    ctx._galleryTitle = () => 'Weapon R';
+    ctx._handWeaponType = (j) => (j === 'weapon_socket_R' ? 'melee_long_one_hand' : '');
+    ctx._galleryImport();
+    assert.equal(ctx._imp.kind, 'weapon');
+    assert.deepEqual(ctx._imp.target, { joint: 'weapon_socket_R', label: 'Weapon R', weaponType: 'melee_long_one_hand' });
+    ctx._slotOf = () => 'head';
+    ctx._openGearGallery('head');
+    ctx._galleryImport();
+    assert.equal(ctx._imp.kind, 'gear');
+    assert.equal(ctx._imp.slot, 'head');
+    assert.equal(ctx._imp.target.joint, 'head');
+  });
+
+  it('captured skin pictures are stored with the skin (add-on item, built-in look, pad)', () => {
+    dataRegistry.resetToDefaults();
+    const { ctx } = skinCtx();
+    const png2 = png('captured');
+    for (const [which, aIdx, id] of [['addon', 0, 'default'], ['pad', 0, 'stone_pad']]) {
+      const ref = ctx._skinThumbRef(which, aIdx, id);
+      assert.equal(ref.get(), '');
+      assert.equal(ref.set(png2), true);
+      assert.equal(ctx._skinThumbRef(which, aIdx, id).get(), png2);
+      ctx._skinThumbRef(which, aIdx, id).clear();
+      assert.equal(ctx._skinThumbRef(which, aIdx, id).get(), '');
+    }
   });
 });
