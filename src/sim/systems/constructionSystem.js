@@ -1396,6 +1396,15 @@ export class ConstructionSystem {
       );
       if (!win.ok) return null;
 
+      // "N segments of at least level L": every replaced piece must reach the entry's minSegmentLevel.
+      const minSegLv = Math.max(1, allowedEntry.minSegmentLevel | 0 || 1);
+      if (minSegLv > 1) {
+        for (let i = 0; i < win.slots.length; i++) {
+          const piece = this.buildings.get(win.slots[i].entityBuildingId | 0);
+          if (!piece || (piece.level || 1) < minSegLv) return null;
+        }
+      }
+
       if (!instantComplete) {
         const paid = this.economySystem.spendResources(t, targetDef.cost, 'building');
         if (!paid) return null;
@@ -1493,6 +1502,53 @@ export class ConstructionSystem {
         slotIndex: idx
       },
       skinId: resolvedSkinId,
+      gameState
+    });
+  }
+
+  /**
+   * Replaces a finished base building with a partial building of kind 'building' (e.g. a watchtower turned into
+   * a variant). The partial id must be listed in the base's `partialBases`; the partial's building def may demand
+   * a minimum base level (`minBaseLevel`). Like slot replacement, the old building is removed with ZERO refund,
+   * after every check and the payment succeeded. Bases that anchor a linear span are refused (their span would
+   * lose an anchor).
+   */
+  replaceBuilding({
+    team = 1,
+    hostBuildingId,
+    partialId,
+    workerCompanyIds = [],
+    queueBuild = false,
+    instantComplete = false,
+    bypassRequirements = false,
+    gameState = null
+  }) {
+    const t = team | 0;
+    const host = this.buildings.get(hostBuildingId | 0);
+    if (!this._isBuildingActive(host) || !host.isCompleted || host.team !== t) return null;
+    if (host.spanMeta) return null;
+
+    const hostDef = this.buildingDefs?.[host.type];
+    const structDef = this.linearStructureDefs?.[partialId];
+    const targetDef = this.buildingDefs?.[partialId];
+    if (!hostDef || !structDef || structDef.kind !== 'building' || !targetDef) return null;
+    if (!canBeBaseOf(hostDef, partialId)) return null;
+    if ((host.level || 1) < Math.max(1, targetDef.minBaseLevel | 0 || 1)) return null;
+
+    if (!bypassRequirements && unmetRequirements(targetDef, this.buildings.values(), t, this.buildingDefs).length > 0) return null;
+    if (!instantComplete && !this.economySystem.canAfford(t, targetDef.cost, 'building')) return null;
+    if (!instantComplete && !this.economySystem.spendResources(t, targetDef.cost, 'building')) return null;
+
+    const pos = { xFx: host.xFx, zFx: host.zFx, facingDir: host.facingDir };
+    this._destroyReplacedSlotOccupant(host, gameState);
+    return this.createBuilding({
+      type: partialId,
+      team: t,
+      ...pos,
+      workerCompanyIds,
+      queueBuild,
+      instantComplete,
+      bypassValidation: true,
       gameState
     });
   }

@@ -88,6 +88,10 @@ export function normalizeSlotAllowedEntry(entry) {
     const segs = Math.round(Number(entry.occupiesSegments));
     if (Number.isFinite(segs) && segs >= 1) out.occupiesSegments = segs;
   }
+  if (entry.minSegmentLevel !== undefined && entry.minSegmentLevel !== null) {
+    const lv = Math.round(Number(entry.minSegmentLevel));
+    if (Number.isFinite(lv) && lv > 1) out.minSegmentLevel = lv;
+  }
   return out;
 }
 

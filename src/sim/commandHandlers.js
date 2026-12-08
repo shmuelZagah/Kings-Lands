@@ -568,6 +568,20 @@ export function processSimCommands(gameState, commands) {
         instantComplete: Boolean(payload.instantComplete),
         gameState
       });
+    } else if (type === CommandTypes.REPLACE_BUILDING) {
+      const repTeam = (payload.team | 0) || 1;
+      const repDef = gameState.constructionSystem.buildingDefs?.[payload.partialId];
+      const repWorkers = pickBuilders(gameState, repTeam, payload.workerCompanyIds, repDef?.buildRequirements, Boolean(payload.autoPickWorker));
+      if (repWorkers === null) continue;
+      gameState.constructionSystem.replaceBuilding({
+        team: repTeam,
+        hostBuildingId: payload.hostBuildingId | 0,
+        partialId: payload.partialId,
+        workerCompanyIds: repWorkers,
+        queueBuild: Boolean(payload.queue),
+        instantComplete: Boolean(payload.instantComplete),
+        gameState
+      });
     } else if (type === CommandTypes.ASSIGN_BUILDERS) {
       gameState.constructionSystem.assignWorkerCompaniesToBuilding(
         payload.workerCompanyIds || [],

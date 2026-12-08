@@ -322,7 +322,7 @@ export class BuildingRadialMenu {
         ? (OPTION_SVG_ICONS[item.occ.unitType] || OPTION_SVG_ICONS.swordsman)
         : OPTION_SVG_ICONS.empty_slot;
     }
-    if (item.isLinearBuildBtn) {
+    if (item.isLinearBuildBtn || item.isReplaceBtn) {
       const segDef = this.buildingDefs?.[item.segmentBuildingId];
       if (isIconData(segDef?.icon)) {
         return `<div class="pointer-events-none h-[36px] w-[36px] overflow-hidden rounded-full"><img src="${segDef.icon}" alt="" class="pointer-events-none h-full w-full object-cover" /></div>`;
@@ -1024,6 +1024,33 @@ export class BuildingRadialMenu {
         const pid = partialIds[p];
         const st = this.linearStructureDefs?.[pid];
         if (!st) continue;
+        if (st.kind === 'building') {
+          // A building-kind partial REPLACES this building (no stretching, no anchors).
+          const repDef = this.buildingDefs?.[pid];
+          if (!repDef) continue;
+          const needLv = Math.max(1, repDef.minBaseLevel | 0 || 1);
+          const lockedByLevel = (primaryBld.level || 1) < needLv;
+          const repCost = repDef.cost || {};
+          items.push({
+            id: `replace:${pid}`,
+            replacePartialId: pid,
+            segmentBuildingId: pid,
+            name: lockedByLevel ? `${repDef.name || pid} (Lv.${needLv})` : `${repDef.name || pid}`,
+            costText: this._formatCostText(repCost),
+            costHtml: lockedByLevel ? null : this._costHtml(repCost, eco, false, Math.round((repDef.buildTimeTicks || 600) / 20)),
+            desc: lockedByLevel
+              ? `Requires this building at level ${needLv}.`
+              : `Replace this ${def.name || primaryBld.type} with ${repDef.name || pid} (the current building is lost, no refund).`,
+            isReplaceBtn: true,
+            isUpgrade: true,
+            isLockedByLevel: lockedByLevel,
+            canAfford: !lockedByLevel && this._canAffordCost(repCost, eco),
+            count: 0,
+            isActiveProduction: false,
+            progressPermille: 0
+          });
+          continue;
+        }
         const segDef = this.buildingDefs?.[st.segmentBuildingId];
         const { cost, buildTimeTicks } = resolvePieceCostAndTime(st, segDef);
         const canAfford = this._canAffordCost(cost, eco);

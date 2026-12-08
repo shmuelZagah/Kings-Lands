@@ -522,6 +522,20 @@ export const buildingRadialRendererMethods = {
           if (this.synthAudio) this.synthAudio.playFocusWhoosh();
           return;
         }
+        if (item.isReplaceBtn) {
+          if (!item.canAfford) return;
+          this.commandBus.issue(CommandTypes.REPLACE_BUILDING, {
+            team: currentSelectedBlds[0].team,
+            hostBuildingId: currentSelectedBlds[0].id,
+            partialId: item.replacePartialId,
+            autoPickWorker: true
+          });
+          this.tooltipEl?.classList.add('hidden');
+          this._lastRenderedKey = '';
+          if (this.synthAudio) this.synthAudio.playHornAlert();
+          this.update();
+          return;
+        }
         if (item.isLinearBuildBtn) {
           if (!item.canAfford) return;
           this.tooltipEl?.classList.add('hidden');

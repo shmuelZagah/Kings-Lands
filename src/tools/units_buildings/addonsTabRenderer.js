@@ -108,6 +108,11 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
                       <span class="text-[10px] font-semibold text-slate-400 shrink-0">Segments</span>
                       <input type="number" min="1" max="6" step="1" data-addon-allowed-segs="${sIdx}:${aIdx}" value="${Math.max(1, (entry.occupiesSegments | 0) || 1)}"
                         class="w-20 rounded bg-slate-950 border border-slate-700 focus:border-amber-400 px-2 py-1 text-[11px] font-bold text-slate-100 mono outline-none" />
+                    </label>
+                    <label class="flex items-center justify-between gap-2" data-tip="Every replaced segment must be at least this level (1 = any). Example: Segments 2 + Min level 2 = needs 2 segments of level 2 or higher.">
+                      <span class="text-[10px] font-semibold text-slate-400 shrink-0">Min segment level</span>
+                      <input type="number" min="1" max="10" step="1" data-addon-allowed-minlv="${sIdx}:${aIdx}" value="${Math.max(1, (entry.minSegmentLevel | 0) || 1)}"
+                        class="w-20 rounded bg-slate-950 border border-slate-700 focus:border-amber-400 px-2 py-1 text-[11px] font-bold text-slate-100 mono outline-none" />
                     </label>`
                         : ''
                     }

@@ -2222,6 +2222,20 @@ export class UnitsBuildingsLabApp {
       });
     });
 
+    rightEl?.querySelectorAll('[data-addon-allowed-minlv]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const [, aIdxStr] = inp.getAttribute('data-addon-allowed-minlv').split(':');
+        const bDef = this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
+        const entry = !Array.isArray(bDef?.slots) ? bDef?.slots?.allowed?.[Number(aIdxStr)] : null;
+        if (!entry) return;
+        const v = Math.max(1, Math.min(10, Math.round(Number(inp.value) || 1)));
+        if (v > 1) entry.minSegmentLevel = v;
+        else delete entry.minSegmentLevel;
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
     const getBDef = () => this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
     const fpSt = this.fpState || (this.fpState = { selectedFirePointId: null });
     const rulesUi = fpSt.rules || (fpSt.rules = { reqIdx: 0 });
@@ -2539,6 +2553,19 @@ export class UnitsBuildingsLabApp {
         this.stateManager.saveAll();
         this._renderWorkspace({ preserveCamera: true });
       });
+    });
+
+    // Building-kind partial: the base building must be at least this level before it can be replaced by this one.
+    rightEl?.querySelector('#ub-ls-min-base-level')?.addEventListener('change', (e) => {
+      const st = getSt();
+      const bDef = st && this.stateManager.buildingsData?.buildings?.[st.id];
+      if (!st || !bDef) return;
+      const v = Math.max(1, Math.min(10, Math.round(Number(e.target.value) || 1)));
+      for (const d of [bDef, st.buildingDef]) {
+        if (!d) continue;
+        if (v > 1) d.minBaseLevel = v; else delete d.minBaseLevel;
+      }
+      this.stateManager.saveAll();
     });
 
     rightEl?.querySelectorAll('[data-ls-opt-num]').forEach((inp) => {
