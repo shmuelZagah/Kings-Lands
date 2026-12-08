@@ -10,6 +10,7 @@ import { dataRegistry } from '../../src/data/dataRegistry.js';
 import { StudioStateManager } from '../../src/tools/studio/studioStateManager.js';
 import { UnitsBuildingsStateManager } from '../../src/tools/units_buildings/unitsBuildingsStateManager.js';
 import { renderWeaponsRightInspectorHtml } from '../../src/tools/units_buildings/weaponsTabRenderer.js';
+import { studioImportMethods } from '../../src/tools/studio/studioImport.js';
 import { studioGearGalleryMethods } from '../../src/tools/studio/studioGearGallery.js';
 import { getGearThumbnail, readGearThumbnail, gearThumbnailSource } from '../../src/tools/studio/gearThumbnails.js';
 
@@ -281,5 +282,23 @@ describe('slot skins use the same gallery panel', () => {
       ctx._skinThumbRef(which, aIdx, id).clear();
       assert.equal(ctx._skinThumbRef(which, aIdx, id).get(), '');
     }
+  });
+
+  it('budget follows the file (capped), presets and custom still work', () => {
+    const { ctx } = makeCtx([]);
+    ctx._budgetFor = studioImportMethods._budgetFor;
+    assert.equal(ctx._budgetFor({ kind: 'gear', detail: 'original', custom: '', inspect: { originalTris: 12345 } }), 12345);
+    assert.equal(ctx._budgetFor({ kind: 'gear', detail: 'original', custom: '', inspect: { originalTris: 9e6 } }), 200000);
+    assert.equal(ctx._budgetFor({ kind: 'gear', detail: 'original', custom: '', inspect: null }), 200000);
+    assert.equal(ctx._budgetFor({ kind: 'gear', detail: 'original', custom: '3000' }), 3000, 'a typed custom value wins');
+    assert.ok(ctx._budgetFor({ kind: 'gear', detail: 'low', custom: '' }) < 12345);
+  });
+
+  it('a skin imported from a slot panel is selected for that slot', () => {
+    dataRegistry.resetToDefaults();
+    const { ctx } = skinCtx();
+    ctx._openSkinGallery('addon', 0);
+    ctx._galleryImport();
+    assert.deepEqual(ctx._imp.slotTarget, { hostId: 'citadel', which: 'addon', aIdx: 0 });
   });
 });

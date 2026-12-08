@@ -33,6 +33,9 @@ const GEAR_SLOTS = [
 ];
 
 /** Detail kits = triangle budgets. Lower LODs of a unit are made automatically (30 % and 8 %). */
+/** Largest model kept when "Original" is chosen (storage and speed safety). */
+const ORIGINAL_TRI_CAP = 200000;
+
 const DETAIL = {
   unit:       { low: 3000, medium: 6000, high: 10000 },
   gear:       { low: 600,  medium: 1800, high: 4500 },
@@ -71,6 +74,8 @@ export const studioImportMethods = {
   },
 
   _budgetFor(st) {
+    // Original = keep the file's own polygon count (the importer only ever reduces, so a budget at/above it changes nothing)
+    if (st.detail === 'original' && !Number(st.custom)) return Math.min(ORIGINAL_TRI_CAP, Math.max(200, st.inspect?.originalTris || ORIGINAL_TRI_CAP));
     const custom = Number(st.custom);
     if (custom >= 200) return Math.min(40000, Math.round(custom));
     const bucket = DETAIL[st.kind] || DETAIL.unit;
@@ -321,11 +326,12 @@ export const studioImportMethods = {
         ${st.kind !== 'animations' ? `
           <div class="rounded-lg border border-slate-700 bg-slate-950/50 p-2 flex flex-col gap-1.5">
             <div class="font-bold text-amber-300">Detail kit <span class="font-normal text-slate-500">(polygon budget)</span></div>
-            <div class="flex gap-1">${['low', 'medium', 'high'].map((d) => `<button type="button" data-imp-detail="${d}" class="flex-1 rounded px-1 py-1 text-[11px] font-bold ${!st.custom && st.detail === d ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700'}">${d[0].toUpperCase() + d.slice(1)} · ${(DETAIL[st.kind] || DETAIL.unit)[d].toLocaleString()}</button>`).join('')}</div>
+            <div class="flex gap-1">${['original', 'low', 'medium', 'high'].map((d) => `<button type="button" data-imp-detail="${d}" class="flex-1 rounded px-1 py-1 text-[11px] font-bold ${!st.custom && st.detail === d ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700'}">${d === 'original' ? 'Original' : `${d[0].toUpperCase() + d.slice(1)} · ${(DETAIL[st.kind] || DETAIL.unit)[d].toLocaleString()}`}</button>`).join('')}</div>
             <label class="flex items-center gap-1.5"><span class="text-slate-400 shrink-0">Custom triangles</span><input id="imp-custom" type="number" min="200" step="100" class="${inp}" placeholder="auto" value="${esc(st.custom)}" /></label>
             <div class="text-[10px] text-slate-500">${st.kind === 'unit'
               ? `Full detail <b class="text-slate-300">${budget.toLocaleString()}</b> triangles for close zoom; the game switches by itself to ${Math.round(budget * 0.3).toLocaleString()} (normal zoom) and ${Math.round(budget * 0.08).toLocaleString()} (far).`
-              : `Reduced automatically to about <b class="text-slate-300">${budget.toLocaleString()}</b> triangles.`}</div>
+              : `Reduced automatically to about <b class="text-slate-300">${budget.toLocaleString()}</b> triangles.`}
+              ${st.detail === 'original' && !st.custom ? `<br>Original keeps the file's own polygons${st.inspect?.originalTris ? ` (${st.inspect.originalTris.toLocaleString()})` : ''}, up to ${ORIGINAL_TRI_CAP.toLocaleString()}. Heavy models make the project file big.` : ''}</div>
           </div>
         ` : ''}
 
@@ -669,19 +675,26 @@ export const studioImportMethods = {
       name, fitRadius: radius, mesh: { vertices: mesh.vertices, faces: mesh.faces, colors: mesh.colors },
       importInfo: { source: st.file.name, originalTriangles: mesh.info.originalTriangles, triangles: mesh.info.triangles, size: mesh.info.size }
     };
-    entry.active = sid;
-    if (!padHost) this._lastBuildingId = bid;
+    const slotT = st.slotTarget || (padHost ? { hostId: padHost, which: 'pad', aIdx: 0 } : null);   // imported from a slot-skin panel
+    if (!slotT) { entry.active = sid; this._lastBuildingId = bid; }
     const saveRes = dataRegistry.saveBuildingSkin(bid, entry);
     if (!saveRes.ok) {
       this._toast(`Could not save skins (${saveRes.error})`, 6000);
       return;
     }
-    if (padHost) {
-      const hostSlots = this.ubStateManager?.buildingsData?.buildings?.[padHost]?.slots;
-      if (hostSlots && !Array.isArray(hostSlots)) hostSlots.slotSkinId = sid;
+    if (slotT) {
+      // stay on the host building and select the new skin for that slot, like picking it from the panel
+      const hostSlots = this.ubStateManager?.buildingsData?.buildings?.[slotT.hostId]?.slots;
+      if (hostSlots && !Array.isArray(hostSlots)) {
+        if (slotT.which === 'pad') hostSlots.slotSkinId = sid;
+        else if (hostSlots.allowed?.[slotT.aIdx]) hostSlots.allowed[slotT.aIdx].skinId = sid;
+      }
+      st.slotTarget = null;
       this.ubStateManager?.saveAll?.();
       this._renderGearPanel?.();
-      this._toast(`Floor skin "${name}" added to the slots of ${padHost} and selected.`, 8000);
+      this._renderGearGallery?.();
+      this.inspectorPanel?.switchTab?.('gear');
+      this._toast(`Skin "${name}" added to the slots of ${slotT.hostId} and selected.`, 8000);
       return;
     }
     this.ubStateManager?.saveAll?.();
@@ -848,7 +861,7 @@ export const studioImportMethods = {
     });
     host.querySelectorAll('[data-skin-del]').forEach((b) => b.addEventListener('click', (ev) => { ev.stopPropagation(); this._deleteBuildingSkin(bid, b.dataset.skinDel); }));
     host.querySelector('#skin-import')?.addEventListener('click', () => {
-      this._impState().kind = 'building'; this._imp.buildingId = bid;
+      this._impState().kind = 'building'; this._imp.buildingId = bid; this._imp.slotTarget = null;
       this._renderImportPanel();
       this.inspectorPanel.switchTab('import');
     });

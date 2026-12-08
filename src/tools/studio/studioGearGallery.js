@@ -249,8 +249,11 @@ export const studioGearGalleryMethods = {
       if (!entry) return;
       if (id) entry.skinId = id; else delete entry.skinId;
     }
-    this.ubStateManager?.saveAll?.();
-    this._renderGearPanel?.();   // refreshes the button label and re-renders this panel
+    const res = this.ubStateManager?.saveAll?.();
+    if (res && res.ok === false) { this._toast?.(`Could not save (${res.error || 'validation failed'})`, 5000); }
+    else this._toast?.('Skin selected');
+    this._renderGearPanel?.();      // refreshes the button labels
+    this._renderGearGallery?.();    // buildings return early from the gear panel, so redraw the open panel (green mark)
   },
 
   /** The gallery's Import button: gear opens the Import tab on the joint's slot kind; skins open it for the add-on building. */
@@ -261,10 +264,12 @@ export const studioGearGalleryMethods = {
       if (!opt?.importBuildingId) return;
       this._impState().kind = 'building';
       this._imp.buildingId = opt.importBuildingId;
+      this._imp.slotTarget = { hostId: this.currentUnitId, which: ref.which, aIdx: ref.aIdx | 0 };
     } else {
       const joint = this._gearGallery?.joint;
       if (!joint) return;
       const st = this._impState();
+      st.slotTarget = null;
       const slot = this._slotOf?.(joint);
       if (slot === 'hand') {
         // weapons: straight to the weapon type this joint holds (one-hand, ranged, a future "blue weapons" group...)
