@@ -16,7 +16,7 @@ import { renderLinearStructuresRightInspectorHtml } from '../../src/tools/units_
 import { renderAddonsRightInspectorHtml } from '../../src/tools/units_buildings/addonsTabRenderer.js';
 
 const PARTIAL_SEGMENTS = ['fence_segment', 'wall_segment', 'bridge_segment'];
-const PARTIAL_BUILDINGS = ['wall_gate', 'wall_tower', 'stairs_tower', 'bridge_pillar'];
+const PARTIAL_BUILDINGS = ['wall_gate', 'wall_tower'];
 
 test('P2 migration: partial-only buildings moved out of buildings.json into linearStructures.json and projected at runtime', () => {
   const bldDisk = JSON.parse(fs.readFileSync(path.resolve('src/data/shared/buildings.json'), 'utf8'));

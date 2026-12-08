@@ -14,8 +14,8 @@
  *    - `dataRegistry.getBuildings().buildings` (and `assembleBundle`) ALWAYS contains every
  *      partial's building entry by id (`wall_segment`, `wall_gate`, `bridge_pillar`, ...) with
  *      `partialOnly: true` so sim/render/saves work unchanged.
- *    - General Buildings tab filters out entries where `partialOnly === true`. The Worker Build Bar does too,
- *      EXCEPT those with `workerBuildable: true` (the pieces workers place directly: stairs tower, bridge pillar...).
+ *    - General Buildings tab filters out entries where `partialOnly === true`. The Worker Build Bar does too
+ *      (workers see every non-partial building they have the build traits for: stairs tower, bridge pillar, guard tower...).
  *    - A partial building has no cost / build time / requirement overrides: it uses its own building's values.
  * 3. "Build on myself" (`bDef.partialBases` = array of partial ids):
  *    - If `partial.kind === 'segment'`: player stretches it from the base building and chooses count.

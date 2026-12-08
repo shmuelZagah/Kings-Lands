@@ -353,7 +353,7 @@ test('Task 6 WorkerBuildChainMenu: lists all buildings allowed by build traits e
     assert.equal(chain.chainButtons.has(id), false, `${id} is built on another building, so workers never see it`);
   }
   for (const id of ['stairs_tower', 'bridge_pillar']) {
-    assert.equal(chain.chainButtons.has(id), true, `${id} is a start piece placed directly by workers (workerBuildable)`);
+    assert.equal(chain.chainButtons.has(id), true, `${id} is a normal building workers can place (they have the build traits)`);
   }
 
   const barracksBtn = chain.chainButtons.get('barracks');

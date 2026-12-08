@@ -1374,6 +1374,93 @@
       "buildRequirements": [
         "builder"
       ]
+    },
+    "stairs_tower": {
+      "id": "stairs_tower",
+      "name": "Stairs Tower",
+      "walkableTop": true,
+      "topHeightMeters": 4.2,
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 130,
+        "wood": 40,
+        "stone": 140,
+        "iron": 0
+      },
+      "description": "Large stone stairwell tower granting units access to walkable wall tops.",
+      "footprintRadiusMeters": 4,
+      "footprintLength": 8,
+      "footprintWidth": 8,
+      "buildTimeTicks": 850,
+      "maxHp": 1300,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [
+        70,
+        35
+      ],
+      "options": [],
+      "arrowProtectionPermille": 750,
+      "meleeProtectionPermille": 450,
+      "accessPoints": [
+        {
+          "ground": [
+            0,
+            5
+          ],
+          "top": [
+            0,
+            0
+          ],
+          "layer": "wallTop"
+        }
+      ],
+      "partialBases": [
+        "fence",
+        "walkable_wall"
+      ],
+      "buildRequirements": [
+        "builder"
+      ]
+    },
+    "bridge_pillar": {
+      "id": "bridge_pillar",
+      "name": "Bridge Pillar",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 80,
+        "wood": 0,
+        "stone": 100,
+        "iron": 0
+      },
+      "description": "Masonry abutment pillar that anchors stone bridges on riverbanks.",
+      "footprintRadiusMeters": 2.5,
+      "passable": true,
+      "footprintLength": 5,
+      "footprintWidth": 5,
+      "buildTimeTicks": 550,
+      "maxHp": 1100,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [
+        70,
+        35
+      ],
+      "options": [],
+      "arrowProtectionPermille": 750,
+      "meleeProtectionPermille": 450,
+      "partialBases": [
+        "stone_bridge"
+      ],
+      "buildRequirements": [
+        "builder"
+      ]
     }
   },
   "buildTraits": [

@@ -140,10 +140,6 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
             }).join('')}
           </div>
         </div>
-        ${isBuildingKind ? `<label class="flex items-center gap-1.5 cursor-pointer" data-tip="On: workers can place this directly from their build bar (e.g. the stairs that start a wall, the pillar a bridge starts from). Off: it only exists as part of something else and is built from another building (e.g. a wall tower).">
-          <input type="checkbox" id="ub-ls-worker-buildable" ${st.buildingDef?.workerBuildable ? 'checked' : ''} class="accent-amber-400" />
-          <span class="text-[11px] font-bold text-slate-200">Workers can build this directly</span>
-        </label>` : ''}
         <label class="flex flex-col gap-0.5" data-tip="Category label for grouping in menus (does not affect gameplay).">
           <span class="text-[10px] font-semibold text-slate-400">Category</span>
           <select data-ls-category class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">

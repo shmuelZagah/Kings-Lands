@@ -2541,17 +2541,6 @@ export class UnitsBuildingsLabApp {
       });
     });
 
-    rightEl?.querySelector('#ub-ls-worker-buildable')?.addEventListener('change', (e) => {
-      const st = getSt();
-      const bDef = st && this.stateManager.buildingsData?.buildings?.[st.id];
-      if (!st || !bDef) return;
-      if (e.target.checked) bDef.workerBuildable = true; else delete bDef.workerBuildable;
-      if (st.buildingDef) {
-        if (e.target.checked) st.buildingDef.workerBuildable = true; else delete st.buildingDef.workerBuildable;
-      }
-      this.stateManager.saveAll();
-    });
-
     rightEl?.querySelectorAll('[data-ls-opt-num]').forEach((inp) => {
       inp.addEventListener('change', () => {
         const st = getSt();
