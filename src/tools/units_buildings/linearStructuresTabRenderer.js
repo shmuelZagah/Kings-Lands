@@ -6,7 +6,6 @@
  * (called "Partial Buildings" in the lab). Tooltips (`data-tip`) only, 100% English.
  */
 
-import { renderChipPickerHtml } from './chipPicker.js';
 import { renderBuildingRightInspectorHtml } from './buildingsTabRenderer.js';
 import {
   PARTIAL_BUILDING_KINDS,
@@ -119,31 +118,14 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
   }
 
   const bMap = stateManager.buildingsData?.buildings || {};
-  const allBuildings = Object.values(bMap).filter(Boolean);
   const anchors = st.anchors || { maxSpan: 25 };
   const walkable = st.walkable || null;
   const baseIds = listBaseBuildingIds(st.id, bMap);
-  const traits = Array.isArray(stateManager.buildingsData?.buildTraits) ? stateManager.buildingsData.buildTraits : [];
-  const reqSet = new Set(Array.isArray(st.buildRequirements) ? st.buildRequirements : []);
   const effectiveMaxLen = st.maxLength ?? anchors.maxSpan ?? 25;
-  const buildTimeSec = st.buildTimeTicks ? Math.round((st.buildTimeTicks / 20) * 10) / 10 : '';
-
-  const buildingOptionsHtml = (selectedBid, includeEmpty = false) => {
-    const emptyOpt = includeEmpty ? `<option value="" ${!selectedBid ? 'selected' : ''}>None</option>` : '';
-    const opts = allBuildings
-      .map(
-        (b) =>
-          `<option value="${esc(b.id)}" ${b.id === selectedBid ? 'selected' : ''}>${esc(b.name || b.id)} (${esc(b.id)})${b.partialOnly ? ' [Partial]' : ''}</option>`
-      )
-      .join('');
-    return emptyOpt + opts;
-  };
-
+  
   const isBuildingKind = st.kind === 'building';
   const categories = Array.isArray(stateManager.buildingsData?.buildingCategories) ? stateManager.buildingsData.buildingCategories : [];
   const curCat = st.category || st.buildingDef?.category || bMap[st.segmentBuildingId || st.id]?.category || '';
-  const segBld = bMap[st.segmentBuildingId];
-  const segWidthVal = st.segmentWidth ?? segBld?.footprintWidth ?? 2.5;
   const isInfDepth = st.maxCrossDepth === null || st.maxCrossDepth === undefined;
 
   const kindHeaderHtml = `
@@ -158,6 +140,10 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
             }).join('')}
           </div>
         </div>
+        ${isBuildingKind ? `<label class="flex items-center gap-1.5 cursor-pointer" data-tip="On: workers can place this directly from their build bar (e.g. the stairs that start a wall, the pillar a bridge starts from). Off: it only exists as part of something else and is built from another building (e.g. a wall tower).">
+          <input type="checkbox" id="ub-ls-worker-buildable" ${st.buildingDef?.workerBuildable ? 'checked' : ''} class="accent-amber-400" />
+          <span class="text-[11px] font-bold text-slate-200">Workers can build this directly</span>
+        </label>` : ''}
         <label class="flex flex-col gap-0.5" data-tip="Category label for grouping in menus (does not affect gameplay).">
           <span class="text-[10px] font-semibold text-slate-400">Category</span>
           <select data-ls-category class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
@@ -167,11 +153,17 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
         </label>
       </div>`;
 
+  // Segments and buildings share the same full building parameters; a segment adds its own stretch rules below.
+  const bodyBuildingId = isBuildingKind ? st.id : st.segmentBuildingId;
+  const fullParamsHtml = bMap[bodyBuildingId]
+    ? renderBuildingRightInspectorHtml(stateManager, bodyBuildingId, 1, { isPartialContext: true })
+    : '';
+
   if (isBuildingKind) {
     return `
       <div class="p-3.5 flex flex-col gap-3 text-left" dir="ltr">
         ${kindHeaderHtml}
-        ${renderBuildingRightInspectorHtml(stateManager, st.id, 1, { isPartialContext: true })}
+        ${fullParamsHtml}
       </div>
     `;
   }
@@ -179,6 +171,7 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
   return `
     <div class="p-3.5 flex flex-col gap-3 text-left" dir="ltr">
       ${kindHeaderHtml}
+      ${fullParamsHtml}
 
       <!-- Placement & Mode -->
       <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
@@ -216,22 +209,8 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
 
       <!-- Pieces & Collapse -->
       <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
-        <span class="text-xs font-black text-sky-300">Pieces & Collapse</span>
-        <label class="flex flex-col gap-0.5" data-tip="Building spawned for each segment along the span.">
-          <span class="text-[10px] font-semibold text-slate-400">Segment Building</span>
-          <select data-ls-select="segmentBuildingId" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
-            ${buildingOptionsHtml(st.segmentBuildingId, false)}
-          </select>
-        </label>
-        <div class="grid grid-cols-3 gap-2">
-          <label class="flex flex-col gap-0.5" data-tip="Center-to-center length (m) of one segment piece.">
-            <span class="text-[10px] font-semibold text-slate-400">Segment Length (m)</span>
-            <input type="number" data-ls-num="segmentLength" value="${st.segmentLength ?? 5}" step="0.5" min="0.5" max="100" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
-          </label>
-          <label class="flex flex-col gap-0.5" data-tip="Width (m) of one segment piece.">
-            <span class="text-[10px] font-semibold text-slate-400">Segment Width (m)</span>
-            <input type="number" data-ls-opt-num="segmentWidth" value="${segWidthVal}" step="0.5" min="0.5" max="50" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
-          </label>
+        <span class="text-xs font-black text-sky-300">Collapse</span>
+        <div class="grid grid-cols-1 gap-2">
           <label class="flex flex-col gap-0.5" data-tip="When anchors fall: never = pieces stand alone; anyAnchor = destroy span if any anchor dies; allAnchors = destroy span when all anchors die.">
             <span class="text-[10px] font-semibold text-slate-400">Collapse When</span>
             <select data-ls-select="collapseWhen" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
@@ -284,6 +263,10 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
                   <span class="text-[11px] font-bold text-slate-200">Free Entry At Ends</span>
                 </label>
               </div>
+              <label class="flex flex-col gap-0.5" data-tip="Heaviest single unit (mass) the structure carries. 0 or empty = no limit.">
+                <span class="text-[10px] font-semibold text-slate-400">Max Unit Mass</span>
+                <input type="number" data-ls-opt-num="maxUnitMass" value="${st.maxUnitMass ?? ''}" placeholder="No limit" step="10" min="0" max="5000" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
+              </label>
               ${
                 walkable.layer === 'ground'
                   ? `<div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/70">
@@ -302,40 +285,6 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
             : '<span class="text-[10px] text-slate-500">Units cannot walk on top of this structure.</span>'
         }
       </div>
-
-      <!-- Cost Override & Builder Rules -->
-      <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
-        <span class="text-xs font-black text-amber-200">Builders & Piece Cost Override</span>
-        <div class="flex flex-col gap-1" data-tip="A unit can build this only if it has every trait listed (set on the unit). Empty = any builder.">
-          <span class="text-[10px] font-semibold text-slate-400">Build requirements</span>
-          ${renderChipPickerHtml('ls-req', traits.map((t) => ({ id: t.id, name: t.name || t.id })), st.buildRequirements, { emptyText: 'Any builder' })}
-        </div>
-        <div class="grid grid-cols-2 gap-2">
-          ${walkable ? `<label class="flex flex-col gap-0.5" data-tip="Heaviest single unit (mass) the structure carries. 0 or empty = no limit. Bridges only.">
-            <span class="text-[10px] font-semibold text-slate-400">Max Unit Mass</span>
-            <input type="number" data-ls-opt-num="maxUnitMass" value="${st.maxUnitMass ?? ''}" placeholder="No limit" step="10" min="0" max="5000" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
-          </label>` : ''}
-          <label class="flex flex-col gap-0.5" data-tip="Optional build time override per segment in seconds (leave empty to use building default).">
-            <span class="text-[10px] font-semibold text-slate-400">Build Time Override (s)</span>
-            <input type="number" id="ub-ls-build-time-sec" value="${buildTimeSec}" placeholder="Default" step="1" min="5" max="600" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
-          </label>
-        </div>
-        <div class="grid grid-cols-4 gap-1.5" data-tip="Optional per-segment cost override (all 0/blank uses segment building cost).">
-          ${['coins', 'wood', 'stone', 'iron']
-            .map(
-              (rk) => `<label class="flex flex-col gap-0.5">
-                <span class="text-[9.5px] font-semibold text-slate-400 capitalize">${rk}</span>
-                <input type="number" data-ls-cost="${rk}" value="${st.cost?.[rk] ?? ''}" placeholder="Default" min="0" max="10000" step="5" class="w-full rounded bg-slate-900 border border-slate-700 px-1.5 py-1 text-[11px] font-bold text-slate-100 mono" />
-              </label>`
-            )
-            .join('')}
-        </div>
-      </div>
-
-      ${segBld ? `<details class="rounded-xl border border-slate-800 bg-slate-950/60 p-2">
-        <summary class="cursor-pointer select-none px-1.5 py-1 text-xs font-black text-slate-300">Segment Building Full Parameters (${esc(segBld.name || st.segmentBuildingId)})</summary>
-        ${renderBuildingRightInspectorHtml(stateManager, st.segmentBuildingId, 1, { isPartialContext: true })}
-      </details>` : ''}
 
     </div>
   `;

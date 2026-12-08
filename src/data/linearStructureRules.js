@@ -14,7 +14,9 @@
  *    - `dataRegistry.getBuildings().buildings` (and `assembleBundle`) ALWAYS contains every
  *      partial's building entry by id (`wall_segment`, `wall_gate`, `bridge_pillar`, ...) with
  *      `partialOnly: true` so sim/render/saves work unchanged.
- *    - General Buildings tab & Worker Build Bar filter out entries where `partialOnly === true`.
+ *    - General Buildings tab filters out entries where `partialOnly === true`. The Worker Build Bar does too,
+ *      EXCEPT those with `workerBuildable: true` (the pieces workers place directly: stairs tower, bridge pillar...).
+ *    - A partial building has no cost / build time / requirement overrides: it uses its own building's values.
  * 3. "Build on myself" (`bDef.partialBases` = array of partial ids):
  *    - If `partial.kind === 'segment'`: player stretches it from the base building and chooses count.
  *    - If `partial.kind === 'building'`: replaces the base building with that partial building.
@@ -85,18 +87,6 @@ export function normalizeWalkableConfig(w) {
   };
 }
 
-export function normalizeCostOverride(cost) {
-  if (!cost || typeof cost !== 'object') return undefined;
-  const out = {};
-  for (const k of ['coins', 'wood', 'stone', 'iron']) {
-    if (cost[k] !== undefined && cost[k] !== null && cost[k] !== '') {
-      const n = Math.max(0, Math.round(Number(cost[k]) || 0));
-      out[k] = n;
-    }
-  }
-  return Object.keys(out).length ? out : undefined;
-}
-
 export function normalizeLinearStructureType(raw, fallbackId = '') {
   if (!raw || typeof raw !== 'object') return null;
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : String(fallbackId || '').trim();
@@ -126,8 +116,10 @@ export function normalizeLinearStructureType(raw, fallbackId = '') {
   }
   const mode = LINEAR_STRUCTURE_MODES.includes(raw.mode) ? raw.mode : 'stretch';
   const stretchToFit = Boolean(raw.stretchToFit);
-  const segLenRaw = Number(raw.segmentLength);
-  const segmentLength = Number.isFinite(segLenRaw) ? Math.round(segLenRaw * 100) / 100 : 5;
+  // The piece is the building itself: its footprint IS the segment size (no separate length/width to keep in sync).
+  const ownDef = raw.segmentBuildingDef && typeof raw.segmentBuildingDef === 'object' ? raw.segmentBuildingDef : null;
+  const segLenRaw = Number(ownDef?.footprintLength ?? raw.segmentLength);
+  const segmentLength = Number.isFinite(segLenRaw) && segLenRaw > 0 ? Math.round(segLenRaw * 100) / 100 : 5;
 
   const anchorsRaw = raw.anchors && typeof raw.anchors === 'object' ? raw.anchors : {};
   const maxSpanRaw = Number(anchorsRaw.maxSpan);
@@ -143,7 +135,7 @@ export function normalizeLinearStructureType(raw, fallbackId = '') {
   const hpScope = LINEAR_HP_SCOPES.includes(raw.hpScope) ? raw.hpScope : 'perSegment';
   const collapseWhen = COLLAPSE_WHEN_MODES.includes(raw.collapseWhen) ? raw.collapseWhen : 'never';
 
-  const segWidthRaw = Number(raw.segmentWidth);
+  const segWidthRaw = Number(ownDef?.footprintWidth ?? raw.segmentWidth);
   const segmentWidth = Number.isFinite(segWidthRaw) && segWidthRaw > 0 ? Math.round(segWidthRaw * 100) / 100 : undefined;
   let maxCrossDepth = null;
   if (raw.maxCrossDepth !== undefined && raw.maxCrossDepth !== null && raw.maxCrossDepth !== '') {
@@ -176,13 +168,8 @@ export function normalizeLinearStructureType(raw, fallbackId = '') {
     out.segmentBuildingDef = segDef;
   }
 
-  const cost = normalizeCostOverride(raw.cost);
-  if (cost) out.cost = cost;
-  if (raw.buildTimeTicks !== undefined && raw.buildTimeTicks !== null && raw.buildTimeTicks !== '') {
-    const bt = Math.round(Number(raw.buildTimeTicks));
-    if (Number.isFinite(bt) && bt > 0) out.buildTimeTicks = bt;
-  }
-  const requirements = normalizeIdList(raw.buildRequirements);
+  // Cost, build time and requirements are the piece building's own (no override on the partial building).
+  const requirements = normalizeIdList(ownDef?.buildRequirements || raw.buildRequirements);
   if (requirements.length) out.buildRequirements = requirements;
   const loadRaw = Number(raw.maxUnitMass);
   if (Number.isFinite(loadRaw) && loadRaw > 0) out.maxUnitMass = Math.round(loadRaw);
@@ -469,26 +456,16 @@ export function validateLinearStructures(linearStructuresData = null, buildingsM
 }
 
 /**
- * Resolves unit piece cost & buildTimeTicks, allowing optional per-structure override.
+ * Piece cost & build time: always the piece building's own values.
  */
-export function resolvePieceCostAndTime(structDef, buildingDef) {
-  const cost = structDef?.cost && Object.keys(structDef.cost).length > 0
-    ? {
-        coins: structDef.cost.coins ?? 0,
-        wood: structDef.cost.wood ?? 0,
-        stone: structDef.cost.stone ?? 0,
-        iron: structDef.cost.iron ?? 0
-      }
-    : {
-        coins: buildingDef?.cost?.coins ?? 0,
-        wood: buildingDef?.cost?.wood ?? 0,
-        stone: buildingDef?.cost?.stone ?? 0,
-        iron: buildingDef?.cost?.iron ?? 0
-      };
-  const buildTimeTicks = Math.max(
-    100,
-    (structDef?.buildTimeTicks | 0) || (buildingDef?.buildTimeTicks | 0) || 600
-  );
+export function resolvePieceCostAndTime(_structDef, buildingDef) {
+  const cost = {
+    coins: buildingDef?.cost?.coins ?? 0,
+    wood: buildingDef?.cost?.wood ?? 0,
+    stone: buildingDef?.cost?.stone ?? 0,
+    iron: buildingDef?.cost?.iron ?? 0
+  };
+  const buildTimeTicks = Math.max(100, (buildingDef?.buildTimeTicks | 0) || 600);
   return { cost, buildTimeTicks };
 }
 

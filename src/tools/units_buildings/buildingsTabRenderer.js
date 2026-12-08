@@ -47,14 +47,6 @@ function renderBaseAndRequirementEditor(bDef, buildingsData) {
         <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800/80">
           <span class="text-[10px] font-semibold text-slate-400">Build requirements</span>
           ${renderChipPickerHtml('bld-req', traits, bDef.buildRequirements, { emptyText: 'Any builder', tip: 'A unit can build this only if it has every trait listed (set on the unit, Units tab). Empty = any builder. Traits are created in the Weapons & Tools tab.' })}
-        </div>
-        <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800/80" data-tip="How many places a unit can climb in/out of this building (a wall top, a tower roof). Only the number is set here; where each one sits is placed in the Animation Lab.">
-          <span class="text-[10px] font-semibold text-slate-400">Access points (climb)</span>
-          <div class="flex items-center gap-2">
-            <button type="button" id="ub-btn-bld-ap-minus" class="rounded bg-slate-700 hover:bg-slate-600 w-6 h-6 text-sm font-black text-slate-100 cursor-pointer" aria-label="Fewer access points">−</button>
-            <span class="text-sm font-black text-sky-300 mono w-6 text-center">${Array.isArray(bDef.accessPoints) ? bDef.accessPoints.length : 0}</span>
-            <button type="button" id="ub-btn-bld-ap-plus" class="rounded bg-sky-600 hover:bg-sky-500 w-6 h-6 text-sm font-black text-slate-950 cursor-pointer" aria-label="More access points">+</button>
-          </div>
         </div>`;
 }
 

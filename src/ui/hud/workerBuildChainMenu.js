@@ -97,7 +97,7 @@ export class WorkerBuildChainMenu {
     const groups = groupBuildingsByCategory(
       this.buildingDefs,
       categories,
-      (_id, def) => !def.structurePiece && !def.partialOnly && this._canSelectedBuild(def.buildRequirements)
+      (_id, def) => !def.structurePiece && (!def.partialOnly || def.workerBuildable) && this._canSelectedBuild(def.buildRequirements)
     );
     const hasCategories = groups.some((g) => g.id !== '');
 

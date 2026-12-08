@@ -313,7 +313,8 @@
         "buildRequirements": [
           "builder"
         ],
-        "partialOnly": true
+        "partialOnly": true,
+        "workerBuildable": true
       }
     },
     "bridge_pillar": {
@@ -355,7 +356,8 @@
         "buildRequirements": [
           "builder"
         ],
-        "partialOnly": true
+        "partialOnly": true,
+        "workerBuildable": true
       }
     }
   }

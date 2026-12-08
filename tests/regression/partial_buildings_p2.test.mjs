@@ -101,7 +101,9 @@ test('P2 Lab UI: Buildings tab hides partialOnly, Partial Buildings renders both
   assert.equal(leftHtml.includes('wall_segment'), false, 'partialOnly wall_segment hidden from Buildings tab');
 
   const segHtml = renderLinearStructuresRightInspectorHtml(stateManager, 'stone_bridge');
-  assert.ok(segHtml.includes('Segment Length (m)') && segHtml.includes('Segment Width (m)'), 'segment shows both length and width');
+  assert.equal(segHtml.includes('ub-ls-segment-building'), false, 'no separate Segment Building selector');
+  assert.equal(segHtml.includes('data-ls-cost'), false, 'no cost/time override on partial buildings');
+  assert.ok(segHtml.includes('data-bld-field="footprintLength"') && segHtml.includes('data-bld-field="footprintWidth"'), 'segment shows the full building parameters (length + width)');
   assert.ok(segHtml.includes('Max Cross Depth / Height (m)') && segHtml.includes('Infinity'), 'bridge shows maxCrossDepth + Infinity');
   assert.equal(segHtml.includes('overridesBlockers'), false, 'no manual overridesBlockers UI');
 

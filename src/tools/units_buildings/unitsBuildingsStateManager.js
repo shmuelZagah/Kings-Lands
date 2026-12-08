@@ -922,6 +922,10 @@ export class UnitsBuildingsStateManager {
     return true;
   }
 
+  _existingBuildTrait(id) {
+    return (this.buildingsData?.buildTraits || []).some((t) => t.id === id);
+  }
+
   createNewBuilding({
     name = '',
     footprintLength = 8,
@@ -946,7 +950,8 @@ export class UnitsBuildingsStateManager {
       id: cleanId,
       name: name?.trim() || `New Building ${Object.keys(buildingsMap).length + 1}`,
       isCustom: true,
-      buildRequirements: ['builder'],
+      // Only ask for a builder trait that still exists (it can be deleted in Weapons & Tools): a stale id would block saving.
+      ...(this._existingBuildTrait('builder') ? { buildRequirements: ['builder'] } : {}),
       isResourceDropoff: false,
       cost: { coins: 100, wood: 60, stone: 0, iron: 0 },
       description: '',
@@ -1349,35 +1354,55 @@ export class UnitsBuildingsStateManager {
 
   // ---- Linear Structures ----
 
+  /** A brand-new partial building made from scratch: its own segment piece (never shares another's building). */
   createLinearStructureType() {
     if (!this.linearStructuresData) this.linearStructuresData = dataRegistry.getLinearStructures();
     const typesMap = (this.linearStructuresData.types ||= {});
-    const bMap = this.buildingsData?.buildings || {};
-    const bIds = Object.keys(bMap);
-    const defaultSeg = bMap.wall_segment ? 'wall_segment' : (bMap.fence_segment ? 'fence_segment' : (bIds[0] || ''));
-    // No id/label to type: the id is generated and the name is the segment building's name.
-    const baseLabel = String(bMap[defaultSeg]?.name || defaultSeg || 'Partial building').trim();
-    const rawSlug = `${defaultSeg || 'partial'}_line`.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-    let id = rawSlug;
-    let n = 2;
-    while (typesMap[id]) id = `${rawSlug}_${n++}`;
-
+    const bMap = (this.buildingsData.buildings ||= {});
+    let n = 1;
+    while (typesMap[`partial_${n}`] || bMap[`partial_${n}`] || bMap[`partial_${n}_piece`]) n++;
+    const id = `partial_${n}`;
+    const segId = `${id}_piece`;
+    const segDef = {
+      id: segId,
+      name: `New Partial Building ${n}`,
+      partialOnly: true,
+      isCustom: true,
+      ...(this._existingBuildTrait('builder') ? { buildRequirements: ['builder'] } : {}),
+      isResourceDropoff: false,
+      cost: { coins: 20, wood: 20, stone: 0, iron: 0 },
+      description: '',
+      footprintRadiusMeters: 2.5,
+      footprintLength: 5,
+      footprintWidth: 2,
+      buildTimeTicks: 300,
+      maxHp: 400,
+      canAutoLevel: false,
+      maxLevel: 1,
+      damageStages: [70, 35],
+      options: [],
+      arrowProtectionPermille: 700,
+      meleeProtectionPermille: 350
+    };
+    bMap[segId] = segDef;
     typesMap[id] = {
       id,
-      label: baseLabel,
+      label: segDef.name,
+      kind: 'segment',
       mode: 'stretch',
       stretchToFit: false,
-      segmentBuildingId: defaultSeg,
+      segmentBuildingId: segId,
+      segmentBuildingDef: segDef,
       segmentLength: 5,
       hpScope: 'perSegment',
       anchors: { maxSpan: 25 },
       collapseWhen: 'never',
-      walkable: null,
-      buildRequirements: ['builder']
+      walkable: null
     };
     const res = this.saveAll();
     if (!res?.ok) {
       delete typesMap[id];
+      delete bMap[segId];
       return null;
     }
     return id;

@@ -349,8 +349,11 @@ test('Task 6 WorkerBuildChainMenu: lists all buildings allowed by build traits e
   assert.equal(chain.chainButtons.has('siege_works'), false, 'building requiring unowned trait must NOT be listed');
   assert.equal(chain.chainRootEl.querySelector?.('[data-linear-structure]') ?? null, null, 'partial buildings are never offered in the worker bar (they grow out of a tower / pillar)');
   assert.equal(chain.chainButtons.has('fence_segment'), false, 'structure pieces are not listed');
-  for (const id of ['wall_tower', 'wall_gate', 'stairs_tower', 'bridge_pillar']) {
-    assert.equal(chain.chainButtons.has(id), false, `${id} only exists as a partial building, so workers never see it`);
+  for (const id of ['wall_tower', 'wall_gate']) {
+    assert.equal(chain.chainButtons.has(id), false, `${id} is built on another building, so workers never see it`);
+  }
+  for (const id of ['stairs_tower', 'bridge_pillar']) {
+    assert.equal(chain.chainButtons.has(id), true, `${id} is a start piece placed directly by workers (workerBuildable)`);
   }
 
   const barracksBtn = chain.chainButtons.get('barracks');

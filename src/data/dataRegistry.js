@@ -508,6 +508,7 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
     }
     if (bDef.structurePiece === true) bDef.partialOnly = true;
     delete bDef.structurePiece;
+    if (bDef.workerBuildable === false) delete bDef.workerBuildable;
     if (bDef.partialOnly === false) delete bDef.partialOnly;
     if (bDef.slots !== undefined) {
       const set = normalizeSlotSet(bDef.slots);

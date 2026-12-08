@@ -183,8 +183,6 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
         </div>
       </div>
 
-      ${cardsHtml}
-
       ${(() => {
         const cats = stateManager.buildingsData?.buildingCategories || [];
         const catName = (cid) => cats.find((c) => c.id === cid)?.name || cid || 'Other';
@@ -198,13 +196,15 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
         const hasPartialBases = (Array.isArray(bDef.partialBases) && bDef.partialBases.length > 0) || Boolean(uiState.enabledFeatures?.partialBases);
         const hasGarrison = canGarrison(bDef) || Boolean(uiState.enabledFeatures?.garrison);
         const hasEnvAbilities = getBuildingAbilities(bDef).length > 0 || Boolean(uiState.enabledFeatures?.envAbilities);
+        const hasAccessPoints = (Array.isArray(bDef.accessPoints) && bDef.accessPoints.length > 0) || Boolean(uiState.enabledFeatures?.accessPoints);
 
         const featureDefs = [
           { key: 'slots', label: 'Add-on Slots (Circle / On-Span)', active: hasSlots },
           { key: 'firePoints', label: 'Fire Points (Shooting)', active: hasFirePoints },
           { key: 'partialBases', label: 'Partial Buildings (Built from here)', active: hasPartialBases },
           { key: 'garrison', label: 'Enterable / Garrison', active: hasGarrison },
-          { key: 'envAbilities', label: 'Environment Abilities', active: hasEnvAbilities }
+          { key: 'envAbilities', label: 'Environment Abilities', active: hasEnvAbilities },
+          { key: 'accessPoints', label: 'Climb / Access Points', active: hasAccessPoints }
         ];
         const available = featureDefs.filter((f) => !f.active);
         const openMap = uiState.openFeatureCards || {};
@@ -235,10 +235,18 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
                 : '<span class="text-[10px] text-slate-500">All feature blocks added.</span>'
             }
           </div>
+          ${hasSlots ? cardsHtml : ''}
           ${hasFirePoints ? featureCard('firePoints', 'Fire Points', renderFirePointsHtml(bDef, null, uiState.selectedFirePointId, uiState.fpScope || 'base')) : ''}
           ${hasPartialBases ? featureCard('partialBases', 'Partial Buildings (Built from here)', renderChipPickerHtml('bld-base', partials, bDef.partialBases, { emptyText: 'None', groupByCategory: true, tip: 'Partial buildings (fence, wall, bridge...) this building can start or end.' })) : ''}
           ${hasGarrison ? featureCard('garrison', 'Enterable / Garrison', renderGarrisonBlockHtml(bDef)) : ''}
           ${hasEnvAbilities ? featureCard('envAbilities', 'Environment Abilities', renderEnvironmentAbilitiesHtml(bDef, uiState.rules || {})) : ''}
+          ${hasAccessPoints ? featureCard('accessPoints', 'Climb / Access Points', `
+            <div class="flex items-center gap-2" data-tip="How many places a unit can climb in/out of this building (a wall top, a tower roof). Only the number is set here; where each one sits is placed in the Animation Lab.">
+              <span class="text-[10px] font-semibold text-slate-400">Count</span>
+              <button type="button" id="ub-btn-ap-minus" class="rounded bg-slate-700 hover:bg-slate-600 w-6 h-6 text-sm font-black text-slate-100 cursor-pointer" aria-label="Fewer access points">−</button>
+              <span class="text-sm font-black text-sky-300 mono w-6 text-center">${Array.isArray(bDef.accessPoints) ? bDef.accessPoints.length : 0}</span>
+              <button type="button" id="ub-btn-ap-plus" class="rounded bg-sky-600 hover:bg-sky-500 w-6 h-6 text-sm font-black text-slate-950 cursor-pointer" aria-label="More access points">+</button>
+            </div>`) : ''}
         `;
       })()}
     </div>

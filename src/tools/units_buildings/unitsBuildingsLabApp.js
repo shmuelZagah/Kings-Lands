@@ -841,6 +841,11 @@ export class UnitsBuildingsLabApp {
 
     const topBar = this.rootContainer.querySelector('#ub-viewport-top-bar');
     const bottomBar = this.rootContainer.querySelector('#ub-viewport-bottom-bar');
+    const partialBuildingId =
+      this.activeTab === 'linearStructures' &&
+      this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId]?.kind === 'building'
+        ? this.selectedLinearStructureId
+        : null;
 
     if (this.activeTab === 'units') {
       const uStat = this.stateManager.unitStatsData.units?.[this.selectedUnitId];
@@ -1194,7 +1199,7 @@ export class UnitsBuildingsLabApp {
           this._openContextualAnimationLab({ initialInspectorTab: 'gear' });
         });
       }
-    } else if (this.activeTab === 'linearStructures') {
+    } else if (this.activeTab === 'linearStructures' && !partialBuildingId) {
       const st = this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId];
       if (!st) return;
       const bMap = this.stateManager.buildingsData?.buildings || {};
@@ -1301,7 +1306,8 @@ export class UnitsBuildingsLabApp {
         });
       }
     } else {
-      const bDef = this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
+      // A partial building of kind "building" (tower, gate, pillar...) is shown exactly like a normal building.
+      const bDef = this.stateManager.buildingsData.buildings?.[partialBuildingId || this.selectedBuildingId];
       if (!bDef) return;
       const canRecruit = canBuildingRecruitUnits(bDef);
       if (!canRecruit) {
@@ -1372,7 +1378,7 @@ export class UnitsBuildingsLabApp {
           this._spawnPreview3D();
         });
         bottomBar.querySelector('#ub-btn-jump-bld-anim')?.addEventListener('click', () => {
-          this._openContextualAnimationLab();
+          this._openContextualAnimationLab(partialBuildingId ? { buildingId: partialBuildingId } : undefined);
         });
       }
     }
@@ -2040,21 +2046,6 @@ export class UnitsBuildingsLabApp {
     });
     bindChipPickers(rightEl, { 'bld-req': chipHandlers('buildRequirements') });
 
-    // Access points: only how many there are. Each one's position is placed in the Animation Lab.
-    const changeAccessPointCount = (delta) => {
-      const bDef = this.stateManager.buildingsData.buildings[boundBuildingId];
-      if (!bDef) return;
-      const list = Array.isArray(bDef.accessPoints) ? bDef.accessPoints : [];
-      if (delta > 0) list.push({ ground: [0, 5], top: [0, 0], layer: 'wallTop' });
-      else list.pop();
-      if (list.length) bDef.accessPoints = normalizeAccessPoints(list);
-      else delete bDef.accessPoints;
-      this.stateManager.saveAll();
-      this._renderWorkspace({ preserveCamera: true });
-    };
-    rightEl?.querySelector('#ub-btn-bld-ap-plus')?.addEventListener('click', () => changeAccessPointCount(1));
-    rightEl?.querySelector('#ub-btn-bld-ap-minus')?.addEventListener('click', () => changeAccessPointCount(-1));
-
     rightEl?.querySelectorAll('[data-bld-field]').forEach((inp) => {
       inp.addEventListener('input', () => {
         const field = inp.getAttribute('data-bld-field');
@@ -2272,6 +2263,8 @@ export class UnitsBuildingsLabApp {
         fpSt.selectedFirePointId = np.id;
       } else if (key === 'garrison' && !(bDef.maxGarrison > 0)) {
         bDef.maxGarrison = 2;
+      } else if (key === 'accessPoints' && !(bDef.accessPoints?.length > 0)) {
+        bDef.accessPoints = normalizeAccessPoints([{ ground: [0, 5], top: [0, 0], layer: 'wallTop' }]);
       }
       this.stateManager.saveAll();
       this._renderWorkspace({ preserveCamera: true });
@@ -2301,11 +2294,27 @@ export class UnitsBuildingsLabApp {
         } else if (key === 'envAbilities') {
           delete bDef.abilities;
           delete bDef.abilityRadiusMeters;
+        } else if (key === 'accessPoints') {
+          delete bDef.accessPoints;
         }
         this.stateManager.saveAll();
         this._renderWorkspace({ preserveCamera: true });
       });
     });
+
+    // Access points: only how many there are. Each one's position is placed in the Animation Lab.
+    const changeAccessPointCount = (delta) => {
+      const bDef = getBDef();
+      if (!bDef) return;
+      const list = Array.isArray(bDef.accessPoints) ? bDef.accessPoints.slice() : [];
+      if (delta > 0) list.push({ ground: [0, 5], top: [0, 0], layer: 'wallTop' });
+      else if (list.length > 1) list.pop(); // removing the feature itself deletes the last one
+      bDef.accessPoints = normalizeAccessPoints(list);
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
+    };
+    rightEl?.querySelector('#ub-btn-ap-plus')?.addEventListener('click', () => changeAccessPointCount(1));
+    rightEl?.querySelector('#ub-btn-ap-minus')?.addEventListener('click', () => changeAccessPointCount(-1));
 
     rightEl?.querySelectorAll('[data-addon-feature-fold]').forEach((d) => {
       d.addEventListener('toggle', () => {
@@ -2426,11 +2435,6 @@ export class UnitsBuildingsLabApp {
         const field = sel.getAttribute('data-ls-select');
         const prev = st[field];
         st[field] = sel.value;
-        // A partial building has no name of its own: it is called after the building its segments are made of.
-        if (field === 'segmentBuildingId') {
-          const sb = this.stateManager.buildingsData?.buildings?.[sel.value];
-          st.label = sb?.name || sel.value || st.id;
-        }
         if (field === 'mode' && sel.value === 'single' && !st.maxLength) {
           st.maxLength = st.anchors?.maxSpan || 24;
         }
@@ -2537,82 +2541,15 @@ export class UnitsBuildingsLabApp {
       });
     });
 
-    rightEl?.querySelectorAll('[data-ls-del-walkable-tag]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const st = getSt();
-        const field = btn.getAttribute('data-ls-del-walkable-tag');
-        const val = btn.getAttribute('data-ls-tag-val');
-        if (!st?.walkable || !Array.isArray(st.walkable[field])) return;
-        st.walkable[field] = st.walkable[field].filter((t) => t !== val);
-        this.stateManager.saveAll();
-        this._renderWorkspace({ preserveCamera: true });
-      });
-    });
-
-    rightEl?.querySelectorAll('[data-ls-add-walkable-tag]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const st = getSt();
-        const field = btn.getAttribute('data-ls-add-walkable-tag');
-        const inputId = btn.getAttribute('data-ls-tag-input');
-        const inp = rightEl.querySelector(`#${inputId}`);
-        const clean = String(inp?.value || '').trim();
-        if (!st?.walkable || !clean) return;
-        st.walkable[field] = normalizeIdList([...(st.walkable[field] || []), clean]);
-        this.stateManager.saveAll();
-        this._renderWorkspace({ preserveCamera: true });
-      });
-    });
-
-    rightEl?.querySelector('#ub-ls-build-time-sec')?.addEventListener('change', (e) => {
+    rightEl?.querySelector('#ub-ls-worker-buildable')?.addEventListener('change', (e) => {
       const st = getSt();
-      if (!st) return;
-      const raw = String(e.target.value || '').trim();
-      if (!raw) {
-        delete st.buildTimeTicks;
-      } else {
-        const n = Number(raw);
-        if (Number.isFinite(n) && n > 0) st.buildTimeTicks = Math.max(100, Math.round(n * 20));
+      const bDef = st && this.stateManager.buildingsData?.buildings?.[st.id];
+      if (!st || !bDef) return;
+      if (e.target.checked) bDef.workerBuildable = true; else delete bDef.workerBuildable;
+      if (st.buildingDef) {
+        if (e.target.checked) st.buildingDef.workerBuildable = true; else delete st.buildingDef.workerBuildable;
       }
       this.stateManager.saveAll();
-    });
-
-    rightEl?.querySelectorAll('[data-ls-cost]').forEach((inp) => {
-      inp.addEventListener('change', () => {
-        const st = getSt();
-        if (!st) return;
-        const rk = inp.getAttribute('data-ls-cost');
-        const raw = String(inp.value || '').trim();
-        if (!st.cost) st.cost = {};
-        if (!raw) {
-          delete st.cost[rk];
-          if (!Object.keys(st.cost).length) delete st.cost;
-        } else {
-          const n = Math.max(0, Math.round(Number(raw) || 0));
-          st.cost[rk] = n;
-        }
-        this.stateManager.saveAll();
-      });
-    });
-
-    bindChipPickers(rightEl, {
-      'ls-req': {
-        add: (id) => {
-          const st = getSt();
-          if (!st) return;
-          st.buildRequirements = Array.from(new Set([...normalizeIdList(st.buildRequirements), id]));
-          this.stateManager.saveAll();
-          this._renderWorkspace({ preserveCamera: true });
-        },
-        remove: (id) => {
-          const st = getSt();
-          if (!st) return;
-          const next = normalizeIdList(st.buildRequirements).filter((x) => x !== id);
-          if (next.length) st.buildRequirements = next;
-          else delete st.buildRequirements;
-          this.stateManager.saveAll();
-          this._renderWorkspace({ preserveCamera: true });
-        }
-      }
     });
 
     rightEl?.querySelectorAll('[data-ls-opt-num]').forEach((inp) => {
@@ -2634,13 +2571,27 @@ export class UnitsBuildingsLabApp {
         const st = getSt();
         const nextKind = btn.getAttribute('data-ls-kind');
         if (!st || !nextKind || st.kind === nextKind) return;
+        // Both kinds are the same entity with the same building parameters; only the segment adds stretch rules.
+        const bMap = this.stateManager.buildingsData.buildings;
+        const clone = (o) => JSON.parse(JSON.stringify(o));
         st.kind = nextKind;
-        if (nextKind === 'building' && !st.buildingDef) {
-          const existing = this.stateManager.buildingsData?.buildings?.[st.id] || this.stateManager.buildingsData?.buildings?.[st.segmentBuildingId];
-          st.buildingDef = existing
-            ? JSON.parse(JSON.stringify({ ...existing, id: st.id, partialOnly: true }))
+        if (nextKind === 'segment') {
+          const segId = st.segmentBuildingId || st.id;
+          if (!bMap[segId]) bMap[segId] = { ...clone(bMap[st.id] || st.buildingDef || {}), id: segId, partialOnly: true };
+          st.segmentBuildingId = segId;
+          st.segmentBuildingDef = bMap[segId];
+          delete st.buildingDef;
+        } else {
+          const src = bMap[st.segmentBuildingId] || bMap[st.id];
+          const def = src
+            ? { ...clone(src), id: st.id, partialOnly: true }
             : { id: st.id, name: st.label || st.id, partialOnly: true, maxHp: 1000, buildTimeTicks: 600, cost: { coins: 100, wood: 50, stone: 50, iron: 0 }, footprintRadiusMeters: 3.5 };
-          this.stateManager.buildingsData.buildings[st.id] = st.buildingDef;
+          const oldSegId = st.segmentBuildingId;
+          if (oldSegId && oldSegId !== st.id && bMap[oldSegId]?.partialOnly) delete bMap[oldSegId];
+          bMap[st.id] = def;
+          st.buildingDef = def;
+          delete st.segmentBuildingId;
+          delete st.segmentBuildingDef;
         }
         this.stateManager.saveAll();
         this._renderWorkspace({ preserveCamera: false });
