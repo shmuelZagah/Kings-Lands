@@ -15,6 +15,7 @@ import { removeUnitAcrossLabs } from '../labSync.js';
 import { IMPORTABLE_CLIP_SLOTS, guessAnimationSlot } from '../import/glbAnimations.js';
 import { attachSkinnedBases } from '../../data/skinnedBase.js';
 import { clipNameFor } from './clipResolver.js';
+import { BUILTIN_SLOT_PAD_SKINS } from '../../data/slotRules.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'imported';
@@ -670,7 +671,10 @@ export const studioImportMethods = {
     const skinsRoot = dataRegistry.getBuildingSkins();
     const entry = skinsRoot[bid] || { active: 'default', items: {} };
     for (const [k, v] of Object.entries(entry.items)) if (v.isPlaceholderCube) delete entry.items[k];
-    const sid = this._uniqueId(slug(name), entry.items);
+    // built-in floor ids (and picture-only records) are reserved so an imported skin never shadows them
+    const taken = { ...entry.items };
+    if (padHost) for (const k of BUILTIN_SLOT_PAD_SKINS) taken[k.id] = true;
+    const sid = this._uniqueId(slug(name), taken);
     entry.items[sid] = {
       name, fitRadius: radius, mesh: { vertices: mesh.vertices, faces: mesh.faces, colors: mesh.colors },
       importInfo: { source: st.file.name, originalTriangles: mesh.info.originalTriangles, triangles: mesh.info.triangles, size: mesh.info.size }
@@ -833,6 +837,7 @@ export const studioImportMethods = {
       </button>${del ? `<button type="button" data-skin-del="${esc(id)}" title="Delete this skin" class="absolute top-0.5 right-0.5 z-20 flex h-5 w-5 items-center justify-center rounded bg-rose-700 hover:bg-rose-600 text-white text-[11px] font-bold shadow cursor-pointer">✕</button>` : ''}</div>`;
     const cells = [sq('default', 'Default', '<span class="text-3xl">🏰</span>', active === 'default', false)];
     for (const [sid, it] of Object.entries(entry?.items || {})) {
+      if (it?.pictureOnly) continue;   // picture-only record of a built-in look, not a skin
       const t = this._skinThumb(it);
       cells.push(sq(sid, it.name || sid, t ? `<img src="${t}" class="absolute inset-0 h-full w-full object-contain" alt="" />` : '<span class="text-2xl">🏠</span>', active === sid, true));
     }

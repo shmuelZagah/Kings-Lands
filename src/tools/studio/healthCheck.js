@@ -479,8 +479,10 @@ export function validateCrossReferences({
   if (buildingSkins && typeof buildingSkins === 'object') {
     for (const [bid, entry] of Object.entries(buildingSkins)) {
       if (!entry || typeof entry !== 'object') continue;
-      if (buildings && Object.keys(bMap).length > 0 && !bMap[bid]) {
-        add('warn', 'cross-ref', `Building skin entry "${bid}" has no matching building in buildings.json`, { building: bid });
+      const padHost = /^slotpad:(.+)$/.exec(bid)?.[1];   // floor skins of a slot host: the host must exist
+      const ownerId = padHost || bid;
+      if (buildings && Object.keys(bMap).length > 0 && !bMap[ownerId]) {
+        add('warn', 'cross-ref', `Building skin entry "${bid}" has no matching building in buildings.json`, { building: ownerId });
       }
       if (entry.active && entry.active !== 'default' && !entry.items?.[entry.active]) {
         add('error', 'cross-ref', `Building "${bid}" active skin "${entry.active}" does not exist in its skin items`, { building: bid });

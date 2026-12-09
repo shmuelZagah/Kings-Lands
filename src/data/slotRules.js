@@ -98,6 +98,21 @@ export function normalizeSlotAllowedEntry(entry) {
 export const SINGLE_SLOT_ID = 'slots';
 
 /**
+ * Built-in floor skins of a slot pad: the one definition used by the game renderer and the Animation Lab.
+ * Imported floor skins live next to them in the skin list `slotpad:<host type>` (see slotPadSkinKey).
+ */
+export const BUILTIN_SLOT_PAD_SKINS = Object.freeze([
+  { id: 'default', label: 'Default Slate', base: 0x334155, rim: 0xf59e0b },
+  { id: 'stone_pad', label: 'Stone Pad', base: 0x64748b, rim: 0xcbd5e1 },
+  { id: 'wood_platform', label: 'Wood Platform', base: 0x78350f, rim: 0xd97706 },
+  { id: 'marble_pad', label: 'Marble Pad', base: 0xcbd5e1, rim: 0x38bdf8 },
+  { id: 'gold_trim', label: 'Gold Trim', base: 0x451a03, rim: 0xfbbf24 }
+]);
+
+export const slotPadSkinKey = (hostType) => `slotpad:${hostType}`;
+export const getBuiltinSlotPadSkin = (id) => BUILTIN_SLOT_PAD_SKINS.find((k) => k.id === id) || null;
+
+/**
  * Normalizes a building's slots into the single-set form:
  *   { shape:'circle'|'onSpan', count?, radiusMeters?, allowed:[{buildingId, skinId?, occupiesSegments?}] }
  * Legacy array-of-slots data is merged into one set (first slot's shape/count/radius win;

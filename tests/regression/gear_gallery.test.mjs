@@ -282,6 +282,15 @@ describe('slot skins use the same gallery panel', () => {
       ctx._skinThumbRef(which, aIdx, id).clear();
       assert.equal(ctx._skinThumbRef(which, aIdx, id).get(), '');
     }
+    // one storage path: a picture-only record in the same skin list, removed again when cleared and never a skin
+    const padEntry = () => dataRegistry.getBuildingSkin('slotpad:citadel');
+    ctx._skinThumbRef('pad', 0, 'stone_pad').set(png2);
+    assert.equal(padEntry().items.stone_pad.pictureOnly, true);
+    assert.equal(padEntry().items.stone_pad.thumbnailUrl, png2);
+    ctx._openSkinGallery('pad');
+    assert.equal(ctx._slotSkinOptions('pad').items.filter((i) => i.custom).length, 0, 'picture-only records are not listed as custom skins');
+    ctx._skinThumbRef('pad', 0, 'stone_pad').clear();
+    assert.equal(padEntry()?.items?.stone_pad, undefined);
   });
 
   it('budget follows the file (capped), presets and custom still work', () => {

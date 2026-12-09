@@ -9,6 +9,7 @@
 
 import * as THREE from 'three';
 import { dataRegistry } from '../../data/dataRegistry.js';
+import { BUILTIN_SLOT_PAD_SKINS, getBuiltinSlotPadSkin, slotPadSkinKey } from '../../data/slotRules.js';
 import { FACTION_TEAM_COLORS, disposeVisual } from './skinUtils.js';
 import {
   GEAR_THUMB_PX, GEAR_THUMB_DIR, readGearThumbnail, gearThumbnailSource, writeGearThumbnail, clearGearThumbnail,
@@ -19,14 +20,7 @@ const EYE_SVG = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" str
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const THUMBS_PER_TICK = 3;
 
-/** Built-in floor skins of a slot (the add-on buildings have their own skins). Colours match the game's pad look. */
-const SLOT_PAD_SKINS = [['default', 'Default Slate'], ['stone_pad', 'Stone Pad'], ['wood_platform', 'Wood Platform'], ['marble_pad', 'Marble Pad'], ['gold_trim', 'Gold Trim']];
-export const padSkinKey = (hostId) => `slotpad:${hostId}`;
 const PAD_RADIUS = 2.6;
-const SLOT_PAD_COLORS = {
-  default: [0x334155, 0xf59e0b], stone_pad: [0x64748b, 0xcbd5e1], wood_platform: [0x78350f, 0xd97706],
-  marble_pad: [0xcbd5e1, 0x38bdf8], gold_trim: [0x451a03, 0xfbbf24]
-};
 
 export const studioGearGalleryMethods = {
   _galleryHost() { return this.rootContainer?.querySelector?.('#st-gear-gallery') || null; },
@@ -94,9 +88,11 @@ export const studioGearGalleryMethods = {
     if (!slots || Array.isArray(slots)) return null;
     if (which === 'pad') {
       const cur = slots.slotSkinId || 'default';
-      const key = padSkinKey(this.currentUnitId);
-      const custom = Object.entries(dataRegistry.getBuildingSkins?.()?.[key]?.items || {}).map(([id, sk]) => ({ id, label: sk?.name || id, custom: true }));
-      return { title: 'Slot Pad Skin', cur, none: null, items: [...SLOT_PAD_SKINS.map(([id, label]) => ({ id, label })), ...custom], importBuildingId: key };
+      const key = slotPadSkinKey(this.currentUnitId);
+      const custom = Object.entries(dataRegistry.getBuildingSkins?.()?.[key]?.items || {})
+        .filter(([, sk]) => sk?.mesh?.faces?.length)          // picture-only records of built-ins are not skins
+        .map(([id, sk]) => ({ id, label: sk?.name || id, custom: true }));
+      return { title: 'Slot Pad Skin', cur, none: null, items: [...BUILTIN_SLOT_PAD_SKINS.map(({ id, label }) => ({ id, label })), ...custom], importBuildingId: key };
     }
     const entry = slots.allowed?.[aIdx];
     if (!entry) return null;
@@ -104,7 +100,7 @@ export const studioGearGalleryMethods = {
     const doc = dataRegistry.getBuildingSkins?.()?.[bid];
     const name = this.ubStateManager?.buildingsData?.buildings?.[bid]?.name || bid;
     const items = [{ id: 'default', label: 'Default look' }];
-    for (const [id, sk] of Object.entries(doc?.items || {})) items.push({ id, label: sk?.name || id, custom: true });
+    for (const [id, sk] of Object.entries(doc?.items || {})) if (sk?.mesh?.faces?.length) items.push({ id, label: sk?.name || id, custom: true });
     return { title: `${name} skin in slot`, cur: entry.skinId || '', none: 'Follow active skin', items, importBuildingId: bid };
   },
 
@@ -119,18 +115,27 @@ export const studioGearGalleryMethods = {
     const bid = opt.importBuildingId;
     const skins = dataRegistry.getBuildingSkins?.() || {};
     const entry = skins[bid] ? JSON.parse(JSON.stringify(skins[bid])) : { active: 'default', items: {} };
-    const item = () => (id !== 'default' ? entry.items?.[id] : null);
-    // imported skin -> its own item; built-in look -> a small list on the entry
-    const slot = () => {
-      if (item()) return [item(), 'thumbnailUrl'];
-      const list = which === 'pad' ? (entry.padThumbs = entry.padThumbs || {}) : (entry.defaultThumbs = entry.defaultThumbs || {});
-      return [list, which === 'pad' ? id : 'slot'];
-    };
+    // One place for every skin picture: the skin's own item (`thumbnailUrl`). Built-in floors and the add-on's
+    // default look have no mesh item, so they get a picture-only record in the same list.
+    const builtinPad = which === 'pad' && getBuiltinSlotPadSkin(id);
+    const recordId = id === 'default' && which !== 'pad' ? '_default' : id;
+    const item = () => entry.items?.[recordId];
     const save = () => dataRegistry.saveBuildingSkin(bid, entry)?.ok !== false;
     return {
-      get: () => (item() ? item().thumbnailUrl : which === 'pad' ? entry.padThumbs?.[id] : entry.defaultThumbs?.slot) || '',
-      set: (url) => { const [h, f] = slot(); h[f] = url; return save(); },
-      clear: () => { const [h, f] = slot(); delete h[f]; return save(); }
+      get: () => item()?.thumbnailUrl || '',
+      set: (url) => {
+        entry.items = entry.items || {};
+        const cur = entry.items[recordId] || (entry.items[recordId] = { name: builtinPad?.label || 'Default look', pictureOnly: true });
+        cur.thumbnailUrl = url;
+        return save();
+      },
+      clear: () => {
+        const cur = item();
+        if (!cur) return true;
+        delete cur.thumbnailUrl;
+        if (cur.pictureOnly) delete entry.items[recordId];
+        return save();
+      }
     };
   },
 
@@ -139,7 +144,7 @@ export const studioGearGalleryMethods = {
     const THREE_ = THREE;
     const factory = this._buildingModelFactory;
     if (which === 'pad') {
-      const key = padSkinKey(this.currentUnitId);
+      const key = slotPadSkinKey(this.currentUnitId);
       const custom = dataRegistry.getBuildingSkins?.()?.[key]?.items?.[id];
       if (custom?.mesh?.faces?.length && factory?._skinGeometry) {
         const k = PAD_RADIUS / (custom.fitRadius || PAD_RADIUS);
@@ -147,7 +152,7 @@ export const studioGearGalleryMethods = {
         m.scale.set(k, k, k);
         const g = new THREE_.Group(); g.add(m); return g;
       }
-      const [base, rim] = SLOT_PAD_COLORS[id] || SLOT_PAD_COLORS.default;
+      const { base, rim } = getBuiltinSlotPadSkin(id) || BUILTIN_SLOT_PAD_SKINS[0];
       const g = new THREE_.Group();
       const disc = new THREE_.Mesh(new THREE_.CylinderGeometry(2.5, 2.7, 0.22, 24), new THREE_.MeshStandardMaterial({ color: base, roughness: 0.85 }));
       disc.position.y = 0.11;

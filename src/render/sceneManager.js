@@ -15,7 +15,7 @@ import { WorkerPlacementController } from '../ui/input/workerPlacementController
 import { DevConsole } from '../ui/hud/devConsole.js';
 import { MinimapHud, SquadCommandBar, VictoryScreenModal } from '../ui/hud/rtsCursorManager.js';
 import { dataRegistry } from '../data/dataRegistry.js';
-import { getCircleSlots, resolveSlotPositionMeters } from '../data/slotRules.js';
+import { getCircleSlots, resolveSlotPositionMeters, BUILTIN_SLOT_PAD_SKINS, getBuiltinSlotPadSkin, slotPadSkinKey } from '../data/slotRules.js';
 import { resolveBuildingRenderBaseY } from './structureSurface.js';
 
 export class SceneManager {
@@ -702,9 +702,31 @@ export class SceneManager {
 
       grp.visible = false;
       this.slotPadsGroup.add(grp);
-      this._slotPadPool.push({ group: grp, baseMat, rimMat });
+      this._slotPadPool.push({ group: grp, base, baseMat, rimMat, skinMesh: null });
     }
     return this._slotPadPool[index];
+  }
+
+  /** Shows an imported floor skin on a pad (hides the built-in disc), or restores the disc when `skin` is null. */
+  _applySlotPadSkinMesh(entry, skin, skinKey) {
+    if (!skin) {
+      if (entry.skinMesh) entry.skinMesh.visible = false;
+      if (entry.base) entry.base.visible = true;
+      return;
+    }
+    if (!entry.skinMesh) {
+      entry.skinMesh = new THREE.Mesh(
+        new THREE.BufferGeometry(),
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.04 })
+      );
+      entry.skinMesh.receiveShadow = true;
+      entry.group.add(entry.skinMesh);
+    }
+    entry.skinMesh.geometry = this.buildingModelFactory._skinGeometry(skinKey, skin);   // cached, shared: never disposed here
+    const k = 2.6 / (skin.fitRadius || 2.6);
+    entry.skinMesh.scale.set(k, k, k);
+    entry.skinMesh.visible = true;
+    if (entry.base) entry.base.visible = false;
   }
 
   _updateSlotPadsRender(buildings, selectedBldIds) {
@@ -739,12 +761,12 @@ export class SceneManager {
             (hoveredSlot && hoveredSlot.hostBuilding?.id === host.id && hoveredSlot.slotDef?.id === slot.id && hoveredSlot.slotIndex === idx) ||
             (hostSelected && activeSlotRef && activeSlotRef.slotId === slot.id && activeSlotRef.slotIndex === idx)
           );
-          pads.push({ x: pos.x, z: pos.z, highlight: isFocused || (hostSelected && host.team === 1), slotSkinId: slot.slotSkinId || 'default' });
+          pads.push({ x: pos.x, z: pos.z, highlight: isFocused || (hostSelected && host.team === 1), slotSkinId: slot.slotSkinId || 'default', hostType: host.type });
         }
       }
     }
 
-    const key = pads.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)},${p.highlight ? 1 : 0},${p.slotSkinId}`).join('|');
+    const key = pads.map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)},${p.highlight ? 1 : 0},${p.hostType}:${p.slotSkinId}`).join('|');
     if (this._lastSlotPadsKey === key) return;
     this._lastSlotPadsKey = key;
 
@@ -753,14 +775,13 @@ export class SceneManager {
       const entry = this._getOrCreateSlotPadAt(i);
       const gy = this._sampleGroundHeightFast(p.x, p.z);
       entry.group.position.set(p.x, gy, p.z);
-      const padColors = {
-        default: [0x334155, 0xf59e0b],
-        stone_pad: [0x64748b, 0xcbd5e1],
-        wood_platform: [0x78350f, 0xd97706],
-        marble_pad: [0xcbd5e1, 0x38bdf8],
-        gold_trim: [0x451a03, 0xfbbf24]
-      };
-      const [baseCol, rimCol] = padColors[p.slotSkinId] || padColors.default;
+      const builtin = getBuiltinSlotPadSkin(p.slotSkinId);
+      const { base: baseCol, rim: rimCol } = builtin || BUILTIN_SLOT_PAD_SKINS[0];
+      // an imported floor skin (stored as the "slotpad:<host type>" skin list) replaces the built-in disc
+      const customSkin = builtin
+        ? null
+        : this.buildingModelFactory.getActiveSkin?.(slotPadSkinKey(p.hostType), p.slotSkinId) || null;
+      this._applySlotPadSkinMesh(entry, customSkin, slotPadSkinKey(p.hostType));
       if (entry.baseMat) entry.baseMat.color.setHex(baseCol);
       entry.rimMat.color.setHex(p.highlight ? 0x2dd4bf : rimCol);
       entry.rimMat.opacity = p.highlight ? 0.9 : 0.42;

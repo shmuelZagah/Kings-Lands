@@ -476,3 +476,28 @@ test('slot add-ons build themselves with no workers (workers only speed them up)
   for (let i = 0; i < need && !occ.isCompleted; i++) gs.stepTick([]);
   assert.equal(occ.isCompleted, true, 'finished by itself');
 });
+
+test('imported floor skin (slotpad:<host>) replaces the pad disc; built-in ids keep it', async () => {
+  const { SceneManager } = await import('../../src/render/sceneManager.js');
+  const skin = { id: 'lava', fitRadius: 5, mesh: { vertices: [[0, 0, 0], [1, 0, 0], [0, 0, 1]], faces: [[0, 1, 2]], colors: [[255, 0, 0], [0, 255, 0], [0, 0, 255]] } };
+  const calls = [];
+  const ctx = { buildingModelFactory: { _skinGeometry: (key, sk) => { calls.push([key, sk.id]); return { geo: key }; } } };
+  const base = { visible: true };
+  const entry = { group: { add() {} }, base, skinMesh: null };
+  SceneManager.prototype._applySlotPadSkinMesh.call(ctx, entry, skin, 'slotpad:citadel');
+  assert.equal(base.visible, false, 'built-in disc hidden');
+  assert.equal(entry.skinMesh.visible, true);
+  assert.deepEqual(calls, [['slotpad:citadel', 'lava']]);
+  assert.ok(Math.abs(entry.skinMesh.scale.x - 2.6 / 5) < 1e-9, 'scaled so the skin radius matches the pad');
+  SceneManager.prototype._applySlotPadSkinMesh.call(ctx, entry, null, 'slotpad:citadel');
+  assert.equal(base.visible, true);
+  assert.equal(entry.skinMesh.visible, false);
+});
+
+test('built-in floor skins are defined once and cover the renderer defaults', async () => {
+  const { BUILTIN_SLOT_PAD_SKINS, getBuiltinSlotPadSkin, slotPadSkinKey } = await import('../../src/data/slotRules.js');
+  assert.deepEqual(BUILTIN_SLOT_PAD_SKINS.map((k) => k.id), ['default', 'stone_pad', 'wood_platform', 'marble_pad', 'gold_trim']);
+  assert.equal(getBuiltinSlotPadSkin('marble_pad').rim, 0x38bdf8);
+  assert.equal(getBuiltinSlotPadSkin('lava'), null);
+  assert.equal(slotPadSkinKey('citadel'), 'slotpad:citadel');
+});

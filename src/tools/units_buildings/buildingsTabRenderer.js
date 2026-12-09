@@ -269,7 +269,7 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
 
       ${(() => {
         const sk = dataRegistry.getBuildingSkin(bDef.id);
-        const items = Object.entries(sk?.items || {});
+        const items = Object.entries(sk?.items || {}).filter(([, v]) => !v?.pictureOnly);
         const activeId = sk?.active || 'default';
         const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         const card = (sid, label, icon, isPlaceholder = false) => {
