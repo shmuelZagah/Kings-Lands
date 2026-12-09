@@ -18,6 +18,8 @@ import { NavTileType } from '../nav/grid.js';
 import { FormationTypes, unitRadiusFxOf } from '../formations/formations.js';
 import { CompanyOrderType } from '../formations/company.js';
 import { DirectionalArc } from './combatSystem.js';
+import { isCompanyWorker, isHqBuildingDef } from '../../data/raceRuntimeRules.js';
+import { simUnitStats } from '../simConfig.js';
 
 export const MORALE_BREAK_THRESHOLD_PERMILLE = 200; // 20%
 export const MORALE_RALLY_THRESHOLD_PERMILLE = 500; // 50%
@@ -28,7 +30,8 @@ export class MoraleStaminaSystem {
   constructor() {}
 
   applyMoraleShock(comp, rawDropPermille, _reason = '') {
-    if (!comp || comp.unitType === 'worker' || comp.isHero || comp.unitType === 'hero') return;
+    const unitUnits = simUnitStats()?.units;
+    if (!comp || isCompanyWorker(comp, unitUnits) || comp.isHero || comp.unitType === 'hero') return;
     const mult = (comp.moraleLossMultiplierPermille ?? 1000) | 0;
     const scaledDrop = mulDiv(rawDropPermille | 0, mult, 1000);
     comp.moralePermille = fxClamp((comp.moralePermille | 0) - scaledDrop, 0, 1000);
@@ -41,7 +44,8 @@ export class MoraleStaminaSystem {
     isChargeImpact = false,
     isFireArrow = false
   ) {
-    if (!comp || comp.unitType === 'worker' || comp.isHero || comp.unitType === 'hero') return;
+    const unitUnits = simUnitStats()?.units;
+    if (!comp || isCompanyWorker(comp, unitUnits) || comp.isHero || comp.unitType === 'hero') return;
     let drop = 0;
 
     if (attackArc === DirectionalArc.SIDE) {
@@ -78,10 +82,12 @@ export class MoraleStaminaSystem {
   _findTeamCitadelCoordsFx(gameState, team) {
     const bIds = gameState.constructionSystem?.sortedBuildingIds || [];
     const buildings = gameState.constructionSystem?.buildings;
+    const unitUnits = simUnitStats()?.units;
     if (buildings) {
+      const bDefs = gameState.constructionSystem?.buildingDefs;
       for (let i = 0; i < bIds.length; i++) {
         const b = buildings.get(bIds[i]);
-        if (b && !b.isDestroyed && b.hp > 0 && b.team === (team | 0) && b.type === 'citadel') {
+        if (b && !b.isDestroyed && b.hp > 0 && b.team === (team | 0) && isHqBuildingDef(bDefs?.[b.type], b.type, unitUnits)) {
           return { xFx: b.xFx, zFx: b.zFx };
         }
       }
@@ -93,7 +99,8 @@ export class MoraleStaminaSystem {
   }
 
   triggerCompanyBreak(gameState, comp, isCascade = false) {
-    if (!comp || comp.isBroken || comp.unitType === 'worker' || comp.isHero || comp.unitType === 'hero') return;
+    const unitUnits = simUnitStats()?.units;
+    if (!comp || comp.isBroken || isCompanyWorker(comp, unitUnits) || comp.isHero || comp.unitType === 'hero') return;
     comp.isBroken = true;
     comp.moralePermille = 50;
     comp.minRoutingTicks = 130; // Must flee for at least 6.5s (130 ticks) before rallying is possible
@@ -213,7 +220,7 @@ export class MoraleStaminaSystem {
         }
 
         if (
-          comp.unitType !== 'worker' &&
+          !isCompanyWorker(comp, simUnitStats()?.units) &&
           (comp.moralePermille | 0) < MORALE_BREAK_THRESHOLD_PERMILLE
         ) {
           this.triggerCompanyBreak(gameState, comp, false);
@@ -227,11 +234,12 @@ export class MoraleStaminaSystem {
     // (A) Mass Rout: >= 3 allied squads within 34m are routing AND >= 62% of allied soldiers in that radius are routing, OR
     // (B) Overwhelmed Lone Squad: 1+ allied squad routing within 32m, no other non-broken allied squads nearby,
     //     enemy soldiers in radius >= 20 AND outnumber allies by >= 2x, and this squad is already shaken (morale <= 360).
+    const unitUnitsForCascade = simUnitStats()?.units;
     for (let i = 0; i < activeCompanies.length; i++) {
       const comp = activeCompanies[i];
       if (
         comp.isBroken ||
-        comp.unitType === 'worker' ||
+        isCompanyWorker(comp, unitUnitsForCascade) ||
         (comp.cascadeImmunityTicks | 0) > 0
       ) {
         continue;
@@ -253,7 +261,7 @@ export class MoraleStaminaSystem {
 
       for (let j = 0; j < activeCompanies.length; j++) {
         const other = activeCompanies[j];
-        if (other.id === comp.id || other.unitType === 'worker') continue;
+        if (other.id === comp.id || isCompanyWorker(other, unitUnitsForCascade)) continue;
         const dist = fxHypot(
           (other.anchorXFx - comp.anchorXFx) | 0,
           (other.anchorZFx - comp.anchorZFx) | 0

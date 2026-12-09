@@ -1,6 +1,1336 @@
 {
-  "buildings": {},
-  "linearStructures": {},
+  "buildings": {
+    "citadel": {
+      "id": "citadel",
+      "name": "Citadel (HQ)",
+      "isResourceDropoff": true,
+      "cost": {
+        "coins": 1000,
+        "wood": 400,
+        "stone": 300,
+        "iron": 0
+      },
+      "description": "Town Hall stronghold. Spawns with 6 defensive bastion slots, recruits Builders, and stores resources.",
+      "footprintRadiusMeters": 8,
+      "buildTimeTicks": 5400,
+      "maxHp": 5000,
+      "passiveCoinsPerSec": 10,
+      "popCapBonus": 40,
+      "canAutoLevel": false,
+      "maxLevel": 3,
+      "trainSpeedBonusPctPerLevel": 15,
+      "hpPerLevelBonus": 400,
+      "damageStages": [70,35],
+      "options": [
+        {
+          "id": "worker",
+          "name": "Royal Builders",
+          "kind": "unit",
+          "unitType": "worker",
+          "unlockLevel": 1,
+          "cost": {
+            "coins": 100,
+            "wood": 0,
+            "stone": 0,
+            "iron": 0
+          },
+          "trainTicks": 80,
+          "xpReward": 0
+        },
+        {
+          "id": "heroes_menu",
+          "name": "Heroes",
+          "kind": "heroes_menu",
+          "unlockLevel": 1,
+          "cost": {
+            "coins": 0,
+            "wood": 0,
+            "stone": 0,
+            "iron": 0
+          },
+          "trainTicks": 0,
+          "xpReward": 0
+        },
+        {
+          "id": "royal_taxation",
+          "name": "Royal Charter",
+          "kind": "research",
+          "unlockLevel": 1,
+          "cost": {
+            "coins": 250,
+            "wood": 0,
+            "stone": 0,
+            "iron": 100
+          },
+          "trainTicks": 120,
+          "xpReward": 0
+        }
+      ],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "fire_main",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [0,11,0],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 1,
+          "maxLevel": null,
+          "range": 38,
+          "damage": 34,
+          "reloadMinTicks": 12,
+          "reloadMaxTicks": 18,
+          "volleyCount": 3,
+          "elevationRangeBonus": 6
+        }
+      ],
+      "slots": {
+        "shape": "circle",
+        "count": 6,
+        "radiusMeters": 10.5,
+        "allowed": [
+          {
+            "buildingId": "watchtower"
+          },
+          {
+            "buildingId": "ballista_tower"
+          }
+        ]
+      },
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "gathering_camp": {
+      "id": "gathering_camp",
+      "name": "Gathering Camp",
+      "isResourceDropoff": true,
+      "cost": {
+        "coins": 150,
+        "wood": 100,
+        "stone": 0,
+        "iron": 0
+      },
+      "description": "Recruits Gatherers and serves as a drop-off storage site for all harvested resources.",
+      "footprintRadiusMeters": 5,
+      "buildTimeTicks": 900,
+      "maxHp": 900,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": true,
+      "maxLevel": 3,
+      "trainSpeedBonusPctPerLevel": 15,
+      "hpPerLevelBonus": 250,
+      "baseUpgradeCostCoins": 260,
+      "xpPerLevel": 600,
+      "damageStages": [70,35],
+      "options": [
+        {
+          "id": "gatherer",
+          "name": "Resource Gatherer",
+          "kind": "unit",
+          "unitType": "worker",
+          "unlockLevel": 1,
+          "cost": {
+            "coins": 80,
+            "wood": 0,
+            "stone": 0,
+            "iron": 0
+          },
+          "trainTicks": 75,
+          "xpReward": 35
+        },
+        {
+          "id": "forestry_tools",
+          "name": "Steel Axes & Picks",
+          "kind": "research",
+          "unlockLevel": 2,
+          "cost": {
+            "coins": 120,
+            "wood": 0,
+            "stone": 0,
+            "iron": 40
+          },
+          "trainTicks": 120,
+          "xpReward": 60
+        }
+      ],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "watchtower",
+          "kind": "model",
+          "name": "Watchtower",
+          "parent": null,
+          "enabled": true,
+          "pos": [2.8000000000000003,0,-2.6],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 3,
+          "maxLevel": null,
+          "model": {
+            "type": "primitive",
+            "ref": "watchtower"
+          }
+        },
+        {
+          "id": "fire_watchtower",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [0.8,7.5,-0.6],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 3,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 10,
+          "reloadMinTicks": 44,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "house": {
+      "id": "house",
+      "name": "House",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 100,
+        "wood": 60,
+        "stone": 0,
+        "iron": 0
+      },
+      "description": "Provides +20 Population Cap and passive coin income.",
+      "footprintRadiusMeters": 4,
+      "buildTimeTicks": 900,
+      "maxHp": 650,
+      "passiveCoinsPerSec": 3,
+      "popCapBonus": 20,
+      "canAutoLevel": false,
+      "maxLevel": 3,
+      "trainSpeedBonusPctPerLevel": 0,
+      "hpPerLevelBonus": 200,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "barracks": {
+      "id": "barracks",
+      "name": "Barracks",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 300,
+        "wood": 200,
+        "stone": 0,
+        "iron": 0
+      },
+      "description": "Recruits Swordsmen and Spearmen.",
+      "footprintRadiusMeters": 6,
+      "buildTimeTicks": 1100,
+      "maxHp": 1400,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": true,
+      "maxLevel": 3,
+      "trainSpeedBonusPctPerLevel": 15,
+      "hpPerLevelBonus": 250,
+      "baseUpgradeCostCoins": 380,
+      "xpPerLevel": 700,
+      "damageStages": [70,35],
+      "options": [
+        {
+          "id": "swordsman",
+          "name": "Citadel Swordsmen",
+          "kind": "unit",
+          "unitType": "swordsman",
+          "unlockLevel": 1,
+          "cost": {
+            "coins": 160,
+            "wood": 0,
+            "stone": 0,
+            "iron": 40
+          },
+          "trainTicks": 120,
+          "xpReward": 40
+        },
+        {
+          "id": "spearman",
+          "name": "Tower Spearmen",
+          "kind": "unit",
+          "unitType": "spearman",
+          "unlockLevel": 1,
+          "cost": {
+            "coins": 140,
+            "wood": 0,
+            "stone": 0,
+            "iron": 30
+          },
+          "trainTicks": 110,
+          "xpReward": 35
+        }
+      ],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "watchtower",
+          "kind": "model",
+          "name": "Watchtower",
+          "parent": null,
+          "enabled": true,
+          "pos": [3.3600000000000003,0,-3.12],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 3,
+          "maxLevel": null,
+          "model": {
+            "type": "primitive",
+            "ref": "watchtower"
+          }
+        },
+        {
+          "id": "fire_watchtower",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [0.9,8,-0.8],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 3,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 10,
+          "reloadMinTicks": 44,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "archery_range": {
+      "id": "archery_range",
+      "name": "Archery Range",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 250,
+        "wood": 250,
+        "stone": 0,
+        "iron": 0
+      },
+      "description": "Recruits Archers and Crossbowmen.",
+      "footprintRadiusMeters": 6,
+      "buildTimeTicks": 1100,
+      "maxHp": 1250,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": true,
+      "maxLevel": 3,
+      "trainSpeedBonusPctPerLevel": 15,
+      "hpPerLevelBonus": 250,
+      "baseUpgradeCostCoins": 350,
+      "xpPerLevel": 700,
+      "damageStages": [70,35],
+      "options": [
+        {
+          "id": "archer",
+          "name": "Ithilien Longbowmen",
+          "kind": "unit",
+          "unitType": "archer",
+          "unlockLevel": 1,
+          "cost": {
+            "coins": 140,
+            "wood": 80,
+            "stone": 0,
+            "iron": 0
+          },
+          "trainTicks": 110,
+          "xpReward": 35
+        },
+        {
+          "id": "crossbowman",
+          "name": "Heavy Crossbowmen",
+          "kind": "unit",
+          "unitType": "archer",
+          "unlockLevel": 2,
+          "cost": {
+            "coins": 170,
+            "wood": 90,
+            "stone": 0,
+            "iron": 40
+          },
+          "trainTicks": 130,
+          "xpReward": 45
+        }
+      ],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "watchtower",
+          "kind": "model",
+          "name": "Watchtower",
+          "parent": null,
+          "enabled": true,
+          "pos": [3.3600000000000003,0,-3.12],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 3,
+          "maxLevel": null,
+          "model": {
+            "type": "primitive",
+            "ref": "watchtower"
+          }
+        },
+        {
+          "id": "fire_watchtower",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [0.9,8,-0.8],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 3,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 10,
+          "reloadMinTicks": 44,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "stables": {
+      "id": "stables",
+      "name": "Stables",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 400,
+        "wood": 250,
+        "stone": 0,
+        "iron": 100
+      },
+      "description": "Grand Cavalry Complex. Recruits Light and Heavy Cavalry.",
+      "footprintRadiusMeters": 8,
+      "buildTimeTicks": 1300,
+      "maxHp": 1650,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": true,
+      "maxLevel": 3,
+      "trainSpeedBonusPctPerLevel": 15,
+      "hpPerLevelBonus": 250,
+      "baseUpgradeCostCoins": 450,
+      "xpPerLevel": 750,
+      "damageStages": [70,35],
+      "options": [
+        {
+          "id": "light_cavalry",
+          "name": "Outrider Lancers",
+          "kind": "unit",
+          "unitType": "cavalry",
+          "unlockLevel": 1,
+          "cost": {
+            "coins": 240,
+            "wood": 0,
+            "stone": 0,
+            "iron": 60
+          },
+          "trainTicks": 140,
+          "xpReward": 45
+        },
+        {
+          "id": "heavy_cavalry",
+          "name": "Swan Knights Cavalry",
+          "kind": "unit",
+          "unitType": "cavalry",
+          "unlockLevel": 2,
+          "cost": {
+            "coins": 320,
+            "wood": 0,
+            "stone": 0,
+            "iron": 110
+          },
+          "trainTicks": 170,
+          "xpReward": 55
+        }
+      ],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "watchtower",
+          "kind": "model",
+          "name": "Watchtower",
+          "parent": null,
+          "enabled": true,
+          "pos": [4.48,0,-4.16],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 3,
+          "maxLevel": null,
+          "model": {
+            "type": "primitive",
+            "ref": "watchtower"
+          }
+        },
+        {
+          "id": "fire_watchtower",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [1.1,8.2,-1],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 3,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 10,
+          "reloadMinTicks": 44,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "siege_works": {
+      "id": "siege_works",
+      "name": "Siege Works",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 500,
+        "wood": 400,
+        "stone": 0,
+        "iron": 200
+      },
+      "description": "Recruits Ballistas, Battering Rams, and Catapults.",
+      "footprintRadiusMeters": 7,
+      "buildTimeTicks": 1500,
+      "maxHp": 1650,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": true,
+      "maxLevel": 3,
+      "trainSpeedBonusPctPerLevel": 15,
+      "hpPerLevelBonus": 250,
+      "baseUpgradeCostCoins": 520,
+      "xpPerLevel": 800,
+      "damageStages": [70,35],
+      "options": [
+        {
+          "id": "ballista",
+          "name": "Field Ballista",
+          "kind": "unit",
+          "unitType": "ballista",
+          "unlockLevel": 1,
+          "cost": {
+            "coins": 280,
+            "wood": 140,
+            "stone": 0,
+            "iron": 120
+          },
+          "trainTicks": 160,
+          "xpReward": 55
+        },
+        {
+          "id": "battering_ram",
+          "name": "Iron Battering Ram",
+          "kind": "unit",
+          "unitType": "swordsman",
+          "unlockLevel": 2,
+          "cost": {
+            "coins": 300,
+            "wood": 0,
+            "stone": 0,
+            "iron": 140
+          },
+          "trainTicks": 170,
+          "xpReward": 55
+        },
+        {
+          "id": "catapult",
+          "name": "Siege Catapult",
+          "kind": "unit",
+          "unitType": "archer",
+          "unlockLevel": 3,
+          "cost": {
+            "coins": 380,
+            "wood": 0,
+            "stone": 120,
+            "iron": 160
+          },
+          "trainTicks": 200,
+          "xpReward": 65
+        }
+      ],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "watchtower",
+          "kind": "model",
+          "name": "Watchtower",
+          "parent": null,
+          "enabled": true,
+          "pos": [3.9200000000000004,0,-3.64],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 3,
+          "maxLevel": null,
+          "model": {
+            "type": "primitive",
+            "ref": "watchtower"
+          }
+        },
+        {
+          "id": "fire_watchtower",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [1,8.2,-0.9],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 3,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 10,
+          "reloadMinTicks": 44,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "blacksmith": {
+      "id": "blacksmith",
+      "name": "Blacksmith",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 300,
+        "wood": 150,
+        "stone": 0,
+        "iron": 150
+      },
+      "description": "Researches global weapon and armor upgrades.",
+      "footprintRadiusMeters": 5,
+      "buildTimeTicks": 1000,
+      "maxHp": 1200,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": true,
+      "maxLevel": 3,
+      "trainSpeedBonusPctPerLevel": 15,
+      "hpPerLevelBonus": 250,
+      "baseUpgradeCostCoins": 340,
+      "xpPerLevel": 650,
+      "damageStages": [70,35],
+      "options": [
+        {
+          "id": "forged_blades",
+          "name": "Forged Steel Blades",
+          "kind": "research",
+          "unlockLevel": 1,
+          "cost": {
+            "coins": 200,
+            "wood": 0,
+            "stone": 0,
+            "iron": 120
+          },
+          "trainTicks": 140,
+          "xpReward": 60
+        },
+        {
+          "id": "heavy_plate",
+          "name": "Mithril-Laced Armor",
+          "kind": "research",
+          "unlockLevel": 1,
+          "cost": {
+            "coins": 220,
+            "wood": 0,
+            "stone": 0,
+            "iron": 140
+          },
+          "trainTicks": 150,
+          "xpReward": 60
+        },
+        {
+          "id": "bodkin_arrows",
+          "name": "Bodkin Warheads",
+          "kind": "research",
+          "unlockLevel": 2,
+          "cost": {
+            "coins": 180,
+            "wood": 0,
+            "stone": 0,
+            "iron": 100
+          },
+          "trainTicks": 130,
+          "xpReward": 50
+        },
+        {
+          "id": "barding",
+          "name": "Cavalry Barding",
+          "kind": "research",
+          "unlockLevel": 2,
+          "cost": {
+            "coins": 240,
+            "wood": 0,
+            "stone": 0,
+            "iron": 150
+          },
+          "trainTicks": 160,
+          "xpReward": 65
+        }
+      ],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "watchtower",
+          "kind": "model",
+          "name": "Watchtower",
+          "parent": null,
+          "enabled": true,
+          "pos": [2.8000000000000003,0,-2.6],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 3,
+          "maxLevel": null,
+          "model": {
+            "type": "primitive",
+            "ref": "watchtower"
+          }
+        },
+        {
+          "id": "fire_watchtower",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [0.8,7.6,-0.7],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 3,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 10,
+          "reloadMinTicks": 44,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "watchtower": {
+      "id": "watchtower",
+      "name": "Watchtower",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 150,
+        "wood": 0,
+        "stone": 150,
+        "iron": 0
+      },
+      "description": "Defensive arrow tower. Can garrison up to 2 companies (Archers add extra arrows & DPS).",
+      "footprintRadiusMeters": 3,
+      "buildTimeTicks": 950,
+      "maxHp": 1100,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "maxGarrison": 2,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "fire_main",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [0,8.2,0.3],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 1,
+          "maxLevel": null,
+          "range": 28,
+          "damage": 8,
+          "reloadMinTicks": 40,
+          "reloadMaxTicks": 54,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ],
+      "partialBases": [
+        "fence",
+        "walkable_wall"
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "ballista_tower": {
+      "id": "ballista_tower",
+      "name": "Ballista Tower",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 250,
+        "wood": 0,
+        "stone": 150,
+        "iron": 100
+      },
+      "description": "Heavy siege defense tower with long-range anti-armor bolts.",
+      "footprintRadiusMeters": 4,
+      "buildTimeTicks": 1150,
+      "maxHp": 1450,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "mountedBallistaUnitId": "ballista",
+      "maxGarrison": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "fire_main",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [0,8.5,0.65],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 1,
+          "maxLevel": null,
+          "range": 36,
+          "damage": 18,
+          "reloadMinTicks": 48,
+          "reloadMaxTicks": 64,
+          "volleyCount": 1,
+          "elevationRangeBonus": 6
+        }
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "infirmary": {
+      "id": "infirmary",
+      "name": "Healing Well",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 250,
+        "wood": 200,
+        "stone": 0,
+        "iron": 0
+      },
+      "description": "Heals nearby out-of-combat units and reinforces fallen squad members at 50% unit cost.",
+      "footprintRadiusMeters": 4,
+      "buildTimeTicks": 900,
+      "maxHp": 1050,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "xpPerLevel": 500,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "abilityRadiusMeters": 22,
+      "abilities": [
+        {
+          "type": "heal_aura",
+          "healPerTick": 3,
+          "healPulseIntervalTicks": 10,
+          "outOfCombatDelaySec": 3,
+          "reinforceIntervalTicks": 70
+        }
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "banner_house": {
+      "id": "banner_house",
+      "name": "Arcane Sanctum Pillar",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 300,
+        "wood": 250,
+        "stone": 0,
+        "iron": 0
+      },
+      "description": "Boosts nearby friendly unit damage & defense by 20% and accelerates morale recovery.",
+      "footprintRadiusMeters": 4,
+      "buildTimeTicks": 900,
+      "maxHp": 1150,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "xpPerLevel": 500,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "abilityRadiusMeters": 26,
+      "abilities": [
+        {
+          "type": "buff_aura",
+          "attackPercent": 20,
+          "defensePercent": 20,
+          "rangePercent": 0
+        }
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "guard_tower": {
+      "id": "guard_tower",
+      "name": "Guard Tower",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 90,
+        "wood": 80,
+        "stone": 40,
+        "iron": 0
+      },
+      "description": "Light perimeter tower and anchor post for fences and walls.",
+      "footprintRadiusMeters": 2.5,
+      "footprintLength": 5,
+      "footprintWidth": 5,
+      "buildTimeTicks": 650,
+      "maxHp": 750,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "maxGarrison": 1,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "parts": [
+        {
+          "id": "fire_main",
+          "kind": "fire_point",
+          "name": "Fire point",
+          "parent": null,
+          "enabled": true,
+          "pos": [0,6.8,0.3],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 1,
+          "maxLevel": null,
+          "range": 24,
+          "damage": 7,
+          "reloadMinTicks": 46,
+          "reloadMaxTicks": 58,
+          "volleyCount": 1,
+          "elevationRangeBonus": 4
+        }
+      ],
+      "partialBases": [
+        "fence",
+        "walkable_wall"
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "stairs_tower": {
+      "id": "stairs_tower",
+      "name": "Stairs Tower",
+      "walkableTop": true,
+      "topHeightMeters": 4.2,
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 130,
+        "wood": 40,
+        "stone": 140,
+        "iron": 0
+      },
+      "description": "Large stone stairwell tower granting units access to walkable wall tops.",
+      "footprintRadiusMeters": 4,
+      "footprintLength": 8,
+      "footprintWidth": 8,
+      "buildTimeTicks": 850,
+      "maxHp": 1300,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 750,
+      "meleeProtectionPermille": 450,
+      "accessPoints": [
+        {
+          "ground": [0,5],
+          "top": [0,0],
+          "layer": "wallTop"
+        }
+      ],
+      "partialBases": [
+        "fence",
+        "walkable_wall"
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "bridge_pillar": {
+      "id": "bridge_pillar",
+      "name": "Bridge Pillar",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 80,
+        "wood": 0,
+        "stone": 100,
+        "iron": 0
+      },
+      "description": "Masonry abutment pillar that anchors stone bridges on riverbanks.",
+      "footprintRadiusMeters": 2.5,
+      "passable": true,
+      "footprintLength": 5,
+      "footprintWidth": 5,
+      "buildTimeTicks": 550,
+      "maxHp": 1100,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 750,
+      "meleeProtectionPermille": 450,
+      "partialBases": [
+        "stone_bridge"
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "race": "human"
+    },
+    "fence_segment": {
+      "id": "fence_segment",
+      "name": "Fence Segment",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 15,
+        "wood": 25,
+        "stone": 0,
+        "iron": 0
+      },
+      "description": "Timber palisade fence piece.",
+      "footprintRadiusMeters": 2.4,
+      "footprintLength": 5,
+      "footprintWidth": 1.4,
+      "buildTimeTicks": 260,
+      "maxHp": 320,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 500,
+      "meleeProtectionPermille": 250,
+      "partialOnly": true,
+      "race": "human"
+    },
+    "wall_segment": {
+      "id": "wall_segment",
+      "name": "Stone Wall Segment",
+      "walkableTop": true,
+      "topHeightMeters": 4.2,
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 30,
+        "wood": 0,
+        "stone": 45,
+        "iron": 0
+      },
+      "description": "Walkable stone battlement segment with slot conversion support.",
+      "footprintRadiusMeters": 2.5,
+      "footprintLength": 5,
+      "footprintWidth": 2.4,
+      "buildTimeTicks": 380,
+      "maxHp": 950,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 800,
+      "meleeProtectionPermille": 500,
+      "slots": {
+        "shape": "onSpan",
+        "allowed": [
+          {
+            "buildingId": "guard_tower"
+          },
+          {
+            "buildingId": "ballista_tower"
+          },
+          {
+            "buildingId": "wall_gate",
+            "occupiesSegments": 2
+          }
+        ]
+      },
+      "partialBases": [
+        "fence",
+        "walkable_wall"
+      ],
+      "partialOnly": true,
+      "race": "human"
+    },
+    "bridge_segment": {
+      "id": "bridge_segment",
+      "name": "Bridge Deck",
+      "walkableDeck": true,
+      "deckHeightMeters": 1.6,
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 120,
+        "wood": 40,
+        "stone": 140,
+        "iron": 0
+      },
+      "description": "Stretchable stone bridge span across rivers and water.",
+      "footprintRadiusMeters": 3.5,
+      "footprintLength": 10,
+      "footprintWidth": 7,
+      "buildTimeTicks": 650,
+      "maxHp": 1150,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 750,
+      "meleeProtectionPermille": 450,
+      "partialOnly": true,
+      "race": "human"
+    },
+    "wall_gate": {
+      "id": "wall_gate",
+      "name": "Wall Gatehouse",
+      "passable": true,
+      "isGate": true,
+      "walkableTop": true,
+      "topHeightMeters": 4.2,
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 120,
+        "wood": 60,
+        "stone": 110,
+        "iron": 40
+      },
+      "description": "Reinforced passable stone archway spanning two wall segments.",
+      "footprintRadiusMeters": 5,
+      "footprintLength": 10,
+      "footprintWidth": 3.4,
+      "buildTimeTicks": 750,
+      "maxHp": 1350,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 800,
+      "meleeProtectionPermille": 500,
+      "partialOnly": true,
+      "race": "human"
+    },
+    "wall_tower": {
+      "id": "wall_tower",
+      "name": "Wall Tower",
+      "walkableTop": true,
+      "topHeightMeters": 4.2,
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 110,
+        "wood": 0,
+        "stone": 120,
+        "iron": 0
+      },
+      "description": "Stone bastion tower anchoring walkable wall spans.",
+      "footprintRadiusMeters": 3.5,
+      "footprintLength": 7,
+      "footprintWidth": 7,
+      "buildTimeTicks": 800,
+      "maxHp": 1200,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 750,
+      "meleeProtectionPermille": 450,
+      "partialBases": [
+        "fence",
+        "walkable_wall"
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "partialOnly": true,
+      "race": "human"
+    }
+  },
+  "linearStructures": {
+    "fence": {
+      "id": "fence",
+      "label": "Timber Fence",
+      "mode": "stretch",
+      "stretchToFit": false,
+      "segmentBuildingId": "fence_segment",
+      "segmentLength": 5,
+      "hpScope": "perSegment",
+      "anchors": {
+        "maxSpan": 20
+      },
+      "collapseWhen": "never",
+      "walkable": null,
+      "buildRequirements": [
+        "builder"
+      ],
+      "kind": "segment",
+      "race": "human"
+    },
+    "walkable_wall": {
+      "id": "walkable_wall",
+      "label": "Walkable Stone Wall",
+      "mode": "stretch",
+      "stretchToFit": false,
+      "segmentBuildingId": "wall_segment",
+      "segmentLength": 5,
+      "hpScope": "perSegment",
+      "anchors": {
+        "maxSpan": 25
+      },
+      "collapseWhen": "never",
+      "walkable": {
+        "layer": "wallTop",
+        "freeEntryAtEnds": false
+      },
+      "buildRequirements": [
+        "builder"
+      ],
+      "kind": "segment",
+      "race": "human"
+    },
+    "stone_bridge": {
+      "id": "stone_bridge",
+      "label": "Stone Bridge",
+      "mode": "single",
+      "stretchToFit": true,
+      "maxLength": 56,
+      "segmentBuildingId": "bridge_segment",
+      "segmentLength": 10,
+      "hpScope": "perSegment",
+      "anchors": {
+        "maxSpan": 56
+      },
+      "collapseWhen": "allAnchors",
+      "walkable": {
+        "layer": "ground",
+        "freeEntryAtEnds": true
+      },
+      "buildRequirements": [
+        "builder"
+      ],
+      "kind": "segment",
+      "maxCrossDepth": null,
+      "race": "human"
+    },
+    "wall_gate": {
+      "id": "wall_gate",
+      "label": "Wall Gatehouse",
+      "kind": "building",
+      "race": "human"
+    },
+    "wall_tower": {
+      "id": "wall_tower",
+      "label": "Wall Tower",
+      "kind": "building",
+      "race": "human"
+    }
+  },
   "buildingVisuals": {
     "keyframes": {},
     "procedural": {}

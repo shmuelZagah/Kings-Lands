@@ -24,6 +24,8 @@ import {
   addBuildingDoorway,
   populateArchitectureByType
 } from './buildingArchitectures.js';
+import { hasBuiltinBuildingArchitecture } from '../data/builtinBuildingArchitectures.js';
+import { isHqBuildingDef } from '../data/raceRuntimeRules.js';
 
 const _tmpV = new THREE.Vector3();
 const _tmpN = new THREE.Vector3();
@@ -187,8 +189,16 @@ export class BuildingModelFactory {
       ? this.skinsSource.buildingSkins?.[type]
       : dataRegistry.getBuildingSkin(type);
     if (!entry) return null;
-    const targetSkinId = skinIdOverride || entry.active;
-    if (!targetSkinId || targetSkinId === 'default') return null;
+    let targetSkinId = skinIdOverride || entry.active;
+    if (!targetSkinId || targetSkinId === 'default') {
+      if (!skinIdOverride && !hasBuiltinBuildingArchitecture(type)) {
+        const firstReal = Object.entries(entry.items || {}).find(
+          ([, v]) => v && !v.pictureOnly && !v.isPlaceholderCube && v.mesh?.faces?.length
+        );
+        if (firstReal) return { id: firstReal[0], ...firstReal[1] };
+      }
+      return null;
+    }
     const item = entry.items?.[targetSkinId];
     return item?.mesh?.faces?.length ? { id: targetSkinId, ...item } : null;
   }
@@ -253,6 +263,7 @@ export class BuildingModelFactory {
         stone: ghostMat,
         darkStone: ghostMat,
         whiteStone: ghostMat,
+        pureWhite: ghostMat,
         wood: ghostMat,
         darkWood: ghostMat,
         teamRoof: ghostMat,
@@ -274,6 +285,7 @@ export class BuildingModelFactory {
     const stone = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.82 });
     const darkStone = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 });
     const whiteStone = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72 });
+    const pureWhite = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68 });
     const wood = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
     const darkWood = new THREE.MeshStandardMaterial({ color: 0x5c2808, roughness: 0.9 });
     const teamRoof = new THREE.MeshStandardMaterial({
@@ -298,6 +310,7 @@ export class BuildingModelFactory {
       stone,
       darkStone,
       whiteStone,
+      pureWhite,
       wood,
       darkWood,
       teamRoof,
@@ -329,6 +342,7 @@ export class BuildingModelFactory {
         stone,
         darkStone,
         whiteStone,
+        pureWhite,
         wood,
         darkWood,
         teamRoof,
@@ -669,7 +683,11 @@ export class BuildingModelFactory {
       skinMesh.scale.set(k, k, k);
       bodyGroup.add(skinMesh);
     } else {
-      populateArchitectureByType(type, r, mats, bodyGroup, doorSign);
+      const bDef = bld.buildingDefOverride || this._getBuildingsData()?.buildings?.[type] || null;
+      populateArchitectureByType(type, r, mats, bodyGroup, doorSign, {
+        length: bDef?.footprintLength,
+        width: bDef?.footprintWidth
+      });
       if (BUILDINGS_WITH_DOORS.has(type)) {
         doorLeaves = addBuildingDoorway(bodyGroup, r, mats, doorSign, type);
       }
@@ -679,12 +697,13 @@ export class BuildingModelFactory {
     if (!isGhost) {
       bodyGroup.traverse((child) => {
         if (child.isMesh) {
-          // Only cast shadows from primary structural materials (stone, wood, roof, thatch)
+          // Only cast shadows from primary structural materials (stone, wood, roof, thatch, white cube)
           const m = child.material;
           child.castShadow =
             m === mats.stone ||
             m === mats.darkStone ||
             m === mats.whiteStone ||
+            m === mats.pureWhite ||
             m === mats.wood ||
             m === mats.teamRoof ||
             m === mats.thatch;
@@ -744,7 +763,7 @@ export class BuildingModelFactory {
     const initLevel = Math.max(1, (bld.level | 0) || 1);
     const scaffoldGroup = new THREE.Group();
     let progressBarFill = null;
-    const h = type === 'citadel' ? 8.5 : 5.2;
+    const h = isHqBuildingDef(bDef, type) ? 8.5 : 5.2;
 
     if (!isGhost) {
       const polesGroup = new THREE.Group();

@@ -1,4 +1,5 @@
 import { simBuildings } from '../simConfig.js';
+import { isDropoffBuildingDef } from '../../data/raceRuntimeRules.js';
 import { computeTeamPopulation } from '../popCount.js';
 import {
   FX_ONE,
@@ -290,7 +291,7 @@ export class EconomySystem {
     for (let i = 0; i < sortedBuildingIds.length; i++) {
       const b = buildingsMap.get(sortedBuildingIds[i]);
       if (!b || b.team !== (team | 0) || !b.isCompleted || b.hp <= 0) continue;
-      if (b.type !== 'citadel' && b.type !== 'gathering_camp') continue;
+      if (!isDropoffBuildingDef(this.buildingDefs?.[b.type], b.type)) continue;
       const hitRadFx = Math.round((b.footprintRadiusMeters + 2.6) * FX_ONE) | 0;
       const d = fxHypot((b.xFx - (xFx | 0)) | 0, (b.zFx - (zFx | 0)) | 0);
       if (d <= hitRadFx) return b;
@@ -306,7 +307,7 @@ export class EconomySystem {
     for (let i = 0; i < sortedBuildingIds.length; i++) {
       const b = buildingsMap.get(sortedBuildingIds[i]);
       if (!b || b.team !== (team | 0) || !b.isCompleted || b.hp <= 0) continue;
-      if (b.type !== 'citadel' && b.type !== 'gathering_camp') continue;
+      if (!isDropoffBuildingDef(this.buildingDefs?.[b.type], b.type)) continue;
       const d = fxHypot((b.xFx - (xFx | 0)) | 0, (b.zFx - (zFx | 0)) | 0);
       if (d < bestDist) {
         bestDist = d;

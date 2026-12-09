@@ -29,6 +29,8 @@ import {
 import { FormationTypes } from '../formations/formations.js';
 import { CompanyOrderType } from '../formations/company.js';
 import { CombatSystem } from './combatSystem.js';
+import { isCompanyWorker } from '../../data/raceRuntimeRules.js';
+import { simUnitStats } from '../simConfig.js';
 
 const COHESIVE_ANCHOR_LEASH_FX = 24 * FX_ONE;
 
@@ -335,7 +337,8 @@ export class UnitCombatSystem {
       !isRampaging &&
       ((comp.targetEnemyCompanyId | 0) >= 0 || (comp.targetEnemyBuildingId | 0) > 0);
 
-    if (comp.isWorking || comp.unitType === 'worker') {
+    const unitUnits = simUnitStats()?.units;
+    if (comp.isWorking || isCompanyWorker(comp, unitUnits)) {
       return false;
     }
 
@@ -715,7 +718,7 @@ export class UnitCombatSystem {
         enemyComp.formation !== FormationTypes.SPEAR_WALL &&
         enemyComp.formation !== FormationTypes.PIKE_PHALANX &&
         enemyComp.formation !== FormationTypes.SHIELD_WALL &&
-        (enemyComp.unitType === 'archer' || enemyComp.unitType === 'worker')
+        (enemyComp.unitType === 'archer' || Boolean(unitUnits?.[enemyComp.unitType]?.isRanged) || isCompanyWorker(enemyComp, unitUnits))
     );
     const isPlowingCharge = Boolean(
       prof.isCavalry &&

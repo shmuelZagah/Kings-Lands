@@ -5,6 +5,8 @@
 
 import { FX_ONE, TICKS_PER_SEC, fxHypot } from '../../core/fx.js';
 import { FowState, FOW_GRID_SIZE } from './visionSystem.js';
+import { isProductionBuildingDef, isHqBuildingDef, isDropoffBuildingDef } from '../../data/raceRuntimeRules.js';
+import { simUnitStats } from '../simConfig.js';
 
 // ============================================================================
 // Phase 7: Authoritative Victory, Last Stand & Chain-Reaction Collapse System
@@ -75,9 +77,9 @@ export class VictorySystem {
     return this.teamStats[t];
   }
 
-  isProductionBuilding(b) {
+  isProductionBuilding(b, buildingDefs = null) {
     if (!b || b.isDestroyed || b.hp <= 0) return false;
-    return PRODUCTION_BUILDING_TYPES.has(b.type);
+    return isProductionBuildingDef(buildingDefs?.[b.type], b.type, simUnitStats()?.units);
   }
 
   _recountTeamAssets(gameState, UnitTypeIndex) {
@@ -97,20 +99,28 @@ export class VictorySystem {
 
     const bIds = gameState.constructionSystem?.sortedBuildingIds || [];
     const buildings = gameState.constructionSystem?.buildings;
+    const buildingDefs = gameState.constructionSystem?.buildingDefs || null;
+    const unitStatsUnits = simUnitStats()?.units || null;
     if (buildings) {
       for (let i = 0; i < bIds.length; i++) {
         const b = buildings.get(bIds[i]);
         if (!b || b.isDestroyed || b.hp <= 0) continue;
         const stats = this.teamStats[b.team];
         if (!stats) continue;
+        const bDef = buildingDefs?.[b.type] || null;
         if (!b.isCompleted) {
           stats.buildingsUnderConstruction++;
         }
-        if (PRODUCTION_BUILDING_TYPES.has(b.type)) {
+        if (isProductionBuildingDef(bDef, b.type, unitStatsUnits)) {
           stats.productionBuildingsAlive++;
         } else {
           stats.otherBuildingsAlive++;
-          if (b.type === 'gathering_camp' || b.type === 'house') {
+          if (
+            b.type === 'gathering_camp' ||
+            b.type === 'house' ||
+            (isDropoffBuildingDef(bDef, b.type) && !isHqBuildingDef(bDef, b.type, unitStatsUnits)) ||
+            (bDef?.popCapBonus | 0) > 0
+          ) {
             stats.resourceBuildingsAlive++;
           }
         }

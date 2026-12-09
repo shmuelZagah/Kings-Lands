@@ -45,7 +45,6 @@ export const timelineToolsMethods = {
     const read = this.getReadClip();
     const joints = Object.keys(read?.tracks || {});
     if (!joints.length) { this.callbacks.onNotice?.('This animation has no keyframes'); return false; }
-    if (!confirm(`Remove ALL keyframes of "${this.activeBaseName}" (${joints.length} joints)?\n\nEvents stay. You can undo with Ctrl+Z.`)) return false;
     this._before('clear-all');
     const clip = this.getWriteClip();
     clip.tracks = {};
@@ -54,7 +53,7 @@ export const timelineToolsMethods = {
     this.refresh();
     this._modified();
     this.seek(this.scrubNormTime);
-    this.callbacks.onNotice?.('All keyframes removed');
+    this.callbacks.onNotice?.('All keyframes removed (Ctrl+Z to undo)');
     return true;
   },
 

@@ -12,6 +12,8 @@
  */
 
 import { fxRandomRange } from '../../core/fx.js';
+import { isHqBuildingDef } from '../../data/raceRuntimeRules.js';
+import { simUnitStats } from '../simConfig.js';
 
 export const AI_LEARNED_MODEL_STORAGE_KEY = 'kings_lands_ai_learned_model_v1';
 
@@ -194,9 +196,10 @@ export class AiLearningSession {
     let ownBuildings = 0;
     let enemyBuildings = 0;
     if (cs?.buildings) {
+      const unitUnits = simUnitStats()?.units;
       for (const b of cs.buildings.values()) {
         if (!b || b.isDestroyed || b.hp <= 0) continue;
-        const val = b.type === 'citadel' ? 400 : b.isCompleted ? 120 : 50;
+        const val = isHqBuildingDef(cs.buildingDefs?.[b.type], b.type, unitUnits) ? 400 : b.isCompleted ? 120 : 50;
         if (b.team === this.team) ownBuildings += val;
         else if (gameState.areTeamsEnemy?.(b.team, this.team)) enemyBuildings += val;
       }

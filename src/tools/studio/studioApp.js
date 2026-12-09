@@ -237,6 +237,9 @@ export class StudioApp {
         }
       });
     }
+    this._isRestoringSnapshot = false;
+    this._bldSkinSnapshotPool = new Map();
+    this._bldSkinSnapshotSeq = 0;
     this._heroesStudioView = this.heroStateManager.getStudioViewData(this.unitStateManager.data);
     this._buildingsStudioView = buildBuildingsStudioViewData(this.ubStateManager.buildingsData, this.ubStateManager.buildingVisualsData, this.unitStateManager.data);
     this._buildingsStateAdapter = {
@@ -259,11 +262,42 @@ export class StudioApp {
       importJsonText: (txt) => this.ubStateManager.importCombinedBundleText(txt),
       resetToDefault: () => { this.ubStateManager.resetAllToDefaults(); return true; },
       resetClip: () => ({ ok: false, cancelled: true }),
-      snapshot: () => JSON.stringify(this._buildingsStudioView),
+      snapshot: () => {
+        const skinsKey = `bsk_${++this._bldSkinSnapshotSeq}`;
+        this._bldSkinSnapshotPool.set(skinsKey, JSON.stringify(dataRegistry.getBuildingSkins()));
+        if (this._bldSkinSnapshotPool.size > 65) {
+          const oldest = this._bldSkinSnapshotPool.keys().next().value;
+          if (oldest) this._bldSkinSnapshotPool.delete(oldest);
+        }
+        return JSON.stringify({
+          view: this._buildingsStudioView,
+          buildingsData: this.ubStateManager?.buildingsData,
+          skinsKey,
+          currentUnitId: this.currentUnitId,
+          currentFaction: this.currentFaction
+        });
+      },
       restoreSnapshot: (txt) => {
+        this._isRestoringSnapshot = true;
         try {
-          this._buildingsStudioView = JSON.parse(txt);
+          const snap = JSON.parse(txt);
+          const viewData = snap && snap.view ? snap.view : snap;
+          this._buildingsStudioView = viewData;
           this._buildingsStateAdapter._view = this._buildingsStudioView;
+          if (snap?.currentUnitId && this._buildingsStudioView?.units?.[snap.currentUnitId]) {
+            this.currentUnitId = snap.currentUnitId;
+          }
+          if (snap?.currentFaction && this._factions().includes(snap.currentFaction)) {
+            this.currentFaction = snap.currentFaction;
+          }
+          if (snap?.buildingsData && this.ubStateManager) {
+            this.ubStateManager.buildingsData = snap.buildingsData;
+          }
+          if (this.ubStateManager?.buildingVisualsData) {
+            this.ubStateManager.buildingVisualsData.animations = JSON.parse(
+              JSON.stringify(this._buildingsStudioView?.animations || { keyframes: {}, procedural: {} })
+            );
+          }
           const blds = this.ubStateManager?.buildingsData?.buildings;
           for (const [id, u] of Object.entries(this._buildingsStudioView?.units || {})) {
             if (u?.isBuildingEntity && Array.isArray(u.parts)) {
@@ -271,9 +305,16 @@ export class StudioApp {
               if (blds?.[id]) blds[id].parts = JSON.parse(JSON.stringify(u.parts.map((q) => ({ ...q }))));
             }
           }
+          if (snap?.skinsKey && this._bldSkinSnapshotPool.has(snap.skinsKey)) {
+            const skinsObj = JSON.parse(this._bldSkinSnapshotPool.get(snap.skinsKey));
+            dataRegistry.saveBuildingSkins(skinsObj);
+          }
           this._pushBuildingRig();
           this.ubStateManager?.saveAll?.();
-        } catch (_) {}
+        } catch (_) {
+        } finally {
+          this._isRestoringSnapshot = false;
+        }
       },
       destroy: () => {}
     };
@@ -294,7 +335,6 @@ export class StudioApp {
         return res;
       },
       resetToDefault: () => {
-        if (!confirm('Reset all Heroes data to the default heroes.json?')) return false;
         const ok = this.heroStateManager.resetToDefault();
         if (ok) {
           this._rebuildCrossLabViews();
@@ -328,7 +368,12 @@ export class StudioApp {
       this.currentFaction = this._heroesStudioView.units[this.contextualHeroId]?.race || 'human';
     } else if (this.contextualBuildingId && this._buildingsStudioView.units[this.contextualBuildingId]) {
       this.currentUnitId = this.contextualBuildingId;
-      this.currentFaction = 'human';
+      const bRaceRaw =
+        this._buildingsStudioView.units[this.contextualBuildingId]?.race ||
+        this.ubStateManager?.buildingsData?.buildings?.[this.contextualBuildingId]?.race;
+      const bRace = bRaceRaw && bRaceRaw !== 'shared' ? bRaceRaw : 'human';
+      const desired = options.initialFaction && options.initialFaction !== 'shared' ? options.initialFaction : bRace;
+      this.currentFaction = this._factions().includes(desired) ? desired : (this._factions().includes(bRace) ? bRace : 'human');
     } else if (this.contextualUnitId && this.unitsData.units[this.contextualUnitId]) {
       this.currentUnitId = this.contextualUnitId;
       const unitRace = this._raceOf(this.contextualUnitId) || 'human';
@@ -341,7 +386,12 @@ export class StudioApp {
     } else if (this.entityCategory === "buildings") {
       const bKeys = Object.keys(this._buildingsStudioView.units);
       this.currentUnitId = options.initialUnitId && this._buildingsStudioView.units[options.initialUnitId] ? options.initialUnitId : (bKeys[0] || "barracks");
-      this.currentFaction = "human";
+      const bRaceRaw =
+        this._buildingsStudioView.units[this.currentUnitId]?.race ||
+        this.ubStateManager?.buildingsData?.buildings?.[this.currentUnitId]?.race;
+      const bRace = bRaceRaw && bRaceRaw !== 'shared' ? bRaceRaw : 'human';
+      const desired = options.initialFaction && options.initialFaction !== 'shared' ? options.initialFaction : bRace;
+      this.currentFaction = this._factions().includes(desired) ? desired : (this._factions().includes(bRace) ? bRace : 'human');
     } else {
       this.currentUnitId = options.initialUnitId && this.unitsData.units[options.initialUnitId] ? options.initialUnitId : (this.unitsData.units.swordsman ? "swordsman" : Object.keys(this.unitsData.units)[0]);
       const unitRace = this._raceOf(this.currentUnitId) || 'human';
@@ -397,6 +447,7 @@ export class StudioApp {
     this._undoTime = 0;
     this._running = false;
     this._unsubRegistry = dataRegistry.subscribe((evt) => {
+      if (this._isRestoringSnapshot) return;
       const keys = evt?.changed || evt?.changedKeys || [];
       if (keys.length && !keys.some((k) => k === 'buildings' || k.startsWith('building:'))) return;
       if (this.ubStateManager) {

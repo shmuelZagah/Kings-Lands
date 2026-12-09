@@ -167,6 +167,41 @@ export function categoryIdFromName(name, existing = []) {
   return id;
 }
 
+export function getBuildingCategoriesForRace(buildingsData, raceId = null) {
+  const byRace = buildingsData?.buildingCategoriesByRace;
+  if (raceId && byRace && Object.prototype.hasOwnProperty.call(byRace, raceId)) {
+    return normalizeCategories(byRace[raceId]);
+  }
+  if (!raceId || raceId === 'human') {
+    return normalizeCategories(buildingsData?.buildingCategories);
+  }
+  return [];
+}
+
+export function setBuildingCategoriesForRace(buildingsData, raceId = null, list = []) {
+  if (!buildingsData || typeof buildingsData !== 'object') return [];
+  const norm = normalizeCategories(list);
+  if (raceId && raceId !== 'shared') {
+    if (!buildingsData.buildingCategoriesByRace || typeof buildingsData.buildingCategoriesByRace !== 'object' || Array.isArray(buildingsData.buildingCategoriesByRace)) {
+      buildingsData.buildingCategoriesByRace = {};
+    }
+    buildingsData.buildingCategoriesByRace[raceId] = norm;
+  } else {
+    buildingsData.buildingCategories = norm;
+  }
+  return norm;
+}
+
+export function normalizeBuildingCategoriesByRace(byRace) {
+  if (!byRace || typeof byRace !== 'object' || Array.isArray(byRace)) return undefined;
+  const out = {};
+  for (const [r, list] of Object.entries(byRace)) {
+    if (!r || !Array.isArray(list)) continue;
+    out[r] = normalizeCategories(list);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /**
  * Menu groups: one per category that has buildings, in the category list order; buildings without a (known) category
  * share one last group with id ''. Empty groups are not returned.

@@ -22,7 +22,8 @@
  * and rejects invalid references with a clear error message before committing.
  */
 
-import { LEGACY_ABILITY_KEYS, normalizeCategories } from './buildingRules.js';
+import { LEGACY_ABILITY_KEYS, normalizeCategories, normalizeBuildingCategoriesByRace } from './buildingRules.js';
+import { hasBuiltinBuildingArchitecture } from './builtinBuildingArchitectures.js';
 import { normalizeUpgrades } from './upgradeRules.js';
 import { dataHash } from './dataHash.js';
 import {
@@ -309,6 +310,9 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
   if (!unitStats.units) unitStats.units = {};
   if (!buildings.buildings) buildings.buildings = {};
   buildings.buildingCategories = normalizeCategories(buildings.buildingCategories);
+  const normByRace = normalizeBuildingCategoriesByRace(buildings.buildingCategoriesByRace);
+  if (normByRace) buildings.buildingCategoriesByRace = normByRace;
+  else delete buildings.buildingCategoriesByRace;
   buildings.upgrades = normalizeUpgrades(buildings.upgrades);
   buildings.buildTraits = normalizeBuildTraits(buildings.buildTraits);
   if (!buildingVisuals.animations) buildingVisuals.animations = { keyframes: {}, procedural: {} };
@@ -1609,7 +1613,12 @@ export const dataRegistry = {
       const entry = next.buildingSkins[bid];
       if (!entry?.items?.[skinId]) return { ok: true, version: _version };
       delete entry.items[skinId];
-      if (entry.active === skinId) entry.active = 'default';
+      if (entry.active === skinId) {
+        const remaining = Object.entries(entry.items).find(
+          ([, v]) => v && !v.pictureOnly && !v.isPlaceholderCube
+        );
+        entry.active = !hasBuiltinBuildingArchitecture(bid) && remaining ? remaining[0] : 'default';
+      }
       if (!Object.keys(entry.items).length) delete next.buildingSkins[bid];
     }
     return commitBundle(next, { reason: 'deleteBuildingSkin' });

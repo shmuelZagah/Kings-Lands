@@ -7,6 +7,7 @@
  */
 
 import { dataRegistry } from '../../data/dataRegistry.js';
+import { getBuildingCategoriesForRace } from '../../data/buildingRules.js';
 import { renderBuildingRightInspectorHtml } from './buildingsTabRenderer.js';
 import {
   PARTIAL_BUILDING_KINDS,
@@ -149,7 +150,7 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
 
   const isBuildingKind = st.kind === 'building';
   const bodyBuildingId = isBuildingKind ? st.id : st.segmentBuildingId;
-  const categories = Array.isArray(stateManager.buildingsData?.buildingCategories) ? stateManager.buildingsData.buildingCategories : [];
+  const categories = getBuildingCategoriesForRace(stateManager.buildingsData, raceId);
   const curCat = st.category || bMap[bodyBuildingId]?.category || '';
   const isInfDepth = st.maxCrossDepth === null || st.maxCrossDepth === undefined;
   const stRace = st.race || bMap[bodyBuildingId]?.race || null;

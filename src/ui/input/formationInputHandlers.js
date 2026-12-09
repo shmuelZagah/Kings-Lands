@@ -15,6 +15,8 @@ import { WorldPicker } from './worldPicker.js';
 import { UnitSelectionController } from './unitSelectionController.js';
 import { FormationGhostPreview } from './formationGhostPreview.js';
 import { RtsCursorManager } from '../hud/hudIcons.js';
+import { dataRegistry } from '../../data/dataRegistry.js';
+import { isHqBuildingDef, isWorkerUnit } from '../../data/raceRuntimeRules.js';
 
 
 export const formationInputHandlerMethods = {
@@ -439,17 +441,19 @@ export const formationInputHandlerMethods = {
       } else if (clickedBld.isCompleted) {
         let isMeaningfulFriendlyBuildingClick = false;
 
+        const bDefs = dataRegistry.getBuildings()?.buildings || {};
+        const uUnits = dataRegistry.getUnitStats()?.units || {};
         if (
           clickedBld.type === 'archery_range' ||
           clickedBld.type === 'blacksmith' ||
-          clickedBld.type === 'citadel'
+          isHqBuildingDef(bDefs[clickedBld.type], clickedBld.type, uUnits)
         ) {
           isMeaningfulFriendlyBuildingClick = descriptors.some((d) => {
             const st = ecoStatesForClick[d.companyId];
-            return d.unitType === 'archer' || Boolean(st && (st.maxAmmo | 0) > 0);
+            return d.unitType === 'archer' || Boolean(uUnits[d.unitType]?.isRanged) || Boolean(st && (st.maxAmmo | 0) > 0);
           });
         } else if (clickedBld.type === 'infirmary') {
-          isMeaningfulFriendlyBuildingClick = descriptors.some((d) => d.unitType !== 'worker');
+          isMeaningfulFriendlyBuildingClick = descriptors.some((d) => !isWorkerUnit(d.unitType, uUnits));
         } else if (clickedBld.type === 'watchtower') {
           isMeaningfulFriendlyBuildingClick = true;
         }

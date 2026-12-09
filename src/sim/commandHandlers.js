@@ -4,6 +4,8 @@ import { CommandTypes } from '../core/commandBus.js';
 import { FormationTypes } from './formations/formations.js';
 import { CompanyOrderType } from './formations/company.js';
 import { pickBuilders } from './builderTraits.js';
+import { isCompanyWorker } from '../data/raceRuntimeRules.js';
+import { simUnitStats } from './simConfig.js';
 
 export function resolveTargetCompanies(gameState, team, companyIds) {
   const selected = [];
@@ -98,8 +100,9 @@ export function processSimCommands(gameState, commands) {
       } else if (code === 'panic' || code === 'rout') {
         // Rout 2 nearby combat companies of Team 1 to demonstrate the Regional Retreat Cascade
         let routed = 0;
+        const unitUnits = simUnitStats()?.units;
         for (const comp of gameState.companies.values()) {
-          if (comp && comp.team === 1 && comp.unitType !== 'worker' && !comp.isBroken) {
+          if (comp && comp.team === 1 && !isCompanyWorker(comp, unitUnits) && !comp.isBroken) {
             comp.moralePermille = 150;
             gameState.moraleStaminaSystem.triggerCompanyBreak(gameState, comp, false);
             routed++;
@@ -291,7 +294,8 @@ export function processSimCommands(gameState, commands) {
       // unfinished/damaged friendly building or a resource node (mine/tree), assign the workers to build/gather
       // instead of cancelling their work and leaving them idle!
       if (isSinglePointMove) {
-        const workerComps = selectedCompanies.filter((c) => c.unitType === 'worker');
+        const unitUnits = simUnitStats()?.units;
+        const workerComps = selectedCompanies.filter((c) => isCompanyWorker(c, unitUnits));
         if (workerComps.length > 0) {
           const workerIds = workerComps.map((c) => c.id);
           let contextualHandledForWorkers = false;
@@ -331,7 +335,7 @@ export function processSimCommands(gameState, commands) {
             }
           }
           if (contextualHandledForWorkers) {
-            selectedCompanies = selectedCompanies.filter((c) => c.unitType !== 'worker');
+            selectedCompanies = selectedCompanies.filter((c) => !isCompanyWorker(c, unitUnits));
             if (selectedCompanies.length === 0) {
               continue;
             }

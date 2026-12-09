@@ -101,9 +101,6 @@ export class StudioStateManager {
   }
 
   resetToDefault() {
-    if (typeof confirm === 'function' && !confirm('Are you sure? This deletes ALL your changes and restores the default units.json.')) {
-      return false;
-    }
     clearTimeout(this._saveTimer);
     this._dirty = false;
     this._isSavingSelf = true;
@@ -129,12 +126,6 @@ export class StudioStateManager {
    * @returns {{ ok: boolean, cancelled: boolean }}
    */
   resetClip(unitId, faction, base, scope) {
-    const label = scope === 'global'
-      ? `the GLOBAL '${base}' clip (affects every unit that has no clip of its own)`
-      : `'${base}' for ${unitId} / ${faction}`;
-    if (typeof confirm === 'function' && !confirm(`Reset ${label} to default?`)) {
-      return { ok: false, cancelled: true };
-    }
     const baselineUnits = dataRegistry.getBaselineSnapshot().unitsVisuals;
     const res = resetClipData(this.data, baselineUnits, unitId, faction, base, scope);
     if (res.changed) {

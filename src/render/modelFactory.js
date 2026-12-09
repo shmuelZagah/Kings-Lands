@@ -1509,9 +1509,10 @@ export class ModelFactory {
       break;
     }
 
+    const isWorkerModel = visualId === 'worker' || Boolean(unitDef?.isWorker);
     let bannerGroup = null;
     const bannerMount = socketsMap.banner_back || socketsMap.torso;
-    if (options.isBannerCarrier && visualId !== 'worker' && bannerMount) {
+    if (options.isBannerCarrier && !isWorkerModel && bannerMount) {
       bannerGroup = this.createCompanyBanner(
         unitDef?.bannerStyle || 'royal_standard',
         teamPalette,
@@ -1523,7 +1524,7 @@ export class ModelFactory {
     }
 
     let carryProps = null;
-    if (visualId === 'worker' && socketsMap.torso) {
+    if (isWorkerModel && socketsMap.torso) {
       carryProps = this._createWorkerCarryProps(socketsMap.torso);
     }
 

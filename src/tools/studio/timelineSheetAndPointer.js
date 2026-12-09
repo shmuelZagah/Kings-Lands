@@ -358,23 +358,9 @@ export const timelineSheetAndPointerMethods = {
     const old = this.getDuration();
     if (Math.abs(old - val) < 1e-6) return;
 
-    const stretch = confirm(
-      `Change length ${old}s -> ${val}s.\n\n` +
-      'OK = stretch/squash the keyframes with it (same animation, just slower/faster)\n' +
-      'Cancel = keep every keyframe at its current time in seconds (pad / crop)'
-    );
     this._before('duration');
     const clip = this.getWriteClip();
     if (!clip) return;
-    if (!stretch) {
-      const ratio = old / val;
-      for (const track of Object.values(clip.tracks || {})) {
-        track.forEach((kf) => { kf.t = clamp01(kf.t * ratio); });
-        KT.resync(track);
-      }
-      (clip.events || []).forEach((ev) => { ev.time = clamp01(ev.time * ratio); });
-      this.selectedKeys = new Set();
-    }
     clip.duration = val;
     this.refresh();
     this._modified();

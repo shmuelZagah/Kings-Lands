@@ -25,6 +25,7 @@ import {
   WORKER_FATIGUE_THRESHOLD_PERMILLE
 } from '../formations/company.js';
 import { generateDeterministicTreesFx, generateDeterministicMinesFx } from '../world/worldGen.js';
+import { isCompanyWorker } from '../../data/raceRuntimeRules.js';
 
 export const ResourceTypes = Object.freeze({
   COINS: 'coins',
@@ -243,10 +244,11 @@ export const workerGatheringStepperMethods = {
       let assignedDropoff = false;
       const doorPos = this._getBuildingDoorApproachWorldFx(clickedDropoffBld, gameState, 1.15);
 
+      const unitUnits = simUnitStats()?.units;
       for (let i = 0; i < workerCompanyIds.length; i++) {
         const cid = workerCompanyIds[i] | 0;
         const comp = gameState.companies.get(cid);
-        if (!comp || comp.team !== (team | 0) || comp.unitType !== 'worker') continue;
+        if (!comp || comp.team !== (team | 0) || !isCompanyWorker(comp, unitUnits)) continue;
 
         const interruptedPatrol = comp.clearPatrolIfActive?.() || false;
         const effectiveQueue = Boolean(queue) && !interruptedPatrol;
@@ -302,10 +304,11 @@ export const workerGatheringStepperMethods = {
 
     let assignedAny = false;
 
+    const unitUnitsForGather = simUnitStats()?.units;
     for (let i = 0; i < workerCompanyIds.length; i++) {
       const cid = workerCompanyIds[i] | 0;
       const comp = gameState.companies.get(cid);
-      if (!comp || comp.team !== (team | 0) || comp.unitType !== 'worker') continue;
+      if (!comp || comp.team !== (team | 0) || !isCompanyWorker(comp, unitUnitsForGather)) continue;
 
       const interruptedPatrol = comp.clearPatrolIfActive?.() || false;
       const effectiveQueue = Boolean(queue) && !interruptedPatrol;
@@ -661,8 +664,9 @@ export const workerGatheringStepperMethods = {
       const { AnimState } = enums;
       const wgCfg = getWorkerGatheringConfig();
 
+      const unitUnitsForStep = simUnitStats()?.units;
       for (const comp of gameState.companies.values()) {
-        if (!comp || comp.unitType !== 'worker') continue;
+        if (!comp || !isCompanyWorker(comp, unitUnitsForStep)) continue;
         if (comp.pendingGatherOrder) {
           const spec = comp.pendingGatherOrder;
           comp.pendingGatherOrder = null;

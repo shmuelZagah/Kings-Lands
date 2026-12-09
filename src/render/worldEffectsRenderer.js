@@ -14,6 +14,8 @@ import { toFx, toFloat } from '../core/fx.js';
 import { EventTypes } from '../core/eventBus.js';
 import { sampleTerrainHeightFx, sampleTerrainMeshHeightMeters } from '../sim/gameState.js';
 import { FowState, FOW_GRID_SIZE } from '../sim/systems/moraleStaminaSystem.js';
+import { dataRegistry } from '../data/dataRegistry.js';
+import { isHqBuildingDef } from '../data/raceRuntimeRules.js';
 
 const FIXED_MINE_RING_RADIUS_METERS = 4.4;
 const FIXED_TREE_RING_RADIUS_METERS = 1.45;
@@ -694,7 +696,8 @@ export class WorldEffectsRenderer {
 
     if (hoveredBuildingObj) {
       const rect = this.domElement.getBoundingClientRect();
-      const hOffset = hoveredBuildingObj.type === 'citadel' ? 13.8 : 10.6;
+      const bDef = dataRegistry.getBuildings()?.buildings?.[hoveredBuildingObj.type];
+      const hOffset = isHqBuildingDef(bDef, hoveredBuildingObj.type) ? 13.8 : 10.6;
       const proj = new THREE.Vector3(
         hoveredBuildingObj.x,
         hoveredBuildingObj.y + hOffset,

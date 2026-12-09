@@ -8,7 +8,20 @@
  *   Abilities  — "+ Add ability" dropdown, one compact block per ability
  */
 
-import { ABILITY_TYPES, abilityRadius, newAbility, getBuildingAbilities, normalizeRequires, normalizeCategories, categoryIdFromName, canGarrison, garrisonRangeBonusMeters, garrisonCanShoot } from '../../data/buildingRules.js';
+import {
+  ABILITY_TYPES,
+  abilityRadius,
+  newAbility,
+  getBuildingAbilities,
+  normalizeRequires,
+  normalizeCategories,
+  categoryIdFromName,
+  getBuildingCategoriesForRace,
+  setBuildingCategoriesForRace,
+  canGarrison,
+  garrisonRangeBonusMeters,
+  garrisonCanShoot
+} from '../../data/buildingRules.js';
 import { getBuildingLevelCount } from '../../data/buildingParts.js';
 import { bindUpgradesPanel } from './upgradesPanel.js';
 import { iconControlHtml, bindIconControls } from './iconPicker.js';
@@ -39,10 +52,14 @@ function abilityRow(attr, label, value, f) {
 
 export function renderBuildingRulesHtml(bDef, buildingId, buildingsData, ui = {}) {
   const defs = buildingsData?.buildings || {};
-  const categories = normalizeCategories(buildingsData?.buildingCategories);
+  const scopeRace = bDef?.race && bDef.race !== 'shared' ? bDef.race : ui.raceId || null;
+  const catRace = ui.raceId || (bDef?.race && bDef.race !== 'shared' ? bDef.race : null);
+  const categories = getBuildingCategoriesForRace(buildingsData, catRace);
   const requires = normalizeRequires(bDef.requires);
   const reqIdx = Math.min(Math.max(0, ui.reqIdx | 0), Math.max(0, requires.length - 1));
-  const others = Object.values(defs).filter((d) => d && d.id !== buildingId);
+  const others = Object.values(defs).filter(
+    (d) => d && d.id !== buildingId && (!scopeRace || !d.race || d.race === 'shared' || d.race === scopeRace)
+  );
   const abilities = getBuildingAbilities(bDef);
   const freeTypes = Object.keys(ABILITY_TYPES).filter((t) => !abilities.some((a) => a.type === t));
   const enter = canGarrison(bDef);
@@ -58,6 +75,15 @@ export function renderBuildingRulesHtml(bDef, buildingId, buildingsData, ui = {}
         <button type="button" data-rule-cat-add title="New category" class="rounded bg-emerald-600 hover:bg-emerald-500 px-2 py-1 text-xs font-black text-slate-950 cursor-pointer">+</button>
         ${bDef.category && categories.some((c) => c.id === bDef.category) ? `<button type="button" data-rule-cat-del title="Delete this category" class="rounded bg-rose-950/80 hover:bg-rose-800 px-2 py-1 text-xs font-bold text-rose-300 cursor-pointer">×</button>` : ''}
       </div>
+      ${
+        ui.addingCategory
+          ? `<div data-rule-cat-add-row class="flex items-center gap-1.5 pl-[86px]">
+              <input type="text" data-rule-cat-input placeholder="Category name..." class="flex-1 ${INPUT}" />
+              <button type="button" data-rule-cat-confirm class="rounded bg-emerald-600 hover:bg-emerald-500 px-2 py-1 text-[11px] font-black text-slate-950 cursor-pointer">Add</button>
+              <button type="button" data-rule-cat-cancel class="rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2 py-1 text-[11px] font-bold text-slate-300 cursor-pointer">Cancel</button>
+            </div>`
+          : ''
+      }
       <div class="flex items-center gap-1.5">
         <span class="text-xs font-black text-amber-300 w-20">Icon</span>
         ${iconControlHtml('building', isIconData(bDef.icon) ? bDef.icon : '', { label: 'Upload', capture: true, title: 'This building\'s picture in the build menu (round)' })}
@@ -215,21 +241,53 @@ export function bindBuildingRulesPanel(root, ctx) {
   const data = () => ctx.getBuildingsData();
   bindUpgradesPanel(root, ctx);
 
+  const resolveCatRace = (b) => ctx.ui?.raceId || (b?.race && b.race !== 'shared' ? b.race : null);
+
   root.querySelector('[data-rule-category]')?.addEventListener('change', (e) => {
     const b = bDef(); if (!b) return;
     if (e.target.value) b.category = e.target.value; else delete b.category;
     ctx.save(); ctx.render();
   });
   root.querySelector('[data-rule-cat-add]')?.addEventListener('click', () => {
-    const name = (window.prompt('Category name') || '').trim();
+    ctx.ui.addingCategory = !ctx.ui.addingCategory;
+    ctx.render();
+    if (ctx.ui.addingCategory) {
+      queueMicrotask(() => root.querySelector('[data-rule-cat-input]')?.focus?.());
+    }
+  });
+  const commitNewCategory = () => {
+    const inp = root.querySelector('[data-rule-cat-input]');
+    const name = String(inp?.value || '').trim();
     const b = bDef();
-    if (!name || !b) return;
+    if (!name || !b) {
+      ctx.ui.addingCategory = false;
+      ctx.render();
+      return;
+    }
     const d = data();
-    d.buildingCategories = normalizeCategories(d.buildingCategories);
-    const id = categoryIdFromName(name, d.buildingCategories);
-    d.buildingCategories.push({ id, name });
+    const catRace = resolveCatRace(b);
+    const list = getBuildingCategoriesForRace(d, catRace);
+    const id = categoryIdFromName(name, list);
+    list.push({ id, name });
+    setBuildingCategoriesForRace(d, catRace, list);
     b.category = id;
+    ctx.ui.addingCategory = false;
     ctx.save(); ctx.render();
+  };
+  root.querySelector('[data-rule-cat-confirm]')?.addEventListener('click', commitNewCategory);
+  root.querySelector('[data-rule-cat-cancel]')?.addEventListener('click', () => {
+    ctx.ui.addingCategory = false;
+    ctx.render();
+  });
+  root.querySelector('[data-rule-cat-input]')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitNewCategory();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      ctx.ui.addingCategory = false;
+      ctx.render();
+    }
   });
   bindIconControls(root, {
     accept: (key) => key === 'building',
@@ -242,11 +300,15 @@ export function bindBuildingRulesPanel(root, ctx) {
     const b = bDef(); const d = data();
     if (!b?.category) return;
     const id = b.category;
-    const users = Object.values(d.buildings || {}).filter((x) => x?.category === id).length;
-    const name = d.buildingCategories.find((c) => c.id === id)?.name || id;
-    if (!window.confirm(`Delete category "${name}"? ${users} building(s) will have no category.`)) return;
-    d.buildingCategories = d.buildingCategories.filter((c) => c.id !== id);
-    for (const x of Object.values(d.buildings || {})) if (x?.category === id) delete x.category;
+    const catRace = resolveCatRace(b);
+    const nextList = getBuildingCategoriesForRace(d, catRace).filter((c) => c.id !== id);
+    setBuildingCategoriesForRace(d, catRace, nextList);
+    for (const x of Object.values(d.buildings || {})) {
+      if (!x || x.category !== id) continue;
+      if (!catRace || !x.race || x.race === 'shared' || x.race === catRace) {
+        delete x.category;
+      }
+    }
     ctx.save(); ctx.render();
   });
 
@@ -262,9 +324,16 @@ export function bindBuildingRulesPanel(root, ctx) {
     ctx.ui.reqIdx = Number(btn.getAttribute('data-rule-req-tab')) | 0;
     ctx.render();
   }));
-  root.querySelector('[data-rule-req-add]')?.addEventListener('click', () => withReq((list) => {
+  root.querySelector('[data-rule-req-add]')?.addEventListener('click', () => withReq((list, b) => {
     const self = ctx.getBuildingId();
-    const first = Object.values(data().buildings || {}).find((d) => d && d.id !== self && !list.some((r) => r.building === d.id));
+    const scopeRace = b?.race && b.race !== 'shared' ? b.race : ctx.ui?.raceId || null;
+    const first = Object.values(data().buildings || {}).find(
+      (d) =>
+        d &&
+        d.id !== self &&
+        (!scopeRace || !d.race || d.race === 'shared' || d.race === scopeRace) &&
+        !list.some((r) => r.building === d.id)
+    );
     if (!first) return;
     list.push({ building: first.id, level: 1 });
     ctx.ui.reqIdx = list.length - 1;

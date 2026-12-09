@@ -1,5 +1,6 @@
 import { simUnitStats } from '../simConfig.js';
 import { resolveUnitActiveCapabilities } from '../combatCapabilitiesRegistry.js';
+import { isWorkerUnit, isCompanyWorker } from '../../data/raceRuntimeRules.js';
 import {
   FX_ONE,
   ANGLE_MASK,
@@ -56,10 +57,12 @@ export const CompanyRole = Object.freeze({
 });
 
 export function resolveCompanyRole(unitType) {
-  if (unitType === 'cavalry') return CompanyRole.FLANK_CAVALRY;
-  if (unitType === 'archer' || unitType === 'worker') return CompanyRole.RANGED_BACK;
-  if (unitType === 'siege' || unitType === 'ballista') return CompanyRole.SIEGE_REAR;
-  if (unitType === 'hero') return CompanyRole.HERO_CENTER;
+  const units = simUnitStats()?.units;
+  const uStat = units?.[unitType];
+  if (unitType === 'cavalry' || uStat?.isMounted) return CompanyRole.FLANK_CAVALRY;
+  if (unitType === 'archer' || uStat?.isRanged || isWorkerUnit(unitType, units)) return CompanyRole.RANGED_BACK;
+  if (unitType === 'siege' || unitType === 'ballista' || uStat?.isSiege) return CompanyRole.SIEGE_REAR;
+  if (unitType === 'hero' || uStat?.isHero) return CompanyRole.HERO_CENTER;
   return CompanyRole.FRONT_MELEE;
 }
 
@@ -129,8 +132,12 @@ export class Company {
     this.isBroken = false;
     this.breakBehavior = breakBehavior || 'RETREAT';
     this.moraleLossMultiplierPermille = (moraleLossMultiplierPermille | 0) || 1000;
+    const unitUnits = simUnitStats()?.units;
+    const uStat = unitUnits?.[this.unitType];
     this.maxMemberCount =
-      (maxMemberCount | 0) || (this.unitType === 'worker' || this.unitType === 'ballista' ? 3 : this.isCavalry ? 16 : 20);
+      (maxMemberCount | 0) ||
+      (uStat?.squadSize | 0) ||
+      (isWorkerUnit(this.unitType, unitUnits) || this.unitType === 'ballista' || uStat?.isSiege ? 3 : this.isCavalry ? 16 : 20);
     this.lastKnownAliveCount = this.maxMemberCount;
     this.ticksSinceLastCombat = 999;
     this.reinforceTickTimer = 0;
@@ -265,7 +272,7 @@ export class Company {
       this.memberIds = aliveIds;
     }
 
-    const noBanner = this.unitType === 'worker' || this.unitType === 'hero' || Boolean(this.isHero);
+    const noBanner = isCompanyWorker(this, simUnitStats()?.units) || this.unitType === 'hero' || Boolean(this.isHero);
     let hasBanner = false;
     for (let i = 0; i < this.memberIds.length; i++) {
       const ent = entitiesMap.get(this.memberIds[i]);

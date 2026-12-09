@@ -226,6 +226,7 @@ export function splitBundle(monoIn) {
     else sharedBuildingSkins[bid] = sk;
   }
 
+  const bldCatsByRace = isObj(bldAll.buildingCategoriesByRace) ? bldAll.buildingCategoriesByRace : null;
   // ---- write race files
   for (const r of raceIds) {
     const d = perRace[r];
@@ -233,8 +234,10 @@ export function splitBundle(monoIn) {
     put(`races/${r}/units.json`, { visuals: d.visuals, stats: d.stats });
     put(`races/${r}/gear.json`, { prefabs: d.prefabs });
     put(`races/${r}/animations.json`, { keyframes: d.keyframes, procedural: d.procedural });
+    const raceCats = Array.isArray(bldCatsByRace?.[r]) ? bldCatsByRace[r] : null;
     const bldPayload = {
       buildings: d.buildings,
+      ...(raceCats ? { buildingCategories: raceCats } : {}),
       linearStructures: d.linearStructures,
       buildingVisuals: { keyframes: d.bldKeyframes, procedural: d.bldProcedural },
       ...(Object.keys(d.buildingSkins).length ? { buildingSkins: d.buildingSkins } : {})
@@ -270,7 +273,8 @@ export function splitBundle(monoIn) {
   put(SHARED_FILES.unitsMeta, uvMeta);
   const { units: _su, ...usMeta } = us;
   put(SHARED_FILES.unitStatsMeta, usMeta);
-  put(SHARED_FILES.buildings, { ...bldAll, buildings: sharedBuildings });
+  const { buildingCategoriesByRace: _bcbr, ...bldAllMeta } = bldAll;
+  put(SHARED_FILES.buildings, { ...bldAllMeta, buildings: sharedBuildings });
   const { buildingSkins: _bvs, ...bvTop } = bv;
   put(SHARED_FILES.buildingVisuals, {
     ...bvTop,
@@ -322,6 +326,7 @@ export function assembleBundle(files) {
   for (const [path, json] of Object.entries(files)) {
     if (/^bases\/[^/]+\.json$/.test(path)) units[json.id || path.slice(6, -5)] = json;
   }
+  const buildingCategoriesByRace = {};
   for (const card of raceCards) {
     const u = files[card.files.units] || {};
     Object.assign(units, u.visuals); Object.assign(stats, u.stats);
@@ -335,6 +340,7 @@ export function assembleBundle(files) {
     const bPath = card.files?.buildings || (typeof card.buildings === 'string' && card.buildings !== 'shared' ? card.buildings : null);
     if (bPath && files[bPath]) {
       const rb = files[bPath];
+      if (Array.isArray(rb.buildingCategories)) buildingCategoriesByRace[card.id] = rb.buildingCategories;
       Object.assign(buildingsMap, rb.buildings);
       Object.assign(linearTypes, rb.linearStructures);
       Object.assign(bldKeyframes, rb.buildingVisuals?.keyframes);
@@ -355,6 +361,7 @@ export function assembleBundle(files) {
   const heroesData = sortLike({ ...hMeta, heroes: sortLike(heroes, order['heroes.heroes']), prefabs: sortLike(heroPrefabs, order['heroes.prefabs']) }, order['heroes.top']);
   const buildings = sortLike({
     ...sharedBldDoc,
+    ...(Object.keys(buildingCategoriesByRace).length ? { buildingCategoriesByRace } : {}),
     buildings: sortLike(buildingsMap, order['buildings.buildings'])
   }, order['buildings.top']);
   const { buildingSkins: _sbvs, ...bvMeta } = sharedBvDoc;

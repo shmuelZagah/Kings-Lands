@@ -3,6 +3,7 @@ import { unmetRequirements } from '../../data/buildingRules.js';
 import { canBeBaseOf } from '../../data/slotRules.js';
 import { computeSingleStretchLayoutFx, computeStretchSpanLayoutFx, resolvePieceCostAndTime } from '../../data/linearStructureRules.js';
 import { applyAnchorOverlapToLinearSlots } from '../../sim/linearOverlapHelper.js';
+import { isDropoffBuildingDef } from '../../data/raceRuntimeRules.js';
 import * as THREE from 'three';
 import { FX_ONE, ANGLE_STEPS, ANGLE_MASK, mulDiv, fxAtan2, fxHypot, toFx, toFloat } from '../../core/fx.js';
 import { CommandTypes } from '../../core/commandBus.js';
@@ -99,6 +100,7 @@ export class WorkerPlacementController {
     this.topResourceBar = new TopResourceBar();
     this.buildChainMenu = new WorkerBuildChainMenu({
       buildingDefs: this.buildingDefs,
+      teamRace: this.simBridge?.getEconomyState?.()?.playerRace || 'human',
       canAffordBuildingFn: (def) => this._canAffordBuilding(def),
       getEconomyFn: () => this.simBridge.getEconomyState?.() || null,
       unmetRequirementsFn: (def) => this._unmetRequirements(def),
@@ -711,6 +713,10 @@ export class WorkerPlacementController {
     }
 
     this._selectedWorkerCompanyIds = workerIds;
+    const playerRace = this.simBridge?.getEconomyState?.()?.playerRace;
+    if (playerRace) {
+      this.buildChainMenu.setTeamRace?.(playerRace);
+    }
     this.buildChainMenu.setBuilderTraits(this._selectedBuilderTraitSets(workerIds));
 
     if (workerIds.length > 0) {
@@ -1250,7 +1256,7 @@ export class WorkerPlacementController {
         } else if (
           workerCompanyIds.length > 0 &&
           clickedBld.isCompleted &&
-          (clickedBld.type === 'citadel' || clickedBld.type === 'gathering_camp')
+          isDropoffBuildingDef(this.buildingDefs?.[clickedBld.type], clickedBld.type)
         ) {
           e.preventDefault();
           const queueShift = Boolean(e.shiftKey);
@@ -1315,6 +1321,9 @@ export class WorkerPlacementController {
   update() {
     const eco = this.simBridge.getEconomyState?.();
     if (eco) {
+      if (eco.playerRace) {
+        this.buildChainMenu.setTeamRace?.(eco.playerRace);
+      }
       this.topResourceBar.update(eco);
     }
     if (this._selectedWorkerCompanyIds.length > 0) {

@@ -6,6 +6,8 @@ import { renderBuildingCategoryAndRequiresHtml } from './buildingRulesPanel.js';
 import { renderUpgradesHtml } from './upgradesPanel.js';
 import { iconControlHtml } from './iconPicker.js';
 import { isNonCombatBaseOrMountVisual } from '../labSync.js';
+import { getBuildingCategoriesForRace } from '../../data/buildingRules.js';
+import { hasBuiltinBuildingArchitecture } from '../../data/builtinBuildingArchitectures.js';
 /**
  * Kings Lands — Buildings Tab Renderer for Units & Buildings Lab
  * (src/tools/units_buildings/buildingsTabRenderer.js)
@@ -97,7 +99,7 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId, { 
     bridge_segment: '🌉'
   };
 
-  const categories = stateManager.buildingsData?.buildingCategories || [];
+  const categories = getBuildingCategoriesForRace(stateManager.buildingsData, raceId);
   if (buildingListFilter && !categories.some((c) => c.id === buildingListFilter)) buildingListFilter = '';
   const all = getOrderedBuildingsList(stateManager.buildingsData, false, raceId);
   const list = buildingListFilter ? all.filter((b) => b.category === buildingListFilter) : all;
@@ -108,16 +110,17 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId, { 
        ${activeCat ? `<div class="px-1 pb-2">${iconControlHtml(`cat:${activeCat.id}`, activeCat.icon || '', { label: 'Category icon', title: 'Shared by every building of this category (the round button in the build menu)' })}</div>` : ''}`
     : '';
   const selectedBld = stateManager.buildingsData?.buildings?.[selectedBuildingId];
-  const canDeleteSelected = Boolean(selectedBld?.isCustom);
+  const canDeleteSelected = Boolean(selectedBld?.isCustom && buildingMatchesRace(selectedBld, raceId));
 
-  const rows = list
-    .map((b) => {
-      const active = b.id === selectedBuildingId;
-      const isShared = !b.race || b.race === 'shared';
-      const badgeHtml = isShared
-        ? '<span class="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold text-sky-300">Shared</span>'
-        : `<span class="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold text-amber-300">${escHtml(b.race)}</span>`;
-      return `
+  const rows = list.length
+    ? list
+        .map((b) => {
+          const active = b.id === selectedBuildingId;
+          const isShared = !b.race || b.race === 'shared';
+          const badgeHtml = isShared
+            ? '<span class="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold text-sky-300">Shared</span>'
+            : `<span class="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold text-amber-300">${escHtml(b.race)}</span>`;
+          return `
         <div
           class="w-full flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition ${
             active
@@ -145,11 +148,12 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId, { 
           }
         </div>
       `;
-    })
-    .join('');
+        })
+        .join('')
+    : `<div id="ub-bld-empty" class="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-4 text-center text-xs text-slate-400">${all.length === 0 ? 'No buildings for this race yet.' : 'No buildings in this category.'}</div>`;
 
   return `
-    ${filterRow}
+    ${all.length > 0 ? filterRow : ''}
     <div class="flex flex-col gap-1.5 flex-1 overflow-y-auto pr-0.5">
       ${rows}
     </div>
@@ -180,10 +184,12 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId, { 
 }
 
 export function renderBuildingRightInspectorHtml(stateManager, buildingId, previewLevel = 1, uiState = {}) {
-  const bDef = stateManager.buildingsData.buildings?.[buildingId];
-  if (!bDef) return `<div class="p-4 text-xs text-slate-400">Select a building from the list.</div>`;
-
   const raceId = uiState.raceId || null;
+  const bDef = stateManager.buildingsData.buildings?.[buildingId];
+  if (!bDef || (!uiState.isPartialContext && raceId && !buildingMatchesRace(bDef, raceId))) {
+    return `<div id="ub-bld-empty-inspector" class="p-4 text-xs text-slate-400">${raceId ? 'No buildings for this race yet. Click + New Building to create one.' : 'Select a building from the list.'}</div>`;
+  }
+
   const visualsUnits = stateManager.unitsVisualsData?.units || {};
   const isCombat = (u) => {
     if (!u) return false;
@@ -314,7 +320,12 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
       ${(() => {
         const sk = dataRegistry.getBuildingSkin(bDef.id);
         const items = Object.entries(sk?.items || {}).filter(([, v]) => !v?.pictureOnly);
-        const activeId = sk?.active || 'default';
+        const realItems = items.filter(([, v]) => !v?.isPlaceholderCube);
+        const isBuiltin = hasBuiltinBuildingArchitecture(bDef.id);
+        const showDefault = isBuiltin || realItems.length === 0;
+        const activeId = !showDefault && (!sk?.active || sk.active === 'default')
+          ? realItems[0][0]
+          : (sk?.active || 'default');
         const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         const card = (sid, label, icon, isPlaceholder = false) => {
           const on = activeId === sid;
@@ -334,11 +345,11 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
             <button type="button" id="ub-btn-edit-bld-skins-studio" class="rounded-lg border border-sky-400/60 bg-sky-500/15 hover:bg-sky-500/25 px-2 py-0.5 text-[10px] font-extrabold text-sky-300 cursor-pointer transition">🎬 Import / Edit Skins in Studio</button>
           </div>
           <div class="grid grid-cols-3 gap-1.5">
-            ${card('default', 'Default look', '🏰', false)}
+            ${showDefault ? card('default', 'Default look', isBuiltin ? '🏰' : '⬜', false) : ''}
             ${items.map(([sid, it]) => card(sid, it.name || sid, '🏠', Boolean(it.isPlaceholderCube))).join('')}
           </div>
           <select data-bld-skin-select class="hidden">
-            <option value="default" ${activeId === 'default' ? 'selected' : ''}>Default look</option>
+            ${showDefault ? `<option value="default" ${activeId === 'default' ? 'selected' : ''}>Default look</option>` : ''}
             ${items.map(([sid, it]) => `<option value="${esc(sid)}" ${activeId === sid ? 'selected' : ''}>${esc(it.name || sid)}</option>`).join('')}
           </select>
           ${!items.length ? `<div class="text-[10.5px] text-slate-400">Import custom .glb skins in ${ANIMATION_LAB_NAME} to add more looks.</div>` : ''}
@@ -347,18 +358,18 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
 
       <!-- Fix 11: Building Owns Recruited Units, Unlock Level, Train Time (s) & XP Reward -->
       <div class="rounded-xl border border-emerald-500/40 bg-slate-950/75 p-2.5 flex flex-col gap-2">
-        <span class="text-xs font-black text-emerald-300">Recruited Units & Research (By Building)</span>
+        <span class="text-xs font-black text-emerald-300">Recruited Units</span>
         <div class="flex flex-col gap-1.5">
           ${
             options.length === 0
-              ? `<div class="text-[11px] text-slate-400">No units or upgrades recruited in this building.</div>`
+              ? `<div class="text-[11px] text-slate-400">No units recruited in this building.</div>`
               : options
                   .map(
                     (opt, idx) => `
                   <div class="rounded-lg border border-slate-800 bg-slate-900/90 p-2 flex flex-col gap-1.5">
                     <div class="flex items-center justify-between gap-2">
                       <div class="flex items-center gap-1.5 min-w-0">
-                        <span class="text-xs font-extrabold text-amber-200 truncate">${opt.name} <span class="text-[10px] text-slate-400 mono">(${opt.id})</span></span>
+                        <span class="text-xs font-extrabold text-amber-200 truncate">${escHtml(stateManager.unitStatsData?.units?.[opt.id]?.name || opt.name || opt.id)}</span>
                       </div>
                       <button type="button" data-bld-del-opt="${idx}" class="rounded bg-rose-950/80 hover:bg-rose-800 px-1.5 py-0.5 text-[10px] font-bold text-rose-300 cursor-pointer">Remove</button>
                     </div>
@@ -386,7 +397,7 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
           <select id="ub-bld-add-unit-select" ${allUnits.length === 0 ? 'disabled' : ''} class="flex-1 rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs text-slate-200 disabled:opacity-50">
             ${
               allUnits.length
-                ? allUnits.map((u) => `<option value="${u.id}">${u.name} (${u.id})</option>`).join('')
+                ? allUnits.map((u) => `<option value="${u.id}">${escHtml(u.name || u.id)}</option>`).join('')
                 : '<option value="">No combat units for this race yet</option>'
             }
           </select>
@@ -397,7 +408,7 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
 
       ${renderUpgradesHtml(bDef, stateManager.buildingsData, uiState.rules || { reqIdx: 0 })}
 
-      ${renderBuildingCategoryAndRequiresHtml(bDef, buildingId, stateManager.buildingsData, uiState.rules || { reqIdx: 0 })}
+      ${renderBuildingCategoryAndRequiresHtml(bDef, buildingId, stateManager.buildingsData, { ...(uiState.rules || { reqIdx: 0 }), raceId: raceId || ownerScope })}
 
       ${
         buildingId === 'ballista_tower'
@@ -410,7 +421,7 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
                 .filter((u) => u.isSiege || u.isRanged || u.id === 'ballista')
                 .map(
                   (u) =>
-                    `<option value="${u.id}" ${(bDef.mountedBallistaUnitId || 'ballista') === u.id ? 'selected' : ''}>${u.name} (${u.id})</option>`
+                    `<option value="${u.id}" ${(bDef.mountedBallistaUnitId || 'ballista') === u.id ? 'selected' : ''}>${escHtml(u.name || u.id)}</option>`
                 )
                 .join('')}
             </select>

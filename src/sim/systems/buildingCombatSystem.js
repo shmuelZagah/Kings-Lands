@@ -18,6 +18,8 @@ import { fireStatsAtLevel } from '../../data/buildingParts.js';
 import { getAbility, abilityValue, abilityRadius, garrisonCanShoot, garrisonRangeBonusMeters } from '../../data/buildingRules.js';
 import { FX_ONE, mulDiv, fxHypot, xorshift32, fxRandomRange } from '../../core/fx.js';
 import { tryIgnite } from './ignition.js';
+import { isCompanyWorker, isHqBuildingDef } from '../../data/raceRuntimeRules.js';
+import { simUnitStats } from '../simConfig.js';
 
 
 export class BuildingCombatSystem {
@@ -333,11 +335,12 @@ export class BuildingCombatSystem {
     }
 
     // Step B: Reinforce fallen soldiers at 50% single-unit cost once all living members are at 100% HP
+    const unitUnits = simUnitStats()?.units;
     for (const cid of companiesInAura) {
       const comp = companiesMap.get(cid);
       if (
         !comp ||
-        comp.unitType === 'worker' ||
+        isCompanyWorker(comp, unitUnits) ||
         comp.isBroken ||
         comp.garrisonedBuildingId > 0
       ) {
@@ -425,8 +428,9 @@ export class BuildingCombatSystem {
   }
 
   _stepSupplyAmmoResupply(gameState, b) {
+    const bDef = this.cs.buildingDefs?.[b.type];
     const isAmmoSupplyBuilding =
-      b.type === 'citadel' ||
+      isHqBuildingDef(bDef, b.type, simUnitStats()?.units) ||
       b.type === 'archery_range' ||
       b.type === 'watchtower' ||
       b.type === 'ballista_tower' ||

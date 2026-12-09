@@ -3,6 +3,9 @@
  * (src/ui/hud/cursorSystem.js)
  */
 
+import { dataRegistry } from '../../data/dataRegistry.js';
+import { isWorkerUnit, isDropoffBuildingDef, isHqBuildingDef } from '../../data/raceRuntimeRules.js';
+
 function buildSvgCursorUrl(svgBody, hotspotX = 4, hotspotY = 4) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">${svgBody}</svg>`;
   const encoded = encodeURIComponent(svg)
@@ -793,17 +796,19 @@ export class RtsCursorManager {
     let hasSelectedArchers = false;
     let hasSelectedCombatUnits = false;
 
+    const uUnits = dataRegistry.getUnitStats()?.units || {};
+    const bDefs = dataRegistry.getBuildings()?.buildings || {};
     if (hasSelectedUnits && selectionController) {
       const friendlyMap = selectionController.gatherFriendlyCompanies?.();
       if (friendlyMap) {
         for (const cid of selectedCompanyIds) {
           const comp = friendlyMap.get(cid);
           if (!comp) continue;
-          if (comp.unitType === "worker") {
+          if (isWorkerUnit(comp.unitType, uUnits)) {
             hasSelectedWorkers = true;
           } else {
             hasSelectedCombatUnits = true;
-            if (comp.unitType === "archer") {
+            if (comp.unitType === "archer" || uUnits[comp.unitType]?.isRanged) {
               hasSelectedArchers = true;
             }
           }
@@ -862,7 +867,7 @@ export class RtsCursorManager {
 
           if (
             hoveredBld.isCompleted &&
-            (hoveredBld.type === "gathering_camp" || hoveredBld.type === "citadel")
+            isDropoffBuildingDef(bDefs[hoveredBld.type], hoveredBld.type)
           ) {
             this.setCursor(RtsCursorTypes.DROPOFF_RESOURCE);
             return;
@@ -881,7 +886,7 @@ export class RtsCursorManager {
             (hasSelectedArchers &&
               (hoveredBld.type === "archery_range" ||
                 hoveredBld.type === "blacksmith" ||
-                hoveredBld.type === "citadel"))
+                isHqBuildingDef(bDefs[hoveredBld.type], hoveredBld.type, uUnits)))
           ) {
             this.setCursor(RtsCursorTypes.DROPOFF_RESOURCE);
             return;

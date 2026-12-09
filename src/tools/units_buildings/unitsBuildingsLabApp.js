@@ -19,6 +19,7 @@
  */
 
 import { bindBuildingRulesPanel } from './buildingRulesPanel.js';
+import { getBuildingCategoriesForRace, setBuildingCategoriesForRace } from '../../data/buildingRules.js';
 import { bindIconControls } from './iconPicker.js';
 import { installHoverTips } from './hoverTips.js';
 import { openHitboxLab } from '../hitbox/hitboxLab.js';
@@ -43,6 +44,7 @@ import {
   renderUnitRightInspectorHtml
 } from './unitsTabRenderer.js';
 import {
+  buildingMatchesRace,
   getFirstBuildingId,
   getOrderedBuildingsList,
   renderBuildingsLeftListHtml,
@@ -119,6 +121,7 @@ export class UnitsBuildingsLabApp {
       options.initialBuildingId && this.stateManager.buildingsData.buildings?.[options.initialBuildingId]?.race;
     this.selectedRaceId =
       options.initialRace ||
+      options.initialRaceId ||
       (initialUnitRace && initialUnitRace !== 'shared' ? initialUnitRace : null) ||
       (initialBldRace && initialBldRace !== 'shared' ? initialBldRace : null) ||
       (raceCards.some((r) => r.id === 'human') ? 'human' : raceCards[0]?.id || 'human');
@@ -466,19 +469,25 @@ export class UnitsBuildingsLabApp {
   _openContextualAnimationLab(opts = {}) {
     this.stateManager.saveAll();
     if (this.activeTab === 'buildings' || this.activeTab === 'addons') {
+      const bRace = this.stateManager.buildingsData?.buildings?.[this.selectedBuildingId]?.race;
+      const bFaction = bRace && bRace !== 'shared' ? bRace : (this.selectedRaceId || 'human');
       this.onOpenAnimationLab?.({
         contextualBuildingId: this.selectedBuildingId,
         initialCategory: 'buildings',
         initialUnitId: this.selectedBuildingId,
+        initialFaction: bFaction,
         ...(opts.initialInspectorTab ? { initialInspectorTab: opts.initialInspectorTab } : {})
       });
     } else if (this.activeTab === 'linearStructures') {
       const st = this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId];
       const targetBid = opts.buildingId || st?.segmentBuildingId || listBaseBuildingIds(st?.id, this.stateManager.buildingsData?.buildings || {})[0] || this.selectedBuildingId;
+      const bRace = st?.race || this.stateManager.buildingsData?.buildings?.[targetBid]?.race;
+      const bFaction = bRace && bRace !== 'shared' ? bRace : (this.selectedRaceId || 'human');
       this.onOpenAnimationLab?.({
         contextualBuildingId: targetBid,
         initialCategory: 'buildings',
         initialUnitId: targetBid,
+        initialFaction: bFaction,
         ...(opts.initialInspectorTab ? { initialInspectorTab: opts.initialInspectorTab } : {})
       });
     } else {
@@ -1215,8 +1224,8 @@ export class UnitsBuildingsLabApp {
       }
     } else if (this.activeTab === 'addons') {
       const bDef = this.selectedBuildingId ? this.stateManager.buildingsData.buildings?.[this.selectedBuildingId] : null;
-      if (!bDef) {
-        if (topBar) topBar.innerHTML = '';
+      if (!bDef || (this.selectedRaceId && !buildingMatchesRace(bDef, this.selectedRaceId))) {
+        if (topBar) topBar.innerHTML = `<div class="pointer-events-auto rounded-2xl border border-slate-700/80 bg-slate-900/90 px-3.5 py-2 backdrop-blur-md shadow-xl"><div class="text-xs font-bold text-slate-300">No buildings for ${this.selectedRaceId} yet.</div></div>`;
         if (bottomBar) bottomBar.innerHTML = '';
         return;
       }
@@ -1314,12 +1323,12 @@ export class UnitsBuildingsLabApp {
       }
     } else if (this.activeTab === 'linearStructures' && !partialBuildingId) {
       const st = this.selectedLinearStructureId ? this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId] : null;
-      if (!st) {
-        if (topBar) topBar.innerHTML = '';
+      const bMap = this.stateManager.buildingsData?.buildings || {};
+      if (!st || (this.selectedRaceId && !linearStructureMatchesRace(st, bMap, this.selectedRaceId))) {
+        if (topBar) topBar.innerHTML = `<div class="pointer-events-auto rounded-2xl border border-slate-700/80 bg-slate-900/90 px-3.5 py-2 backdrop-blur-md shadow-xl"><div class="text-xs font-bold text-slate-300">No partial buildings for ${this.selectedRaceId} yet.</div></div>`;
         if (bottomBar) bottomBar.innerHTML = '';
         return;
       }
-      const bMap = this.stateManager.buildingsData?.buildings || {};
       this.buildingModelFactory = modelProvider.getBuildingModelFactory();
       this.buildingModelFactory.buildingsSource = this.stateManager.buildingsData;
 
@@ -1426,8 +1435,8 @@ export class UnitsBuildingsLabApp {
       // A partial building of kind "building" (tower, gate, pillar...) is shown exactly like a normal building.
       const bId = partialBuildingId || this.selectedBuildingId;
       const bDef = bId ? this.stateManager.buildingsData.buildings?.[bId] : null;
-      if (!bDef) {
-        if (topBar) topBar.innerHTML = '';
+      if (!bDef || (!partialBuildingId && this.selectedRaceId && !buildingMatchesRace(bDef, this.selectedRaceId))) {
+        if (topBar) topBar.innerHTML = `<div class="pointer-events-auto rounded-2xl border border-slate-700/80 bg-slate-900/90 px-3.5 py-2 backdrop-blur-md shadow-xl"><div class="text-xs font-bold text-slate-300">No buildings for ${this.selectedRaceId} yet.</div></div>`;
         if (bottomBar) bottomBar.innerHTML = '';
         return;
       }
@@ -1972,6 +1981,7 @@ export class UnitsBuildingsLabApp {
     const rightEl = this.rootContainer.querySelector('#ub-right-inspector');
 
     const rulesUi = (this.fpState || (this.fpState = { selectedFirePointId: null })).rules || (this.fpState.rules = { reqIdx: 0 });
+    rulesUi.raceId = this.selectedRaceId;
     bindBuildingRulesPanel(rightEl, {
       ui: rulesUi,
       getBDef: () => this.stateManager.buildingsData.buildings[boundBuildingId],
@@ -1987,12 +1997,26 @@ export class UnitsBuildingsLabApp {
     bindIconControls(leftEl, {
       accept: (key) => String(key).startsWith('cat:'),
       set: (key, url) => {
-        const cat = this.stateManager.buildingsData.buildingCategories?.find((c) => c.id === key.slice(4));
-        if (cat) { cat.icon = url; this.stateManager.scheduleSave(); this._renderWorkspace({ preserveCamera: true }); }
+        const cid = key.slice(4);
+        const list = getBuildingCategoriesForRace(this.stateManager.buildingsData, this.selectedRaceId);
+        const cat = list.find((c) => c.id === cid);
+        if (cat) {
+          cat.icon = url;
+          setBuildingCategoriesForRace(this.stateManager.buildingsData, this.selectedRaceId, list);
+          this.stateManager.scheduleSave();
+          this._renderWorkspace({ preserveCamera: true });
+        }
       },
       clear: (key) => {
-        const cat = this.stateManager.buildingsData.buildingCategories?.find((c) => c.id === key.slice(4));
-        if (cat) { delete cat.icon; this.stateManager.scheduleSave(); this._renderWorkspace({ preserveCamera: true }); }
+        const cid = key.slice(4);
+        const list = getBuildingCategoriesForRace(this.stateManager.buildingsData, this.selectedRaceId);
+        const cat = list.find((c) => c.id === cid);
+        if (cat) {
+          delete cat.icon;
+          setBuildingCategoriesForRace(this.stateManager.buildingsData, this.selectedRaceId, list);
+          this.stateManager.scheduleSave();
+          this._renderWorkspace({ preserveCamera: true });
+        }
       }
     });
 
@@ -2022,7 +2046,7 @@ export class UnitsBuildingsLabApp {
     });
 
     leftEl?.querySelector('#ub-btn-create-building')?.addEventListener('click', () => {
-      const count = getOrderedBuildingsList(this.stateManager.buildingsData).length + 1;
+      const count = getOrderedBuildingsList(this.stateManager.buildingsData, false, this.selectedRaceId).length + 1;
       const newId = this.stateManager.createNewBuilding({
         name: `New Building #${count}`,
         race: this.selectedRaceId
@@ -2375,6 +2399,7 @@ export class UnitsBuildingsLabApp {
     const getBDef = () => this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
     const fpSt = this.fpState || (this.fpState = { selectedFirePointId: null });
     const rulesUi = fpSt.rules || (fpSt.rules = { reqIdx: 0 });
+    rulesUi.raceId = this.selectedRaceId;
     const enMap = this.addonsEnabledFeatures || (this.addonsEnabledFeatures = {});
     const openMap = this.addonsOpenFeatures || (this.addonsOpenFeatures = {});
 
@@ -2384,29 +2409,30 @@ export class UnitsBuildingsLabApp {
       const bDef = getBDef();
       if (!key || !bDef) return;
       const bId = this.selectedBuildingId;
+      if (key === 'slots' && !bDef.slots) {
+        const scopeRace = bDef.race && bDef.race !== 'shared' ? bDef.race : this.selectedRaceId;
+        const candidates = getOrderedBuildingsList(this.stateManager.buildingsData, true, scopeRace).filter(
+          (cand) => cand.id !== bDef.id
+        );
+        const defaultAllowed =
+          candidates.find((c) => c.id === 'watchtower')?.id || candidates[0]?.id || '';
+        if (!defaultAllowed) {
+          this._toast('No other building available for this race to assign to slot.', 3500);
+          return;
+        }
+        const isSpanPiece = !!bDef.partialOnly && (bDef.partialBases || []).length === 0 && /wall|fence|bridge/.test(bDef.id);
+        bDef.slots = {
+          shape: isSpanPiece ? 'onSpan' : 'circle',
+          ...(isSpanPiece
+            ? {}
+            : { count: 4, radiusMeters: Math.max(6, Math.round((Number(bDef.footprintRadiusMeters) || 5) + 4)) }),
+          allowed: [{ buildingId: defaultAllowed }]
+        };
+      }
       if (!enMap[bId]) enMap[bId] = {};
       enMap[bId][key] = true;
       openMap[key] = true;
-      if (key === 'slots') {
-        if (!bDef.slots) {
-          const bMap = this.stateManager.buildingsData.buildings || {};
-          const defaultAllowed = bMap.watchtower && bDef.id !== 'watchtower'
-            ? 'watchtower'
-            : Object.keys(bMap).find((id) => id !== bDef.id);
-          if (!defaultAllowed) {
-            this._toast('No other building available to assign to slot.', 3500);
-            return;
-          }
-          const isSpanPiece = !!bDef.partialOnly && (bDef.partialBases || []).length === 0 && /wall|fence|bridge/.test(bDef.id);
-          bDef.slots = {
-            shape: isSpanPiece ? 'onSpan' : 'circle',
-            ...(isSpanPiece
-              ? {}
-              : { count: 4, radiusMeters: Math.max(6, Math.round((Number(bDef.footprintRadiusMeters) || 5) + 4)) }),
-            allowed: [{ buildingId: defaultAllowed }]
-          };
-        }
-      } else if (key === 'firePoints' && firePointsOf(bDef).length === 0) {
+      if (key === 'firePoints' && firePointsOf(bDef).length === 0) {
         if (!Array.isArray(bDef.parts)) bDef.parts = [];
         const np = newPart('fire_point', { id: 'fire', name: 'Fire point', pos: [0, 6.5, 0] }, bDef.parts);
         bDef.parts.push(np);

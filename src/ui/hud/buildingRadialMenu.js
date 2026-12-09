@@ -9,6 +9,12 @@ import { isIconData } from '../../data/iconData.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { findCustomIconById } from './unitIconsCatalog.js';
 import { getOrRenderHeroPortraitUrl } from '../../tools/heroes/heroStateManager.js';
+import {
+  isWorkerUnit,
+  isHqBuildingDef,
+  hasHeroesMenuOption,
+  resolveRaceHeroIds
+} from '../../data/raceRuntimeRules.js';
 
 export class BuildingRadialMenu {
   constructor({ camera, domElement, simBridge, commandBus, synthAudio }) {
@@ -266,7 +272,8 @@ export class BuildingRadialMenu {
       if (!b.isCompleted) return false;
       if (isUpgrade) return Boolean(this.buildingDefs[b.type]?.canAutoLevel);
       if (typeof optionId === 'string' && optionId.startsWith('hero:')) {
-        return b.type === 'citadel';
+        const bDef = this.buildingDefs[b.type];
+        return isHqBuildingDef(bDef, b.type, this.unitStatsDefs) || hasHeroesMenuOption(bDef);
       }
       if (typeof optionId === 'string' && optionId.startsWith('upgrade:')) {
         return (this.buildingDefs[b.type]?.upgrades || []).includes(optionId.slice(8));
@@ -451,8 +458,8 @@ export class BuildingRadialMenu {
   /** Population one recruit takes (mirrors the sim: unit popCost, else a per-type default; a hero takes 1). */
   _popNeed(unitKey, uStat) {
     if (uStat?.popCost) return uStat.popCost | 0;
-    if (unitKey === 'ballista') return 3;
-    return unitKey === 'worker' ? 3 : unitKey === 'cavalry' ? 16 : 20;
+    if (uStat?.isSiege || unitKey === 'ballista') return 3;
+    return isWorkerUnit(unitKey, this.unitStatsDefs) ? 3 : (uStat?.isMounted || unitKey === 'cavalry') ? 16 : 20;
   }
 
   _formatRefundText(cost) {
@@ -734,15 +741,19 @@ export class BuildingRadialMenu {
       this._updateLiveHpAndProgressWithoutDomRebuild(selectedBlds);
       return;
     }
-    if (primaryBld.type !== 'citadel') {
+    const isHeroHostBld = isHqBuildingDef(def, primaryBld.type, this.unitStatsDefs) || hasHeroesMenuOption(def);
+    if (!isHeroHostBld) {
       this.isHeroSubmenuOpen = false;
     }
 
     const items = [];
-    if (primaryBld.type === 'citadel' && this.isHeroSubmenuOpen) {
-      // Heroes recruitment bar inside Main Base (בית ההתחלה)
+    if (isHeroHostBld && this.isHeroSubmenuOpen) {
+      // Heroes recruitment bar inside Main Base
       const heroesData = dataRegistry.getHeroesData();
-      const heroesList = Object.values(heroesData.heroes || {});
+      const allowedHeroIds = new Set(
+        resolveRaceHeroIds(eco?.playerRace || 'human', heroesData.heroes || {})
+      );
+      const heroesList = Object.values(heroesData.heroes || {}).filter((h) => h && allowedHeroIds.has(h.id));
       const compStates = eco.companyStates || {};
       const fallenHeroes = eco.fallenHeroes || {};
 
@@ -921,7 +932,7 @@ export class BuildingRadialMenu {
     }
 
     // Global upgrades this building researches (below the units it recruits).
-    if (!(primaryBld.type === 'citadel' && this.isHeroSubmenuOpen) && allSameType) {
+    if (!(isHeroHostBld && this.isHeroSubmenuOpen) && allSameType) {
       const teamLevels = eco.teamUpgrades || {};
       for (const up of buildingUpgrades(def, dataRegistry.getBuildings().upgrades)) {
         const optId = `upgrade:${up.id}`;

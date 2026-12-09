@@ -1,7 +1,13 @@
 import { getBuildingAbilities, abilityMaxRadius, abilityRingColor } from '../data/buildingRules.js';
 import { computeTeamPopulation } from './popCount.js';
 import { effectPermille, UPGRADE_EFFECTS } from '../data/upgradeRules.js';
-import { applySimSnapshot, simBuildings, simLinearStructures } from './simConfig.js';
+import { applySimSnapshot, simBuildings, simLinearStructures, simUnitStats } from './simConfig.js';
+import {
+  isWorkerUnit,
+  resolveUnitTypeIdxFromStat,
+  resolveWorkerSpawnSpec,
+  resolveRaceHeroIds
+} from '../data/raceRuntimeRules.js';
 import {
   FX_ONE,
   TICKS_PER_SEC,
@@ -148,18 +154,25 @@ export class GameState {
     });
     this.constructionSystem.gameStateRef = this;
     this.teamAlliances = new Map();
+    this.teamRaces = new Map();
     this.isSpectatorMode = Boolean(config?.matchSetup?.isSpectator);
     this.playerTeam = this.isSpectatorMode ? 0 : ((config?.matchSetup?.playerTeam | 0) || 1);
     if (config?.matchSetup?.useMatchSetup && Array.isArray(config.matchSetup.participants)) {
       for (const p of config.matchSetup.participants) {
         if (p && p.role !== 'closed' && p.controller !== 'closed' && (p.team | 0) > 0) {
           this.teamAlliances.set(p.team | 0, (p.teamNumber ?? p.team) | 0);
+          this.teamRaces.set(p.team | 0, p.race || 'human');
         }
       }
     }
     if (config?.teamAlliances && typeof config.teamAlliances === 'object') {
       for (const [t, a] of Object.entries(config.teamAlliances)) {
         this.teamAlliances.set(t | 0, a | 0);
+      }
+    }
+    if (config?.teamRaces && typeof config.teamRaces === 'object') {
+      for (const [t, r] of Object.entries(config.teamRaces)) {
+        this.teamRaces.set(t | 0, r || 'human');
       }
     }
     if (config?.matchSetup?.useMatchSetup && Array.isArray(config.matchSetup.participants)) {
@@ -241,7 +254,10 @@ export class GameState {
   } = {}) {
     const nextCompId = this.allocateCompanyId();
 
-    const unitTypeIdx = UnitTypeIndex[unitType] ?? UnitTypeIndex.swordsman;
+    const unitStatsUnits = simUnitStats()?.units || {};
+    const uStat = unitStatsUnits[unitType] || null;
+    const unitTypeIdx = resolveUnitTypeIdxFromStat(unitType, uStat, UnitTypeIndex);
+    const isWorkerType = isWorkerUnit(unitType, unitStatsUnits);
     const baseSpawnX = Math.round(spawnMetersX * FX_ONE) | 0;
     const baseSpawnZ = Math.round(spawnMetersZ * FX_ONE) | 0;
     const walkableAnchor = this.navGrid.findNearestWalkableTile(
@@ -277,7 +293,7 @@ export class GameState {
         squadIndex: nextCompId,
         unitTypeIdx,
         team: team | 0,
-        role: unitType !== 'worker' && unitType !== 'ballista' && i === 0 ? 1 : 0,
+        role: !isWorkerType && unitTypeIdx !== UnitTypeIndex.ballista && i === 0 ? 1 : 0,
         carryType: 0,
         isGarrisoned: false,
         isBuffed: false,
@@ -355,6 +371,7 @@ export class GameState {
   }
 
   _spawnInitialSquads() {
+    const unitStatsUnits = simUnitStats()?.units || {};
     let squads = this.config?.initialSquads || [];
     if (this.config?.matchSetup?.useMatchSetup && Array.isArray(this.config.matchSetup.participants)) {
       squads = [];
@@ -363,33 +380,54 @@ export class GameState {
       );
       for (let pIdx = 0; pIdx < activeParts.length; pIdx++) {
         const p = activeParts[pIdx];
+        const teamId = p.team | 0;
+        const teamRace = p.race || this.getTeamRace(teamId);
+        const workerSpec = resolveWorkerSpawnSpec(teamRace, unitStatsUnits);
         const doorZSign = ((p.facingDir ?? 256) >= 512) ? -1 : 1;
         for (let wIdx = 0; wIdx < 2; wIdx++) {
           const offsetX = wIdx === 0 ? -16 : 16;
           squads.push({
-            name: `Royal Builders #${wIdx + 1}`,
-            unitType: 'worker',
+            name: `${workerSpec.unitName} #${wIdx + 1}`,
+            unitType: workerSpec.unitType,
             formation: 'square',
-            team: p.team | 0,
-            count: 3,
+            team: teamId,
+            count: workerSpec.squadSize,
             spawnX: Math.round((Number(p.x) || 2048) + offsetX),
             spawnZ: Math.round((Number(p.z) || 1660) + doorZSign * 22),
-            facingDir: p.facingDir ?? ((p.team | 0) === 1 ? 256 : 768),
-            speedMetersPerSec: 3.8,
-            maxHp: 85,
+            facingDir: p.facingDir ?? (teamId === 1 ? 256 : 768),
+            speedMetersPerSec: workerSpec.speedMetersPerSec,
+            maxHp: workerSpec.maxHp,
             aiSlotIndex: p.controller === 'ai' ? p.slotIndex : null
           });
         }
       }
     }
+    const useParticipantSetup = Boolean(this.config?.matchSetup?.useMatchSetup && Array.isArray(this.config.matchSetup.participants));
     for (let s = 0; s < squads.length; s++) {
-      const sq = squads[s];
-      const isWorkerSquad = sq.unitType === 'worker';
-      const count = isWorkerSquad ? 3 : fxClamp((sq.count | 0) || 16, 16, 30);
+      let sq = squads[s];
+      if (!useParticipantSetup && sq.unitType === 'worker') {
+        const teamRace = this.getTeamRace(sq.team | 0);
+        if (teamRace && teamRace !== 'human') {
+          const workerSpec = resolveWorkerSpawnSpec(teamRace, unitStatsUnits);
+          sq = {
+            ...sq,
+            unitType: workerSpec.unitType,
+            name: workerSpec.unitName || sq.name,
+            count: workerSpec.squadSize || sq.count,
+            speedMetersPerSec: workerSpec.speedMetersPerSec || sq.speedMetersPerSec,
+            maxHp: workerSpec.maxHp || sq.maxHp
+          };
+        }
+      }
+      const uStat = unitStatsUnits[sq.unitType] || null;
+      const isWorkerSquad = isWorkerUnit(sq.unitType, unitStatsUnits);
+      const count = isWorkerSquad
+        ? Math.max(1, (sq.count | 0) || (uStat?.squadSize | 0) || 3)
+        : fxClamp((sq.count | 0) || (uStat?.squadSize | 0) || 16, 16, 30);
       const baseSpawnX = ((sq.spawnX | 0) * FX_ONE) | 0;
       const baseSpawnZ = ((sq.spawnZ | 0) * FX_ONE) | 0;
       const speedPerTickFx = ((toFx(sq.speedMetersPerSec || 4.0) / TICKS_PER_SEC) | 0) || 210;
-      const unitTypeIdx = UnitTypeIndex[sq.unitType] ?? UnitTypeIndex.swordsman;
+      const unitTypeIdx = resolveUnitTypeIdxFromStat(sq.unitType, uStat, UnitTypeIndex);
       const initFacing = (sq.team | 0) === 1 ? 256 : 768;
 
       const walkableAnchor = this.navGrid.findNearestWalkableTile(
@@ -534,6 +572,23 @@ export class GameState {
     return obj;
   }
 
+  getTeamRace(team = 1) {
+    return this.teamRaces.get(team | 0) || 'human';
+  }
+
+  getTeamRacesObject() {
+    const obj = {};
+    for (const [k, v] of this.teamRaces.entries()) {
+      obj[k] = v;
+    }
+    return obj;
+  }
+
+  getPlayerRace() {
+    const t = this.playerTeam > 0 ? this.playerTeam : 1;
+    return this.getTeamRace(t);
+  }
+
 
   getUpgradeLevel(team, id) {
     return this.teamUpgrades?.[team | 0]?.[id] | 0;
@@ -637,6 +692,7 @@ export class GameState {
       nextLinearSpanId: this.constructionSystem.nextLinearSpanId | 0,
       teamResources,
       teamUpgrades: JSON.parse(JSON.stringify(this.teamUpgrades || {})),
+      teamRaces: this.getTeamRacesObject(),
       depletedTreeIds: this.economySystem.getDepletedTreeIds(),
       buildings,
       linearSpans,
@@ -653,6 +709,12 @@ export class GameState {
     this.nextEntityId = Math.max(1, save.nextEntityId | 0);
     this.nextCompanyId = Math.max(0, save.nextCompanyId | 0);
 
+    if (save.teamRaces && typeof save.teamRaces === 'object') {
+      this.teamRaces.clear();
+      for (const [tid, rId] of Object.entries(save.teamRaces)) {
+        this.teamRaces.set(tid | 0, rId || 'human');
+      }
+    }
     if (save.teamUpgrades && typeof save.teamUpgrades === 'object') this.teamUpgrades = { 1: {}, 2: {}, ...JSON.parse(JSON.stringify(save.teamUpgrades)) };
 
     if (Array.isArray(save.teamResources)) {
@@ -1073,8 +1135,10 @@ export class GameState {
       const activeCaps = !comp.isHero && typeof comp.getActiveCapabilities === 'function' ? comp.getActiveCapabilities() : null;
       companyStates[cid] = {
         team: comp.team | 0,
+        teamRace: this.getTeamRace(comp.team | 0),
         name: comp.name,
         unitType: comp.unitType,
+        isWorker: isWorkerUnit(comp.unitType, simUnitStats()?.units),
         isHero: Boolean(comp.isHero),
         allowedFormations: activeCaps ? activeCaps.allowedFormations : [comp.formation],
         secondaryFormation: activeCaps ? activeCaps.secondaryFormation : null,
@@ -1304,12 +1368,14 @@ export class GameState {
         mines: minesSnapshot,
         companyStates,
         linearSpans: linearSpansSnapshot,
-        fallenHeroes: Object.fromEntries(this.heroSystem?.fallenHeroesByTeam?.[1] || []),
+        fallenHeroes: Object.fromEntries(this.heroSystem?.fallenHeroesByTeam?.[this.playerTeam > 0 ? this.playerTeam : 1] || []),
         heroRecruitmentOptions: (() => {
           const out = {};
           const hMap = this.heroSystem?.heroesData?.heroes || {};
-          for (const hid of Object.keys(hMap)) {
-            const opt = this.heroSystem.getHeroRecruitmentOption(hid, 1);
+          const pTeam = this.playerTeam > 0 ? this.playerTeam : 1;
+          const pRace = this.getPlayerRace();
+          for (const hid of resolveRaceHeroIds(pRace, hMap)) {
+            const opt = this.heroSystem.getHeroRecruitmentOption(hid, pTeam);
             if (opt) out[hid] = opt;
           }
           return out;
@@ -1322,6 +1388,8 @@ export class GameState {
         })),
         victory: this.victorySystem.getSnapshotState(),
         teamAlliances: this.getTeamAlliancesObject(),
+        teamRaces: this.getTeamRacesObject(),
+        playerRace: this.getPlayerRace(),
         playerTeam: this.playerTeam,
         isSpectatorMode: this.isSpectatorMode
       },

@@ -324,10 +324,6 @@ export class TimelineEditor {
     if (!this.canKeyframe()) return false;
     const t = this.scrubNormTime;
     if (this.isPropAnimated(joint, prop)) {
-      const ok = confirm(
-        `Turn off animation of ${this._jointLabel(joint)} / ${PROP_LABEL[prop]}?\n\nAll its keyframes are removed. The value at the playhead stays, as a constant for the whole clip.`
-      );
-      if (!ok) return false;
       this._before('stopwatch');
       const value = this.getPropValue(joint, prop, t);
       const q = prop === 'rot' ? this.getPropQuat(joint, t) : null;
@@ -582,9 +578,7 @@ export class TimelineEditor {
     else if (type === 'hold') payload = {};
     else if (type === 'sound' || type === 'effect') {
       const key = type === 'sound' ? 'cue' : 'fx';
-      const value = window.prompt(`${type === 'sound' ? 'Sound cue' : 'Effect'} name (e.g. ${type === 'sound' ? 'sword_whoosh' : 'blade_spark'}):`, '');
-      if (value === null) return false;
-      payload = value.trim() ? { [key]: value.trim() } : {};
+      payload = { [key]: type === 'sound' ? 'sword_whoosh' : 'blade_spark' };
     }
 
     this._before('event');

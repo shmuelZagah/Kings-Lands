@@ -7,12 +7,13 @@
  */
 
 import { dataRegistry } from '../../data/dataRegistry.js';
-import { getOrderedBuildingsList } from './buildingsTabRenderer.js';
+import { buildingMatchesRace, getOrderedBuildingsList } from './buildingsTabRenderer.js';
+import { linearStructureMatchesRace } from './linearStructuresTabRenderer.js';
 import { normalizeSlotSet, normalizeIdList } from '../../data/slotRules.js';
 import { renderChipPickerHtml } from './chipPicker.js';
 import { renderFirePointsHtml, firePointsOf } from './firePointsPanel.js';
 import { renderGarrisonBlockHtml, renderEnvironmentAbilitiesHtml } from './buildingRulesPanel.js';
-import { getBuildingAbilities, canGarrison } from '../../data/buildingRules.js';
+import { getBuildingAbilities, canGarrison, getBuildingCategoriesForRace } from '../../data/buildingRules.js';
 
 function esc(val) {
   return String(val ?? '')
@@ -24,14 +25,18 @@ function esc(val) {
 
 export function renderAddonsLeftListHtml(stateManager, selectedBuildingId, { raceId = null } = {}) {
   const list = getOrderedBuildingsList(stateManager.buildingsData, true, raceId);
-  const rows = list
-    .map((b) => {
-      const active = b.id === selectedBuildingId;
-      const set = normalizeSlotSet(b.slots);
-      const circleSlots = set ? [set] : [];
-      const totalPos = set ? (set.shape === 'onSpan' ? set.allowed.length : set.count) : 0;
-      const isShared = !b.race || b.race === 'shared';
-      return `
+  const rows = list.length
+    ? list
+        .map((b) => {
+          const active = b.id === selectedBuildingId;
+          const set = normalizeSlotSet(b.slots);
+          const circleSlots = set ? [set] : [];
+          const totalPos = set ? (set.shape === 'onSpan' ? set.allowed.length : set.count) : 0;
+          const isShared = !b.race || b.race === 'shared';
+          const badgeHtml = isShared
+            ? '<span class="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold text-sky-300">Shared</span>'
+            : `<span class="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold text-amber-300">${esc(b.race)}</span>`;
+          return `
         <button
           type="button"
           data-addon-select-building="${esc(b.id)}"
@@ -43,7 +48,7 @@ export function renderAddonsLeftListHtml(stateManager, selectedBuildingId, { rac
         >
           <div class="flex-1 min-w-0 flex items-center gap-1.5">
             <span class="text-xs truncate">${esc(b.name || b.id)}</span>
-            ${isShared ? '<span class="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold text-sky-300">Shared</span>' : ''}
+            ${badgeHtml}
           </div>
           <span class="shrink-0 rounded px-1.5 py-0.5 text-[10px] mono ${
             circleSlots.length > 0
@@ -52,8 +57,9 @@ export function renderAddonsLeftListHtml(stateManager, selectedBuildingId, { rac
           }">${set ? (set.shape === 'onSpan' ? `span • ${totalPos}` : `ring • ${totalPos}`) : '—'}</span>
         </button>
       `;
-    })
-    .join('');
+        })
+        .join('')
+    : `<div id="ub-addons-empty" class="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-4 text-center text-xs text-slate-400">No buildings for this race yet.</div>`;
 
   return `
     <div class="flex flex-col gap-1.5 flex-1 overflow-y-auto pr-0.5">
@@ -63,14 +69,15 @@ export function renderAddonsLeftListHtml(stateManager, selectedBuildingId, { rac
 }
 
 export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId, uiState = {}) {
+  const raceId = uiState.raceId || null;
   const bMap = stateManager.buildingsData?.buildings || {};
   const bDef = bMap[selectedBuildingId];
-  if (!bDef) {
-    return `<div class="p-4 text-xs text-slate-400">Select a host building from the list.</div>`;
+  if (!bDef || (raceId && !buildingMatchesRace(bDef, raceId))) {
+    return `<div id="ub-addons-empty-inspector" class="p-4 text-xs text-slate-400">${raceId ? 'No buildings for this race yet. Create a building or partial building first.' : 'Select a host building from the list.'}</div>`;
   }
 
-  const raceId = uiState.raceId || null;
-  const allBuildings = getOrderedBuildingsList(stateManager.buildingsData, true, raceId);
+  const effectiveRaceScope = bDef.race && bDef.race !== 'shared' ? bDef.race : raceId;
+  const allBuildings = getOrderedBuildingsList(stateManager.buildingsData, true, effectiveRaceScope);
   const setNorm = normalizeSlotSet(bDef.slots);
   const slots = setNorm ? [setNorm] : [];
   const cardsHtml =
@@ -85,6 +92,7 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
             const allowedRows = allowed
               .map((entry, aIdx) => {
                 const targetDef = bMap[entry.buildingId];
+                const targetInRace = Boolean(targetDef && buildingMatchesRace(targetDef, effectiveRaceScope));
 
                 return `
                   <div class="rounded-lg border border-slate-800 bg-slate-900/90 p-2 flex flex-col gap-1.5">
@@ -92,6 +100,7 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
                       <span class="text-xs font-extrabold text-amber-200 truncate">
                         ${esc(targetDef?.name || entry.buildingId)}
                         <span class="text-[10px] text-slate-400 mono">(${esc(entry.buildingId)})</span>
+                        ${!targetInRace ? '<span class="ml-1 rounded border border-rose-500/40 bg-rose-500/15 px-1 py-0.5 text-[9px] font-bold text-rose-300">other race</span>' : ''}
                       </span>
                       <button
                         type="button"
@@ -170,7 +179,7 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
                     ${addableBuildings.length === 0 ? 'disabled' : ''}
                     class="w-full rounded bg-slate-900 border border-slate-700 focus:border-emerald-400 px-2 py-1 text-xs font-bold text-emerald-300 outline-none cursor-pointer"
                   >
-                    <option value="">+ Add Allowed Building…</option>
+                    <option value="">${addableBuildings.length ? '+ Add Allowed Building…' : allBuildings.length <= 1 ? 'No other buildings for this race' : 'All race buildings allowed'}</option>
                     ${addableBuildings
                       .map((cand) => `<option value="${esc(cand.id)}">${esc(cand.name || cand.id)} (${esc(cand.id)})</option>`)
                       .join('')}
@@ -190,14 +199,11 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
       </div>
 
       ${(() => {
-        const cats = stateManager.buildingsData?.buildingCategories || [];
+        const cats = getBuildingCategoriesForRace(stateManager.buildingsData, effectiveRaceScope);
         const catName = (cid) => cats.find((c) => c.id === cid)?.name || cid || 'Other';
-        const allPartials = Object.values(stateManager.linearStructuresData?.types || dataRegistry.getLinearStructures()?.types || {}).filter((pt) => {
-          if (!pt) return false;
-          if (!raceId) return true;
-          const r = pt.race || bMap[pt.kind === 'building' ? pt.id : pt.segmentBuildingId]?.race || null;
-          return !r || r === 'shared' || r === raceId;
-        });
+        const allPartials = Object.values(
+          stateManager.linearStructuresData?.types || dataRegistry.getLinearStructures()?.types || {}
+        ).filter((pt) => linearStructureMatchesRace(pt, bMap, effectiveRaceScope));
         const toChip = (pt) => ({
           id: pt.id,
           name: pt.label || pt.id,
@@ -224,17 +230,21 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
         const hasWalkable = Boolean(bDef.walkableTop || bDef.walkableDeck) || Boolean(uiState.enabledFeatures?.walkable);
         const hasAccessPoints = (Array.isArray(bDef.accessPoints) && bDef.accessPoints.length > 0) || Boolean(uiState.enabledFeatures?.accessPoints);
 
+        const canLinkSlots = allBuildings.some((cand) => cand.id !== bDef.id);
+        const canLinkSegs = segPartials.length > 0;
+        const canLinkVars = varPartials.length > 0;
         const featureDefs = [
-          { key: 'slots', label: 'Add-on Slots (buildings attached to this one)', active: hasSlots },
-          { key: 'firePoints', label: 'Fire Points (Shooting)', active: hasFirePoints },
-          { key: 'partialSegments', label: 'Partial Segments (stretch out of this building)', active: hasPartialSegments },
-          { key: 'replaceVariants', label: 'Can be replaced by (building variants)', active: hasReplaceVariants },
-          { key: 'garrison', label: 'Enterable / Garrison', active: hasGarrison },
-          { key: 'envAbilities', label: 'Environment Abilities', active: hasEnvAbilities },
-          { key: 'walkable', label: 'Walkable Surface', active: hasWalkable },
-          { key: 'accessPoints', label: 'Climb / Access Points', active: hasAccessPoints }
+          { key: 'slots', label: 'Add-on Slots (buildings attached to this one)', active: hasSlots, canAdd: canLinkSlots },
+          { key: 'firePoints', label: 'Fire Points (Shooting)', active: hasFirePoints, canAdd: true },
+          { key: 'partialSegments', label: 'Partial Segments (stretch out of this building)', active: hasPartialSegments, canAdd: canLinkSegs },
+          { key: 'replaceVariants', label: 'Can be replaced by (building variants)', active: hasReplaceVariants, canAdd: canLinkVars },
+          { key: 'garrison', label: 'Enterable / Garrison', active: hasGarrison, canAdd: true },
+          { key: 'envAbilities', label: 'Environment Abilities', active: hasEnvAbilities, canAdd: true },
+          { key: 'walkable', label: 'Walkable Surface', active: hasWalkable, canAdd: true },
+          { key: 'accessPoints', label: 'Climb / Access Points', active: hasAccessPoints, canAdd: true }
         ];
-        const available = featureDefs.filter((f) => !f.active);
+        const available = featureDefs.filter((f) => !f.active && f.canAdd);
+        const hiddenByRaceCount = featureDefs.filter((f) => !f.active && !f.canAdd).length;
         const openMap = uiState.openFeatureCards || {};
         const isOpen = (k) => openMap[k] !== false;
 
@@ -260,8 +270,9 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
                     </select>
                     <button type="button" id="ub-addon-feature-add" class="rounded bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-xs font-black text-slate-950 cursor-pointer">+ Add</button>
                   </div>`
-                : '<span class="text-[10px] text-slate-500">All feature blocks added.</span>'
+                : '<span class="text-[10px] text-slate-500">All available feature blocks added.</span>'
             }
+            ${hiddenByRaceCount > 0 ? '<span class="text-[10px] text-slate-400">Create additional buildings or partial buildings for this race to unlock add-on slots or partial links.</span>' : ''}
           </div>
           ${hasSlots ? cardsHtml : ''}
           ${hasFirePoints ? featureCard('firePoints', 'Fire Points', renderFirePointsHtml(bDef, null, uiState.selectedFirePointId, uiState.fpScope || 'base')) : ''}

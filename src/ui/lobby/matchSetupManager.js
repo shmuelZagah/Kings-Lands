@@ -16,6 +16,7 @@
  */
 
 import { ANIMATION_LAB_NAME, UNITS_BUILDINGS_LAB_NAME, HEROES_LAB_NAME, MAP_EDITOR_NAME } from '../../data/labNames.js';
+import { dataRegistry } from '../../data/dataRegistry.js';
 import {
   MAP_WORLD_SIZE,
   getActiveCustomMapState,
@@ -73,6 +74,7 @@ export function normalizeParticipantTeams(participants) {
   let nextSimTeam = 1;
   for (let i = 0; i < participants.length; i++) {
     const p = participants[i];
+    p.race = p.race || 'human';
     if (i === 0) {
       p.teamNumber = playerTeamNum;
       p.team = nextSimTeam++;
@@ -123,6 +125,7 @@ export function buildDefaultMatchSetupForMap(mapState) {
         facingDir: Number(sp.facingDir ?? 256),
         role: 'player',
         controller: 'player',
+        race: 'human',
         teamNumber: 1,
         team: 1,
         aiDifficulty: 'mid'
@@ -138,6 +141,7 @@ export function buildDefaultMatchSetupForMap(mapState) {
       facingDir: Number(sp.facingDir ?? 768),
       role: 'ai_enemy',
       controller: 'ai',
+      race: 'human',
       teamNumber: 2,
       team: 2,
       aiDifficulty: idx === 1 ? 'mid' : 'hard'
@@ -723,7 +727,7 @@ export class PreGameLobbyModal {
           <button id="skirmish-btn-back" type="button" class="px-3.5 py-2 rounded-sm border border-slate-600 bg-slate-900 hover:bg-slate-800 text-xs font-bold text-slate-200 cursor-pointer">→ חזרה</button>
           <div>
             <h1 class="text-lg font-black tracking-wider uppercase text-amber-300">הגדרת מערכה (Skirmish Setup)</h1>
-            <p class="text-[11px] text-slate-400">בחר מפה, קבוצות/בריתות ורמות AI</p>
+            <p class="text-[11px] text-slate-400">בחר מפה, עם, קבוצות/בריתות ורמות AI</p>
           </div>
         </div>
         <div class="flex items-center gap-2">
@@ -808,6 +812,23 @@ export class PreGameLobbyModal {
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2">
+                      ${
+                        !isClosed
+                          ? (() => {
+                              const raceCards = dataRegistry.getRaceCards() || [];
+                              const races = raceCards.length > 0 ? raceCards : [{ id: 'human', name: 'Human' }];
+                              const curRace = p.race || 'human';
+                              return `<select data-slot-race="${idx}" title="עם / גזע" class="rounded-sm border border-emerald-500/60 bg-slate-950 px-2.5 py-1 text-xs font-extrabold text-emerald-200 cursor-pointer">
+                                ${races
+                                  .map(
+                                    (rc) =>
+                                      `<option value="${rc.id}" ${curRace === rc.id ? 'selected' : ''}>🏰 ${rc.name || rc.id}</option>`
+                                  )
+                                  .join('')}
+                              </select>`;
+                            })()
+                          : ''
+                      }
                       ${
                         !isClosed
                           ? `<select data-slot-team="${idx}" class="rounded-sm border border-indigo-400/60 bg-slate-950 px-2.5 py-1 text-xs font-extrabold text-indigo-200 cursor-pointer">
@@ -1099,9 +1120,13 @@ export class PreGameLobbyModal {
     mapSel?.addEventListener('change', () => {
       const chosen = this.mapsCatalog.find((m) => m.id === mapSel.value);
       if (chosen) {
+        const prevRaces = (this.matchSetup?.participants || []).map((p) => p?.race || 'human');
         this.selectedMap = chosen;
         this.matchSetup = buildDefaultMatchSetupForMap(chosen);
         this.matchSetup.isDevMode = this.isDevMode;
+        for (let i = 0; i < (this.matchSetup.participants?.length || 0); i++) {
+          if (prevRaces[i]) this.matchSetup.participants[i].race = prevRaces[i];
+        }
         this._render();
       }
     });
@@ -1136,6 +1161,16 @@ export class PreGameLobbyModal {
         }
         normalizeParticipantTeams(parts);
         this._render();
+      });
+    });
+
+    root.querySelectorAll('[data-slot-race]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const idx = Number(sel.getAttribute('data-slot-race'));
+        const parts = this.matchSetup.participants;
+        if (!parts[idx]) return;
+        parts[idx].race = sel.value || 'human';
+        this._drawMapPreviewCanvas();
       });
     });
 

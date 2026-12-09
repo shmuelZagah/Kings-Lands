@@ -255,6 +255,7 @@ function launchStudio(options = {}) {
         launchUnitsBuildingsLab({
           returnToLobby: Boolean(options.returnToLobby),
           initialTab: 'units',
+          initialRace: exitPayload?.raceId || null,
           initialUnitId: returnUnitId,
           initialAnim: returnAnim,
           initialLoadoutIdx: returnLoadoutIdx
@@ -269,6 +270,7 @@ function launchStudio(options = {}) {
         launchUnitsBuildingsLab({
           returnToLobby: Boolean(options.returnToLobby),
           initialTab: 'buildings',
+          initialRace: exitPayload?.raceId || null,
           initialBuildingId: returnBldId
         });
         return;
@@ -342,6 +344,7 @@ function launchUnitsBuildingsLab(options = {}) {
   activeUnitsBuildingsLab = new UnitsBuildingsLabApp(labContainer, {
     stateManager: sharedUbStateManager,
     initialTab: options.initialTab || 'units',
+    initialRace: options.initialRace || options.initialRaceId || null,
     initialUnitId: options.initialUnitId || 'swordsman',
     initialBuildingId: options.initialBuildingId || null,
     initialAnim: options.initialAnim || 'idle',

@@ -9,7 +9,7 @@
 
 import { BUILDING_SVG_ICONS } from './hudIcons.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
-import { groupBuildingsByCategory } from '../../data/buildingRules.js';
+import { getBuildingCategoriesForRace, groupBuildingsByCategory } from '../../data/buildingRules.js';
 import { canBuildWithTraits } from '../../data/slotRules.js';
 import { isIconData } from '../../data/iconData.js';
 
@@ -20,6 +20,7 @@ const FAN_MS = 180;
 export class WorkerBuildChainMenu {
   constructor({
     buildingDefs,
+    teamRace = 'human',
     canAffordBuildingFn,
     unmetRequirementsFn,
     getEconomyFn,
@@ -27,6 +28,7 @@ export class WorkerBuildChainMenu {
   }) {
     this.getEconomy = getEconomyFn || (() => null);
     this.buildingDefs = buildingDefs;
+    this.teamRace = teamRace || 'human';
     this.canAffordBuilding = canAffordBuildingFn;
     this.unmetRequirements = unmetRequirementsFn || (() => []);
     this.onSelectBuildingType = onSelectBuildingType;
@@ -39,6 +41,15 @@ export class WorkerBuildChainMenu {
     this._builderTraitSets = null;
     this._builderSig = '';
     this._buildDom();
+  }
+
+  setTeamRace(raceId) {
+    const next = raceId || 'human';
+    if (next === this.teamRace) return;
+    this.teamRace = next;
+    const wasVisible = !this.chainRootEl?.classList.contains('hidden');
+    this._buildDom();
+    if (!wasVisible) this.setVisible(false);
   }
 
   _icon(key) {
@@ -93,11 +104,16 @@ export class WorkerBuildChainMenu {
       'pointer-events-none fixed top-1/3 -translate-y-1/2 z-40 hidden w-64 rounded-xl border border-amber-400/70 bg-slate-950/95 p-3 text-left shadow-2xl backdrop-blur-md';
     document.body.appendChild(this.tooltipEl);
 
-    const categories = dataRegistry.getBuildings().buildingCategories || [];
+    const categories = getBuildingCategoriesForRace(dataRegistry.getBuildings(), this.teamRace);
     const groups = groupBuildingsByCategory(
       this.buildingDefs,
       categories,
-      (_id, def) => !def.structurePiece && (!def.partialOnly || def.workerBuildable) && this._canSelectedBuild(def.buildRequirements)
+      (_id, def) => {
+        if (def.structurePiece || (def.partialOnly && !def.workerBuildable)) return false;
+        const bRace = def.race || 'human';
+        if (this.teamRace && bRace !== 'shared' && bRace !== this.teamRace) return false;
+        return this._canSelectedBuild(def.buildRequirements);
+      }
     );
     const hasCategories = groups.some((g) => g.id !== '');
 

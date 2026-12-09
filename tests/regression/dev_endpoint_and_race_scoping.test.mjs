@@ -161,18 +161,20 @@ test('viteDataPlugin: dev-only middleware writes changed files atomically, route
     assert.equal(postRes.json.ok, true);
     assert.deepEqual(
       postRes.json.written.slice().sort(),
-      ['races/almasir.json', 'races/almasir/buildings.json', 'shared/buildings.json', 'shared/order.json'],
-      'writes ONLY the affected buildings/manifest/order files'
+      ['races/almasir.json', 'races/almasir/buildings.json', 'races/human/buildings.json', 'shared/order.json'],
+      'writes ONLY the affected human & almasir buildings/manifest/order files'
     );
     assert.equal(fs.statSync(gearPath).mtimeMs, gearStatBefore.mtimeMs, 'untouched shared/gear.json was not rewritten');
     assert.equal(fs.statSync(humanUnitsPath).mtimeMs, humanUnitsStatBefore.mtimeMs, 'untouched races/human/units.json was not rewritten');
 
     // Verify routing on disk + re-assembled bundle round-trip
     const almasirBldJson = JSON.parse(fs.readFileSync(path.join(tmpData, 'races', 'almasir', 'buildings.json'), 'utf8'));
+    const humanBldJson = JSON.parse(fs.readFileSync(path.join(tmpData, 'races', 'human', 'buildings.json'), 'utf8'));
     const sharedBldJson = JSON.parse(fs.readFileSync(path.join(tmpData, 'shared', 'buildings.json'), 'utf8'));
     assert.ok(almasirBldJson.buildings.almasir_oasis_camp, 'almasir building saved into races/almasir/buildings.json');
     assert.equal(sharedBldJson.buildings.almasir_oasis_camp, undefined, 'almasir building not duplicated into shared/buildings.json');
-    assert.equal(sharedBldJson.buildings.barracks.maxHp, 2345);
+    assert.equal(sharedBldJson.buildings.barracks, undefined, 'human barracks lives in races/human/buildings.json');
+    assert.equal(humanBldJson.buildings.barracks.maxHp, 2345);
 
     const reassembled = assembleBundle(readLayoutFromDisk(tmpData));
     assert.equal(reassembled.buildings.buildings.barracks.maxHp, 2345);
@@ -196,7 +198,7 @@ test('partial buildings keep a single definition in buildings.json without dupli
   }
 });
 
-test('Units & Buildings Lab Part B: race scoping, base/mount exclusion, creation per race, and Shared vs Race ownership', () => {
+test('Units & Buildings Lab Part B: per-race units, buildings, partial buildings, and race-adapted Add-ons', () => {
   globalThis.localStorage.clear();
   dataRegistry.resetToDefaults();
   const sm = new UnitsBuildingsStateManager();
@@ -214,6 +216,33 @@ test('Units & Buildings Lab Part B: race scoping, base/mount exclusion, creation
   assert.ok(!humanUnitsHtml.includes('data-select-unit="human_base_2"'));
   assert.ok(!humanUnitsHtml.includes('data-select-unit="human_horse"'));
 
+  // All 20 shipped buildings and 5 partial buildings belong to human, leaving other races empty initially
+  const humanBldsStart = renderBuildingsLeftListHtml(sm, 'barracks', { raceId: 'human' });
+  assert.ok(humanBldsStart.includes('data-select-building="barracks"'));
+  assert.ok(humanBldsStart.includes('>human<'));
+  const humanLsStart = renderLinearStructuresLeftListHtml(sm, 'walkable_wall', '', { raceId: 'human' });
+  assert.ok(humanLsStart.includes('data-select-linear-structure="walkable_wall"'));
+  assert.ok(humanLsStart.includes('>human<'));
+
+  for (const otherRace of ['almasir', 'katiler', 'nefrolai', 'takdik']) {
+    const emptyBlds = renderBuildingsLeftListHtml(sm, null, { raceId: otherRace });
+    assert.ok(emptyBlds.includes('ub-bld-empty'), `${otherRace} starts with empty buildings list`);
+    assert.ok(!emptyBlds.includes('data-select-building="barracks"'), `${otherRace} must not see human barracks`);
+    assert.ok(!emptyBlds.includes('data-select-building="citadel"'), `${otherRace} must not see human citadel`);
+    const emptyBldInsp = renderBuildingRightInspectorHtml(sm, 'barracks', 1, { raceId: otherRace });
+    assert.ok(emptyBldInsp.includes('ub-bld-empty-inspector'), `${otherRace} hides human building inspector`);
+
+    const emptyLs = renderLinearStructuresLeftListHtml(sm, '', '', { raceId: otherRace });
+    assert.ok(emptyLs.includes('No partial buildings for this race yet.'), `${otherRace} starts with empty partial buildings`);
+    assert.ok(!emptyLs.includes('data-select-linear-structure="walkable_wall"'), `${otherRace} must not see human walkable_wall`);
+
+    const emptyAddons = renderAddonsLeftListHtml(sm, null, { raceId: otherRace });
+    assert.ok(emptyAddons.includes('ub-addons-empty'), `${otherRace} starts with empty Add-ons list`);
+    assert.ok(!emptyAddons.includes('data-addon-select-building="barracks"'), `${otherRace} Add-ons must not show human barracks`);
+    const emptyAddonsInsp = renderAddonsRightInspectorHtml(sm, 'barracks', { raceId: otherRace });
+    assert.ok(emptyAddonsInsp.includes('ub-addons-empty-inspector'), `${otherRace} Add-ons hides human inspector`);
+  }
+
   // Base-only race almasir shows clean empty combat unit state and hides duplicate/delete buttons
   const almasirEmptyHtml = renderUnitsLeftListHtml(sm, null, { raceId: 'almasir' });
   assert.ok(almasirEmptyHtml.includes('ub-units-empty'));
@@ -230,32 +259,56 @@ test('Units & Buildings Lab Part B: race scoping, base/mount exclusion, creation
   const humanAfterHtml = renderUnitsLeftListHtml(sm, 'swordsman', { raceId: 'human' });
   assert.ok(!humanAfterHtml.includes(`data-select-unit="${newUnitId}"`));
 
-  // Creating a building under almasir isolates it to almasir + keeps shared buildings badged Shared
-  const bId = sm.createNewBuilding({ name: 'Almasir Bazaar', race: 'almasir' });
-  assert.equal(sm.buildingsData.buildings[bId].race, 'almasir');
+  // Creating first building under almasir: isolated from human, Add-ons hides slot/partial links until candidates exist
+  const bId1 = sm.createNewBuilding({ name: 'Almasir Bazaar', race: 'almasir' });
+  assert.equal(sm.buildingsData.buildings[bId1].race, 'almasir');
 
-  const almasirBldsHtml = renderBuildingsLeftListHtml(sm, bId, { raceId: 'almasir' });
-  assert.ok(almasirBldsHtml.includes(`data-select-building="${bId}"`));
-  assert.ok(almasirBldsHtml.includes('data-select-building="barracks"'));
-  assert.ok(almasirBldsHtml.includes('Shared'));
+  const almasirBlds1 = renderBuildingsLeftListHtml(sm, bId1, { raceId: 'almasir' });
+  assert.ok(almasirBlds1.includes(`data-select-building="${bId1}"`));
+  assert.ok(!almasirBlds1.includes('data-select-building="barracks"'));
 
   const humanBldsHtml = renderBuildingsLeftListHtml(sm, 'barracks', { raceId: 'human' });
-  assert.ok(!humanBldsHtml.includes(`data-select-building="${bId}"`));
+  assert.ok(!humanBldsHtml.includes(`data-select-building="${bId1}"`));
+
+  const addons1 = renderAddonsRightInspectorHtml(sm, bId1, { raceId: 'almasir' });
+  assert.ok(!addons1.includes('value="slots"'), 'Add-ons hides slots option when race has only 1 building');
+  assert.ok(!addons1.includes('value="partialSegments"'), 'Add-ons hides partialSegments when race has 0 partial segment types');
+  assert.ok(!addons1.includes('value="replaceVariants"'), 'Add-ons hides replaceVariants when race has 0 partial building variants');
+  assert.ok(addons1.includes('value="firePoints"'), 'Add-ons keeps building-intrinsic features');
+
+  // Creating a second almasir building + an almasir partial building unlocks Add-ons slots & partial links scoped ONLY to almasir
+  const bId2 = sm.createNewBuilding({ name: 'Almasir Tower', race: 'almasir' });
+  const lsId1 = sm.createLinearStructureType({ race: 'almasir' });
+  assert.equal(sm.linearStructuresData.types[lsId1].race, 'almasir');
+
+  const almasirAddonsList = renderAddonsLeftListHtml(sm, bId1, { raceId: 'almasir' });
+  assert.ok(almasirAddonsList.includes(`data-addon-select-building="${bId1}"`));
+  assert.ok(almasirAddonsList.includes(`data-addon-select-building="${bId2}"`));
+  assert.ok(!almasirAddonsList.includes('data-addon-select-building="barracks"'));
+
+  sm.buildingsData.buildings[bId1].slots = { shape: 'circle', count: 4, radiusMeters: 10, allowed: [{ buildingId: bId2 }] };
+  const addons2 = renderAddonsRightInspectorHtml(sm, bId1, {
+    raceId: 'almasir',
+    enabledFeatures: { partialSegments: true }
+  });
+  assert.ok(addons2.includes(lsId1) || addons2.includes('New Partial Building'), 'Add-ons offers almasir partial building');
+  assert.ok(!addons2.includes('walkable_wall'), 'Add-ons never offers human partial buildings under almasir');
+  assert.ok(!addons2.includes('value="watchtower"'), 'Add-ons allowed list never offers human buildings under almasir');
 
   // Inspectors include Ownership selectors ([data-bld-race-select] & [data-ls-race-select])
-  const bldInsp = renderBuildingRightInspectorHtml(sm, bId, 1, { raceId: 'almasir' });
+  const bldInsp = renderBuildingRightInspectorHtml(sm, bId1, 1, { raceId: 'almasir' });
   assert.ok(bldInsp.includes('data-bld-race-select'));
-  const lsInsp = renderLinearStructuresRightInspectorHtml(sm, 'palisade_wall', null, { raceId: 'almasir' });
+  const lsInsp = renderLinearStructuresRightInspectorHtml(sm, lsId1, null, { raceId: 'almasir' });
   assert.ok(lsInsp.includes('data-ls-race-select'));
 
-  // Add-ons tab lists Shared badges and scopes hosts by race
-  const addonsList = renderAddonsLeftListHtml(sm, null, { raceId: 'almasir' });
-  assert.ok(addonsList.includes('Shared'));
-  const addonsInsp = renderAddonsRightInspectorHtml(sm, 'barracks', { raceId: 'almasir' });
-  assert.ok(addonsInsp.length > 0);
+  // Marking a partial building as Shared makes it appear in other races too
+  delete sm.linearStructuresData.types[lsId1].race;
+  const segId = sm.linearStructuresData.types[lsId1].segmentBuildingId;
+  delete sm.buildingsData.buildings[segId].race;
+  const katilerLs = renderLinearStructuresLeftListHtml(sm, lsId1, '', { raceId: 'katiler' });
+  assert.ok(katilerLs.includes(`data-select-linear-structure="${lsId1}"`));
+  assert.ok(katilerLs.includes('Shared'));
 
   // Clean up memory state
   sm.resetAllToDefaults();
-  const lsHtml = renderLinearStructuresLeftListHtml(sm, 'palisade_wall', '', { raceId: 'human' });
-  assert.ok(lsHtml.includes('Shared'));
 });

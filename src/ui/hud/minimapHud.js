@@ -14,6 +14,8 @@ import { EventTypes } from '../../core/eventBus.js';
 import { sampleTerrainHeightFx, getBridgeCentersMeters } from '../../sim/nav/grid.js';
 import { FowState, FOW_GRID_SIZE } from '../../sim/systems/moraleStaminaSystem.js';
 import { buildOrbDecorationsSvg } from './hudIcons.js';
+import { dataRegistry } from '../../data/dataRegistry.js';
+import { isHqBuildingDef, isWorkerUnit } from '../../data/raceRuntimeRules.js';
 
 const DEFAULT_MINIMAP_ZOOM = 1.0;
 const MIN_MINIMAP_ZOOM = 1.0;
@@ -237,9 +239,11 @@ export class MinimapHud {
 
   _findHomeBaseCoords() {
     const buildings = this.simBridge.getInterpolatedBuildings?.() || [];
+    const bDefs = dataRegistry.getBuildings()?.buildings || {};
+    const uUnits = dataRegistry.getUnitStats()?.units || {};
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
-      if (b && b.team === this.playerTeam && b.type === 'citadel' && b.hp > 0) {
+      if (b && b.team === this.playerTeam && isHqBuildingDef(bDefs[b.type], b.type, uUnits) && b.hp > 0) {
         return { x: b.x, z: b.z };
       }
     }
@@ -447,9 +451,10 @@ export class MinimapHud {
       }
     }
 
+    const uUnits = dataRegistry.getUnitStats()?.units || {};
     let combatSquadCount = 0;
     for (const c of friendly.values()) {
-      if (c.unitType !== 'worker' && c.unitCount > 0) {
+      if (!isWorkerUnit(c.unitType, uUnits) && c.unitCount > 0) {
         combatSquadCount++;
       }
     }
@@ -526,6 +531,8 @@ export class MinimapHud {
       ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
     }
 
+    const bDefsForMap = dataRegistry.getBuildings()?.buildings || {};
+    const uUnitsForMap = dataRegistry.getUnitStats()?.units || {};
     const buildings = this.simBridge.getInterpolatedBuildings?.() || [];
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
@@ -538,7 +545,7 @@ export class MinimapHud {
 
       const { px, py, inBounds } = this._worldToCanvasPx(b.x, b.z, bounds);
       if (!inBounds) continue;
-      const r = b.type === 'citadel' ? 4.5 : 3.0;
+      const r = isHqBuildingDef(bDefsForMap[b.type], b.type, uUnitsForMap) ? 4.5 : 3.0;
       ctx.fillStyle =
         b.team === this.playerTeam
           ? '#38bdf8'

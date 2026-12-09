@@ -901,7 +901,8 @@ export class UnitRenderer {
       actor.aimTail = -1;
       actor.moveHoldTimer = 0;
       actor.lastMoveClip = null;
-      actor.role = state.role === 1 && visualId !== 'worker' && state.unitTypeIdx !== 5 && state.hp > 0 ? 1 : 0;
+      const isWorkerVis = visualId === 'worker' || state.unitTypeIdx === 0;
+      actor.role = state.role === 1 && !isWorkerVis && state.unitTypeIdx !== 5 && state.hp > 0 ? 1 : 0;
       actor.carryType = 0;
       actor.hasCachedMatrices = false;
       actor.accumDt = 0;
@@ -917,10 +918,11 @@ export class UnitRenderer {
       group = cloned.group;
       extracted = cloned.extracted;
     } else {
+      const isWorkerVis = visualId === 'worker' || state.unitTypeIdx === 0;
       group = this.modelFactory.createVisual(visualId, {
         teamId: state.team,
         isAlly,
-        isBannerCarrier: visualId !== 'worker' && state.unitTypeIdx !== 5
+        isBannerCarrier: !isWorkerVis && state.unitTypeIdx !== 5
       });
       extracted = this._extractMeshEntriesFromRig(group, state.team, visualId);
     }
@@ -953,7 +955,7 @@ export class UnitRenderer {
       moveHoldTimer: 0,
       lastMoveClip: null,
       team: state.team | 0,
-      role: state.role === 1 && visualId !== 'worker' && state.hp > 0 ? 1 : 0,
+      role: state.role === 1 && visualId !== 'worker' && state.unitTypeIdx !== 0 && !group.userData?.unitDef?.isWorker && state.hp > 0 ? 1 : 0,
       carryType: 0,
       lastAnimState: -1,
       hasCachedMatrices: false,
@@ -1106,7 +1108,7 @@ export class UnitRenderer {
 
       const isAlive = state.hp > 0 && state.animState !== AnimState.DIE;
 
-      if (actor.visualId === 'worker') {
+      if (actor.visualId === 'worker' || state.unitTypeIdx === 0 || actor.group?.userData?.unitDef?.isWorker) {
         actor.carryType = isAlive ? state.carryType | 0 : 0;
         actor.role = 0;
       } else if (state.unitTypeIdx === 5 || actor.group?.userData?.unitDef?.isHero) {

@@ -1,5 +1,6 @@
 import { simUnitStats } from '../simConfig.js';
 import { resolveUnitActiveCapabilities } from '../combatCapabilitiesRegistry.js';
+import { isCompanyWorker, isDropoffBuildingDef } from '../../data/raceRuntimeRules.js';
 import {
   FX_ONE,
   PERMILLE_ONE,
@@ -765,10 +766,10 @@ export class MovementSystem {
       if (stillLeaving) id = b.id;
       else comp.exitBuildingId = 0;
     }
-    if (id <= 0 && comp.unitType === 'worker' && bMap && Array.isArray(cs.sortedBuildingIds)) {
+    if (id <= 0 && isCompanyWorker(comp, simUnitStats()?.units) && bMap && Array.isArray(cs.sortedBuildingIds)) {
       for (let i = 0; i < cs.sortedBuildingIds.length; i++) {
         const b = bMap.get(cs.sortedBuildingIds[i]);
-        if (b && b.isCompleted && b.hp > 0 && cs.buildingDefs?.[b.type]?.isResourceDropoff && near(b, 6)) { id = b.id; break; }
+        if (b && b.isCompleted && b.hp > 0 && isDropoffBuildingDef(cs.buildingDefs?.[b.type], b.type) && near(b, 6)) { id = b.id; break; }
       }
     }
     comp.doorPassBuildingId = id | 0;

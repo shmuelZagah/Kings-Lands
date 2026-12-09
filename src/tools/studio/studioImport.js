@@ -16,6 +16,7 @@ import { IMPORTABLE_CLIP_SLOTS, guessAnimationSlot } from '../import/glbAnimatio
 import { attachSkinnedBases } from '../../data/skinnedBase.js';
 import { clipNameFor } from './clipResolver.js';
 import { BUILTIN_SLOT_PAD_SKINS } from '../../data/slotRules.js';
+import { hasBuiltinBuildingArchitecture } from '../../render/buildingArchitectures.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'imported';
@@ -712,6 +713,11 @@ export const studioImportMethods = {
     );
     if (this._buildingsStateAdapter) this._buildingsStateAdapter._view = this._buildingsStudioView;
     if (this.entityCategory === 'buildings') {
+      const bRace = bDef?.race && bDef.race !== 'shared' ? bDef.race : null;
+      if (bRace && this._factions().includes(bRace)) {
+        this.currentFaction = bRace;
+        this._refreshFactionList();
+      }
       this.currentUnitId = bid;
       this._refreshUnitList();
       const sel = this.rootContainer.querySelector('#st-unit-select');
@@ -731,7 +737,6 @@ export const studioImportMethods = {
   _deleteImportedUnit(id) {
     const u = this.unitsData.units?.[id];
     if (!u || !u.importInfo) return;
-    if (!confirm(`Delete the imported unit "${u.displayName || id}"? This cannot be undone (Ctrl+Z may not bring it back).`)) return;
     this._beginEdit('delete-unit');
     removeUnitAcrossLabs(this.ubStateManager?.unitStatsData, this.unitsData, this.ubStateManager?.buildingsData, id);
     if (this.ubStateManager?.unitStatsData?.units) {
@@ -756,7 +761,6 @@ export const studioImportMethods = {
   _deleteImportedGear(id) {
     const p = this.unitsData.prefabs?.[id];
     if (!p || !p.importInfo) return;
-    if (!confirm(`Delete the imported item "${p.name || id}" (removed from every unit that wears it)?`)) return;
     this._beginEdit('delete-gear');
     delete this.unitsData.prefabs[id];
     for (const u of Object.values(this.unitsData.units || {})) {
@@ -774,7 +778,7 @@ export const studioImportMethods = {
   _deleteBuildingSkin(bid, sid) {
     const e = dataRegistry.getBuildingSkin(bid);
     const it = e?.items?.[sid];
-    if (!it || !confirm(`Delete the skin "${it.name || sid}"?`)) return;
+    if (!it) return;
     this._beginEdit('delete-skin');
     const res = dataRegistry.deleteBuildingSkin(bid, sid);
     if (!res.ok) {
@@ -784,6 +788,7 @@ export const studioImportMethods = {
     this.ubStateManager?.saveAll?.();
     this.stateManager.scheduleSave();
     this._spawnStudioUnit();
+    this._renderGearPanel?.();
     this._renderImportPanel();
     this._toast('Skin deleted');
   },
@@ -828,14 +833,22 @@ export const studioImportMethods = {
   _skinsGridHtml() {
     const bid = this.unitsData.units?.[this.currentUnitId]?.buildingId || this.currentUnitId;
     const entry = dataRegistry.getBuildingSkin(bid);
-    const active = entry?.active || 'default';
+    const realEntries = Object.entries(entry?.items || {}).filter(([, it]) => it && !it.pictureOnly && !it.isPlaceholderCube);
+    const showDefault = hasBuiltinBuildingArchitecture(bid) || realEntries.length === 0;
+    const active = !showDefault && (!entry?.active || entry.active === 'default')
+      ? realEntries[0][0]
+      : (entry?.active || 'default');
     const sq = (id, label, inner, on, del) => `<div class="relative group">
       <button type="button" data-skin-pick="${esc(id)}" title="${esc(label)}" style="aspect-ratio:1/1" class="relative w-full min-w-0 aspect-square rounded-lg overflow-hidden border-2 ${on ? 'border-emerald-400 ring-2 ring-emerald-400/40' : 'border-slate-700 hover:border-slate-400'} bg-slate-950 flex flex-col cursor-pointer">
         ${on ? `<span data-skin-check="true" class="pointer-events-none absolute top-1 left-1 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 text-slate-950 text-[11px] font-black shadow ring-2 ring-slate-950">✓</span>` : ''}
         <div class="relative flex-1 min-h-0 w-full overflow-hidden flex items-center justify-center">${inner}</div>
         <div class="truncate px-1 py-0.5 text-[10px] ${on ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-800 text-slate-200'}">${esc(label)}</div>
       </button>${del ? `<button type="button" data-skin-del="${esc(id)}" title="Delete this skin" class="absolute top-0.5 right-0.5 z-20 flex h-5 w-5 items-center justify-center rounded bg-rose-700 hover:bg-rose-600 text-white text-[11px] font-bold shadow cursor-pointer">✕</button>` : ''}</div>`;
-    const cells = [sq('default', 'Default', '<span class="text-3xl">🏰</span>', active === 'default', false)];
+    const cells = [];
+    if (showDefault) {
+      const defIcon = hasBuiltinBuildingArchitecture(bid) ? '<span class="text-3xl">🏰</span>' : '<span class="text-3xl">⬜</span>';
+      cells.push(sq('default', 'Default', defIcon, active === 'default', false));
+    }
     for (const [sid, it] of Object.entries(entry?.items || {})) {
       if (it?.pictureOnly) continue;   // picture-only record of a built-in look, not a skin
       const t = this._skinThumb(it);

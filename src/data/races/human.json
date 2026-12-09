@@ -17,8 +17,35 @@
     "ballista"
   ],
   "buildings": "races/human/buildings.json",
-  "buildingIds": [],
-  "partialBuildingIds": [],
+  "buildingIds": [
+    "citadel",
+    "gathering_camp",
+    "house",
+    "barracks",
+    "archery_range",
+    "stables",
+    "siege_works",
+    "blacksmith",
+    "watchtower",
+    "ballista_tower",
+    "infirmary",
+    "banner_house",
+    "guard_tower",
+    "stairs_tower",
+    "bridge_pillar",
+    "fence_segment",
+    "wall_segment",
+    "bridge_segment",
+    "wall_gate",
+    "wall_tower"
+  ],
+  "partialBuildingIds": [
+    "fence",
+    "walkable_wall",
+    "stone_bridge",
+    "wall_gate",
+    "wall_tower"
+  ],
   "heroes": [
     "wizard",
     "ravan",

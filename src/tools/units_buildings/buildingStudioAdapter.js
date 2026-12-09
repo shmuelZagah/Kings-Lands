@@ -18,6 +18,7 @@
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { effectiveParts, getBuildingLevelCount } from '../../data/buildingParts.js';
 import { getFactions, getFactionColors, FACTION_TEAM_COLORS } from '../studio/skinUtils.js';
+import { BUILDINGS_WITH_DOORS, hasBuiltinBuildingArchitecture } from '../../render/buildingArchitectures.js';
 
 export const BUILDING_STUDIO_CLIPS = Object.freeze([
   'build_construct',
@@ -126,21 +127,33 @@ export function buildBuildingsStudioViewData(
 
   for (const [bId, bDef] of Object.entries(bMap)) {
     if (!bDef) continue;
+    const isBuiltin = hasBuiltinBuildingArchitecture(bId);
+    const hasDoorLeaves = BUILDINGS_WITH_DOORS.has(bId);
     const r = Math.min(3.2, Math.max(1.6, (Number(bDef.footprintRadiusMeters) || 5) * 0.35));
     const isTower = bId === 'watchtower' || bId === 'ballista_tower';
     const isBallistaTower = bId === 'ballista_tower';
     const maxGarrison = bDef.maxGarrison | 0;
     const h = bId === 'citadel' ? 2.4 : isTower ? 2.6 : 1.55;
 
-    const torsoMeshes = [
-      {
-        name: 'main_hall',
-        shape: isTower ? 'cylinder' : 'box',
-        size: isTower ? [r * 0.55, r * 0.68, h] : [r * 1.15, h, r * 0.95],
-        pos: [0, h * 0.5, 0],
-        color: '#94a3b8'
-      }
-    ];
+    const torsoMeshes = isBuiltin
+      ? [
+          {
+            name: 'main_hall',
+            shape: isTower ? 'cylinder' : 'box',
+            size: isTower ? [r * 0.55, r * 0.68, h] : [r * 1.15, h, r * 0.95],
+            pos: [0, h * 0.5, 0],
+            color: '#94a3b8'
+          }
+        ]
+      : [
+          {
+            name: 'main_hall',
+            shape: 'box',
+            size: [r * 1.2, h, r * 1.2],
+            pos: [0, h * 0.5, 0],
+            color: '#ffffff'
+          }
+        ];
 
     // Arrow slits: appear on towers ONLY when maxGarrison > 0!
     if (isTower && maxGarrison > 0) {
@@ -156,16 +169,18 @@ export function buildBuildingsStudioViewData(
       }
     }
 
-    const headMeshes = [
-      {
-        name: 'roof_main',
-        shape: 'cone',
-        size: [r * 0.82, 0.95, 4],
-        pos: [0, 0.48, 0],
-        rot: [0, 0.785, 0],
-        color: '#2563eb'
-      }
-    ];
+    const headMeshes = isBuiltin
+      ? [
+          {
+            name: 'roof_main',
+            shape: 'cone',
+            size: [r * 0.82, 0.95, 4],
+            pos: [0, 0.48, 0],
+            rot: [0, 0.785, 0],
+            color: '#2563eb'
+          }
+        ]
+      : [];
 
     if (isBallistaTower) {
       headMeshes.push({
@@ -187,6 +202,13 @@ export function buildBuildingsStudioViewData(
       };
     }
 
+    const doorMeshL = hasDoorLeaves
+      ? [{ name: 'door_leaf_L', shape: 'box', size: [0.3, 0.72, 0.08], pos: [0.14, 0, 0], color: '#5c2808' }]
+      : [];
+    const doorMeshR = hasDoorLeaves
+      ? [{ name: 'door_leaf_R', shape: 'box', size: [0.3, 0.72, 0.08], pos: [-0.14, 0, 0], color: '#5c2808' }]
+      : [];
+
     units[bId] = {
       displayName: bDef.name || bId,
       buildingId: bId,
@@ -206,15 +228,17 @@ export function buildBuildingsStudioViewData(
       hierarchy: {
         pelvis: {
           pos: [0, 0.12, 0],
-          meshes: [
-            {
-              name: 'foundation_slab',
-              shape: 'box',
-              size: [r * 1.38, 0.24, r * 1.38],
-              pos: [0, 0, 0],
-              color: '#475569'
-            }
-          ],
+          meshes: isBuiltin
+            ? [
+                {
+                  name: 'foundation_slab',
+                  shape: 'box',
+                  size: [r * 1.38, 0.24, r * 1.38],
+                  pos: [0, 0, 0],
+                  color: '#475569'
+                }
+              ]
+            : [],
           children: {
             torso: {
               pos: [0, 0.12, 0],
@@ -226,27 +250,11 @@ export function buildBuildingsStudioViewData(
                 },
                 arm_L: {
                   pos: [-0.32, 0.48, r * 0.48],
-                  meshes: [
-                    {
-                      name: 'door_leaf_L',
-                      shape: 'box',
-                      size: [0.3, 0.72, 0.08],
-                      pos: [0.14, 0, 0],
-                      color: '#5c2808'
-                    }
-                  ]
+                  meshes: doorMeshL
                 },
                 arm_R: {
                   pos: [0.32, 0.48, r * 0.48],
-                  meshes: [
-                    {
-                      name: 'door_leaf_R',
-                      shape: 'box',
-                      size: [0.3, 0.72, 0.08],
-                      pos: [-0.14, 0, 0],
-                      color: '#5c2808'
-                    }
-                  ]
+                  meshes: doorMeshR
                 }
               }
             }

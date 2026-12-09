@@ -17,6 +17,7 @@ import { IndexToUnitType } from '../../sim/gameState.js';
 import { FormationTypes, sanitizeFormationForUnit } from '../../sim/formations/formations.js';
 import { resolveDefaultFormation } from '../../sim/formations/company.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
+import { isWorkerUnit } from '../../data/raceRuntimeRules.js';
 
 const engineConfig = dataRegistry.getEngineConfig();
 
@@ -340,8 +341,9 @@ export class UnitSelectionController {
     const ecoStates = this.simBridge.getEconomyState?.()?.companyStates || {};
     const idleWorkers = [];
 
+    const uUnits = dataRegistry.getUnitStats()?.units || {};
     for (const c of friendly.values()) {
-      if (c.unitType !== 'worker') continue;
+      if (!isWorkerUnit(c.unitType, uUnits)) continue;
       const st = ecoStates[c.companyId];
       const isBusy =
         Boolean(st?.isWorking) ||
@@ -457,9 +459,10 @@ export class UnitSelectionController {
 
   selectAllCombatUnits() {
     const friendly = this.gatherFriendlyCompanies();
+    const uUnits = dataRegistry.getUnitStats()?.units || {};
     const combatIds = [];
     for (const c of friendly.values()) {
-      if (c.unitType !== 'worker') {
+      if (!isWorkerUnit(c.unitType, uUnits)) {
         combatIds.push(c.companyId);
       }
     }

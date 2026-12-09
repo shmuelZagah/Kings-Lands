@@ -1,5 +1,6 @@
 import { requiresBuiltAnchors, walkableCrossesGaps } from '../../data/structureAnchorRules.js';
-import { simBuildings, simLinearStructures } from '../simConfig.js';
+import { simBuildings, simLinearStructures, simUnitStats } from '../simConfig.js';
+import { resolveRaceHqBuildingType } from '../../data/raceRuntimeRules.js';
 import { hasColliders, normalizeColliders } from '../../data/colliders.js';
 import { isPartEffectivelyActive, resolvePartPosition } from '../../data/buildingParts.js';
 import {
@@ -218,6 +219,7 @@ export class ConstructionSystem {
         .filter((p) => p && p.role !== 'closed' && p.controller !== 'closed' && (p.team | 0) > 0)
         .map((p) => ({
           team: p.team | 0,
+          race: p.race || this.gameStateRef?.getTeamRace?.(p.team | 0) || 'human',
           x: Number(p.x) || 2048,
           z: Number(p.z) || 1660,
           facingDir: p.facingDir ?? ((p.team | 0) === 1 ? 256 : 768),
@@ -230,18 +232,20 @@ export class ConstructionSystem {
       const s1 = candidatePts[0] || (customMap?.isCustomMapActive && customMap?.spawns?.team1 ? customMap.spawns.team1 : { x: 2048, z: 1660, facingDir: 256 });
       const s2 = candidatePts[1] || (customMap?.isCustomMapActive && customMap?.spawns?.team2 ? customMap.spawns.team2 : { x: 2048, z: 2420, facingDir: 768 });
       teamCenters = [
-        { team: 1, x: s1.x, z: s1.z, facingDir: s1.facingDir ?? 256, aiSlotIndex: null },
-        { team: 2, x: s2.x, z: s2.z, facingDir: s2.facingDir ?? 768, aiSlotIndex: 1 }
+        { team: 1, race: this.gameStateRef?.getTeamRace?.(1) || 'human', x: s1.x, z: s1.z, facingDir: s1.facingDir ?? 256, aiSlotIndex: null },
+        { team: 2, race: this.gameStateRef?.getTeamRace?.(2) || 'human', x: s2.x, z: s2.z, facingDir: s2.facingDir ?? 768, aiSlotIndex: 1 }
       ];
     }
 
+    const unitStatsUnits = simUnitStats()?.units || null;
     for (let t = 0; t < teamCenters.length; t++) {
-      const { team, x, z, facingDir, aiSlotIndex } = teamCenters[t];
+      const { team, race, x, z, facingDir, aiSlotIndex } = teamCenters[t];
       const cxFx = Math.round(x * FX_ONE) | 0;
       const czFx = Math.round(z * FX_ONE) | 0;
+      const hqType = resolveRaceHqBuildingType(race || 'human', this.buildingDefs, unitStatsUnits);
 
       const bld = this.createBuilding({
-        type: 'citadel',
+        type: hqType,
         team,
         xFx: cxFx,
         zFx: czFx,

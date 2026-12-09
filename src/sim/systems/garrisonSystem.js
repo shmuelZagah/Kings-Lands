@@ -10,6 +10,8 @@
 
 import { FX_ONE, fxAtan2, fxHypot } from '../../core/fx.js';
 import { CompanyOrderType } from '../formations/company.js';
+import { isCompanyWorker } from '../../data/raceRuntimeRules.js';
+import { simUnitStats } from '../simConfig.js';
 
 export class GarrisonSystem {
   constructor(constructionSystem) {
@@ -56,7 +58,7 @@ export class GarrisonSystem {
       const interruptedPatrol = comp.clearPatrolIfActive?.() || false;
       const effectiveQueue = Boolean(queue) && !interruptedPatrol;
 
-      if (comp.unitType === 'worker' && !effectiveQueue) {
+      if (isCompanyWorker(comp, simUnitStats()?.units) && !effectiveQueue) {
         this.cs.economySystem.cancelGatheringForCompanies(
           [cid],
           gameState.entities,

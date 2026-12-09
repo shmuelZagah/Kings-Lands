@@ -8,6 +8,9 @@
 
 import * as THREE from 'three';
 import { dataRegistry } from '../data/dataRegistry.js';
+import { BUILTIN_BUILDING_ARCHITECTURES, hasBuiltinBuildingArchitecture } from '../data/builtinBuildingArchitectures.js';
+
+export { BUILTIN_BUILDING_ARCHITECTURES, hasBuiltinBuildingArchitecture };
 
 export const BUILDINGS_WITH_DOORS = new Set([
   'citadel',
@@ -168,7 +171,7 @@ export function addBuildingDoorway(bodyGroup, r, mats, doorSign, type) {
   return leaves;
 }
 
-export function populateArchitectureByType(type, r, mats, body, doorSign) {
+export function populateArchitectureByType(type, r, mats, body, doorSign, { length = null, width = null } = {}) {
   switch (type) {
     case 'citadel': {
       const baseSlab = new THREE.Mesh(
@@ -805,8 +808,7 @@ export function populateArchitectureByType(type, r, mats, body, doorSign) {
       break;
     }
 
-    case 'banner_house':
-    default: {
+    case 'banner_house': {
       const squarePedestal = new THREE.Mesh(
         new THREE.BoxGeometry(r * 1.25, 0.9, r * 1.25),
         mats.darkStone
@@ -847,6 +849,17 @@ export function populateArchitectureByType(type, r, mats, body, doorSign) {
       haloRingB.position.y = 7.35;
       haloRingB.rotation.y = Math.PI * 0.35;
       body.add(haloRingB);
+      break;
+    }
+
+    default: {
+      const w = Math.max(2, Number(width) || r * 1.4);
+      const l = Math.max(2, Number(length) || r * 1.4);
+      const h = Math.max(3.0, Math.min(w, l) * 0.75);
+      const cubeMat = mats.pureWhite || mats.whiteStone;
+      const cube = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), cubeMat);
+      cube.position.y = h * 0.5;
+      body.add(cube);
       break;
     }
   }

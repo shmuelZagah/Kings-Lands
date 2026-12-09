@@ -279,7 +279,18 @@ export const studioControlsAndLoopMethods = {
     if (target === undefined) { this._toast(`Nothing to ${label}.`); return; }
     to.push(current);
     this._undoTag = '';
+    const keepUnitId = this.currentUnitId;
+    const keepFaction = this.currentFaction;
     this.stateManager.restoreSnapshot(target);
+    if (this.unitsData?.units?.[keepUnitId] && this.currentUnitId !== keepUnitId) {
+      this.currentUnitId = keepUnitId;
+    }
+    const unitRace = this._raceOf(this.currentUnitId);
+    if (unitRace && this._factions().includes(unitRace)) {
+      this.currentFaction = unitRace;
+    } else if (keepFaction && this._factions().includes(keepFaction)) {
+      this.currentFaction = keepFaction;
+    }
     this._rebindData();
     if (this.ubStateManager && this.entityCategory === 'units' && this.unitStateManager?.data) {
       this.ubStateManager.unitsVisualsData = this.unitStateManager.data;
@@ -409,6 +420,10 @@ export const studioControlsAndLoopMethods = {
     this.sandboxArena.setData(data);
     this.timelineEditor.animations = data.animations;
     if (!data.units[this.currentUnitId]) this.currentUnitId = Object.keys(data.units)[0];
+    const unitRace = this._raceOf(this.currentUnitId);
+    if (unitRace && this._factions().includes(unitRace)) {
+      this.currentFaction = unitRace;
+    }
     for (const u of Object.values(data.units)) restow(data, u);
 
     const qs = (s) => this.rootContainer.querySelector(s);
@@ -436,6 +451,7 @@ export const studioControlsAndLoopMethods = {
         const tab = this.entityCategory === "buildings" ? "buildings" : "units";
         this.onOpenUnitsBuildingsLab({
           initialTab: tab,
+          initialRace: this.currentFaction,
           initialUnitId: tab === "units" ? this.currentUnitId : undefined,
           initialBuildingId: bId
         });
@@ -564,11 +580,9 @@ export const studioControlsAndLoopMethods = {
       const catDel = e.target.closest('[data-lib-cat-del]');
       if (catDel) {
         const c = catDel.dataset.libCatDel;
-        if (typeof confirm !== 'function' || confirm(`Delete category "${c}"? Its objects move to General.`)) {
-          deleteGlbCategory(c);
-          this._rigLibCategoryFilter = 'All';
-          this._renderRigPanel();
-        }
+        deleteGlbCategory(c);
+        this._rigLibCategoryFilter = 'All';
+        this._renderRigPanel();
         return;
       }
       const libDelBtn = e.target.closest('[data-lib-del]');
@@ -1044,7 +1058,6 @@ export const studioControlsAndLoopMethods = {
       const file = fileInput.files?.[0];
       fileInput.value = '';
       if (!file) return;
-      if (!confirm(`Replace ALL current data with "${file.name}"?`)) return;
       this._beginEdit('import');
       const res = this.stateManager.importJsonText(await file.text());
       if (!res.ok) { this._toast(res.error, 5000); return; }
@@ -1068,6 +1081,7 @@ export const studioControlsAndLoopMethods = {
         const currentAnim = this.timelineEditor?.activeBaseName || this._initialRequestedAnim || 'idle';
         this.onExitStudio({
           unitId: this.currentUnitId,
+          raceId: this.currentFaction,
           anim: currentAnim,
           loadoutIdx: currentLoadoutIdx,
           loadoutId: this.currentLoadout || 'main'
