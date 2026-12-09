@@ -2,7 +2,7 @@
   "visuals": {
     "worker": {
       "id": "worker",
-      "displayName": "Royal Artisan Worker",
+      "displayName": "Royal Builders",
       "type": "procedural_3d",
       "gltfUrl": null,
       "scale": 1,
@@ -2465,7 +2465,7 @@
     },
     "swordsman": {
       "id": "swordsman",
-      "displayName": "Citadel Heavy Swordsman",
+      "displayName": "Citadel Swordsmen",
       "type": "procedural_3d",
       "gltfUrl": null,
       "scale": 1.05,
@@ -4964,7 +4964,7 @@
     },
     "spearman": {
       "id": "spearman",
-      "displayName": "Tower Phalanx Spearman",
+      "displayName": "Tower Spearmen",
       "type": "procedural_3d",
       "gltfUrl": null,
       "scale": 1.06,
@@ -7462,7 +7462,7 @@
     },
     "archer": {
       "id": "archer",
-      "displayName": "Ithilien Longbow Ranger",
+      "displayName": "Ithilien Longbowmen",
       "type": "procedural_3d",
       "gltfUrl": null,
       "scale": 1,
@@ -9956,7 +9956,7 @@
     },
     "cavalry": {
       "id": "cavalry",
-      "displayName": "Royal Swan Knight Cavalry",
+      "displayName": "Swan Knights Cavalry",
       "type": "procedural_3d",
       "gltfUrl": null,
       "scale": 1.08,
@@ -13511,7 +13511,7 @@
     },
     "ballista": {
       "id": "ballista",
-      "displayName": "Field Ballista (stone)",
+      "displayName": "Field Ballista",
       "type": "procedural_3d",
       "gltfUrl": null,
       "scale": 1,
@@ -13896,7 +13896,16 @@
           "iron": true,
           "coins": true
         }
-      }
+      },
+      "loadoutCapabilities": {
+        "main": {
+          "allowedFormations": [
+            "square"
+          ],
+          "allowedModes": []
+        }
+      },
+      "allowedModes": []
     },
     "swordsman": {
       "id": "swordsman",
@@ -13956,7 +13965,23 @@
         "heavy_plate": 20,
         "bodkin_arrows": 0,
         "barding": 0
-      }
+      },
+      "loadoutCapabilities": {
+        "main": {
+          "allowedFormations": [
+            "square",
+            "shieldWall"
+          ],
+          "allowedModes": [
+            "holdGround",
+            "chargeImpact"
+          ]
+        }
+      },
+      "allowedModes": [
+        "holdGround",
+        "chargeImpact"
+      ]
     },
     "spearman": {
       "id": "spearman",
@@ -14008,16 +14033,29 @@
       "reloadMinTicks": 15,
       "reloadMaxTicks": 24,
       "allowedFormations": [
-        "square",
-        "spearWall",
-        "pikePhalanx"
+        "square"
       ],
       "blacksmithBonuses": {
         "forged_blades": 20,
         "heavy_plate": 20,
         "bodkin_arrows": 0,
         "barding": 0
-      }
+      },
+      "loadoutCapabilities": {
+        "main": {
+          "allowedFormations": [
+            "square"
+          ],
+          "allowedModes": [
+            "holdGround",
+            "chargeImpact"
+          ]
+        }
+      },
+      "allowedModes": [
+        "holdGround",
+        "chargeImpact"
+      ]
     },
     "archer": {
       "id": "archer",
@@ -14076,7 +14114,22 @@
         "heavy_plate": 15,
         "bodkin_arrows": 25,
         "barding": 0
-      }
+      },
+      "loadoutCapabilities": {
+        "main": {
+          "allowedFormations": [
+            "square"
+          ],
+          "allowedModes": [
+            "fireAtWill",
+            "holdGround"
+          ]
+        }
+      },
+      "allowedModes": [
+        "fireAtWill",
+        "holdGround"
+      ]
     },
     "cavalry": {
       "id": "cavalry",
@@ -14136,7 +14189,23 @@
         "heavy_plate": 15,
         "bodkin_arrows": 0,
         "barding": 25
-      }
+      },
+      "loadoutCapabilities": {
+        "main": {
+          "allowedFormations": [
+            "square",
+            "wedge"
+          ],
+          "allowedModes": [
+            "holdGround",
+            "chargeImpact"
+          ]
+        }
+      },
+      "allowedModes": [
+        "holdGround",
+        "chargeImpact"
+      ]
     },
     "ballista": {
       "id": "ballista",
@@ -14195,7 +14264,22 @@
         "heavy_plate": 15,
         "bodkin_arrows": 25,
         "barding": 0
-      }
+      },
+      "loadoutCapabilities": {
+        "main": {
+          "allowedFormations": [
+            "square"
+          ],
+          "allowedModes": [
+            "fireAtWill",
+            "holdGround"
+          ]
+        }
+      },
+      "allowedModes": [
+        "fireAtWill",
+        "holdGround"
+      ]
     }
   }
 }

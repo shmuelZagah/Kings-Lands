@@ -629,12 +629,25 @@ export class BuildingModelFactory {
       if (p.kind !== 'model' || !isPartEffectivelyActive(parts, p, level)) continue;
       const holder = holderOf(p);
       if (p.model?.type === 'glb') {
-        if (!isGhost) {   // textured template is parsed asynchronously (same loader as the map editor's objects)
-          import('../tools/studio/buildingGlbRender.js')   // render-time detail reduction (the stored glb is never degraded)
-            .then((m) => m.loadBuildingGlbTemplate(p.model))
-            .then((tpl) => { if (tpl) holder.add(tpl.clone(true)); })
-            .catch(() => {});
-        }
+        // textured template is parsed asynchronously (same loader as the map editor's objects).
+        // The placement ghost shows the same parts as the real building, drawn with the shared translucent ghost material
+        // (so the green / red validity tint keeps working).
+        import('../tools/studio/buildingGlbRender.js')   // render-time detail reduction (the stored glb is never degraded)
+          .then((m) => m.loadBuildingGlbTemplate(p.model))
+          .then((tpl) => {
+            if (!tpl) return;
+            const copy = tpl.clone(true);
+            if (isGhost) {
+              copy.traverse((o) => {
+                if (!o.isMesh) return;
+                o.material = mats.ghostMat;
+                o.castShadow = false;
+                o.receiveShadow = false;
+              });
+            }
+            holder.add(copy);
+          })
+          .catch(() => {});
         continue;
       }
       if (p.model?.type === 'primitive' && p.model.ref === 'watchtower') {   // the old guard tower, now an ordinary part

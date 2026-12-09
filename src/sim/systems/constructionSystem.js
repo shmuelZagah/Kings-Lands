@@ -2,6 +2,7 @@ import { requiresBuiltAnchors, walkableCrossesGaps } from '../../data/structureA
 import { simBuildings, simLinearStructures, simUnitStats } from '../simConfig.js';
 import { resolveRaceHqBuildingType } from '../../data/raceRuntimeRules.js';
 import { hasColliders, normalizeColliders } from '../../data/colliders.js';
+import { buildingFootprintsOf } from '../nav/obstacleField.js';
 import { isPartEffectivelyActive, resolvePartPosition } from '../../data/buildingParts.js';
 import {
   getBuildingSlots,
@@ -67,6 +68,7 @@ export class ConstructionSystem {
     this._collapsingSpanIds = new Set();
 
     this.workerBuildQueues = new Map();
+    this._reachCache = new WeakMap(); // colliders array -> far edge of its hitboxes (metres), see _builderReachRadiusMeters
 
     this.garrisonSystem = new GarrisonSystem(this);
     this.productionSystem = new ProductionAndRallySystem(this);
@@ -1845,6 +1847,29 @@ export class ConstructionSystem {
     return this.productionSystem.cancelProductionOption(buildingId, optionId, team);
   }
 
+  /**
+   * How far from the building's centre builders have to stand, in metres: the footprint radius, or - when the building's
+   * hitboxes reach further out - the far edge of its hitboxes. Builders walk up to the hitbox and build the hitbox, so
+   * an inexact (too big) hitbox can never leave them circling a spot they cannot reach.
+   */
+  _builderReachRadiusMeters(building) {
+    const base = Number(building?.footprintRadiusMeters) || 3;
+    if (!building || !Array.isArray(building.colliders) || building.colliders.length === 0) return base;
+    const key = building.colliders;
+    const cached = this._reachCache.get(key);
+    if (cached !== undefined) return Math.max(base, cached);
+    let maxFx = 0;
+    const fps = buildingFootprintsOf(building.colliders, 0, 0, 0, 0);
+    for (let i = 0; i < fps.length; i++) {
+      const fp = fps[i];
+      const far = (fxHypot(fp.cxFx | 0, fp.czFx | 0) + (fp.bound | 0)) | 0;
+      if (far > maxFx) maxFx = far;
+    }
+    const meters = maxFx / FX_ONE;
+    this._reachCache.set(key, meters);
+    return Math.max(base, meters);
+  }
+
   _computeBuilderApproachPointFx(building, refXFx, refZFx) {
     if (!building) {
       return { appXFx: refXFx | 0, appZFx: refZFx | 0 };
@@ -1891,7 +1916,7 @@ export class ConstructionSystem {
     }
 
     const appDir = fxAtan2((rz - building.zFx) | 0, (rx - building.xFx) | 0);
-    const appDistFx = (Math.round((Number(building.footprintRadiusMeters) || 3) * FX_ONE) + 1200) | 0;
+    const appDistFx = (Math.round(this._builderReachRadiusMeters(building) * FX_ONE) + 1200) | 0;
     const rawX = (building.xFx + mulDiv(appDistFx, fxCos(appDir), FX_ONE)) | 0;
     const rawZ = (building.zFx + mulDiv(appDistFx, fxSin(appDir), FX_ONE)) | 0;
     return snapWalkable(rawX, rawZ, 8);
@@ -1955,7 +1980,7 @@ export class ConstructionSystem {
       return;
     }
 
-    const ringRadiusFx = (Math.round(building.footprintRadiusMeters * FX_ONE) + 870) | 0;
+    const ringRadiusFx = (Math.round(this._builderReachRadiusMeters(building) * FX_ONE) + 870) | 0;
     const total = allWorkerIds.length;
     const baseApproachAngle = fxAtan2(
       ((firstEnt ? firstEnt.z : building.zFx + FX_ONE) - building.zFx) | 0,
@@ -2115,7 +2140,7 @@ export class ConstructionSystem {
       assignedCountPerBuilding.set(targetBld.id, alreadyAssignedCount + 1);
 
       const halfSpanMeters = Math.max(
-        Number(targetBld.footprintRadiusMeters) || 3,
+        this._builderReachRadiusMeters(targetBld),
         typeof targetBld.stretchLengthMeters === 'number' && targetBld.stretchLengthMeters > 0
           ? targetBld.stretchLengthMeters * 0.5
           : 0

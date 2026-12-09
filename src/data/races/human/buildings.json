@@ -230,7 +230,8 @@
       "buildRequirements": [
         "builder"
       ],
-      "race": "human"
+      "race": "human",
+      "parts": []
     },
     "barracks": {
       "id": "barracks",
@@ -903,7 +904,8 @@
       "buildRequirements": [
         "builder"
       ],
-      "race": "human"
+      "race": "human",
+      "parts": []
     },
     "banner_house": {
       "id": "banner_house",
@@ -941,7 +943,8 @@
       "buildRequirements": [
         "builder"
       ],
-      "race": "human"
+      "race": "human",
+      "parts": []
     },
     "guard_tower": {
       "id": "guard_tower",
@@ -1039,7 +1042,8 @@
       "buildRequirements": [
         "builder"
       ],
-      "race": "human"
+      "race": "human",
+      "parts": []
     },
     "bridge_pillar": {
       "id": "bridge_pillar",
@@ -1073,7 +1077,8 @@
       "buildRequirements": [
         "builder"
       ],
-      "race": "human"
+      "race": "human",
+      "parts": []
     },
     "fence_segment": {
       "id": "fence_segment",
@@ -1101,7 +1106,8 @@
       "arrowProtectionPermille": 500,
       "meleeProtectionPermille": 250,
       "partialOnly": true,
-      "race": "human"
+      "race": "human",
+      "parts": []
     },
     "wall_segment": {
       "id": "wall_segment",
@@ -1150,7 +1156,8 @@
         "walkable_wall"
       ],
       "partialOnly": true,
-      "race": "human"
+      "race": "human",
+      "parts": []
     },
     "bridge_segment": {
       "id": "bridge_segment",
@@ -1180,7 +1187,8 @@
       "arrowProtectionPermille": 750,
       "meleeProtectionPermille": 450,
       "partialOnly": true,
-      "race": "human"
+      "race": "human",
+      "parts": []
     },
     "wall_gate": {
       "id": "wall_gate",
@@ -1212,7 +1220,8 @@
       "arrowProtectionPermille": 800,
       "meleeProtectionPermille": 500,
       "partialOnly": true,
-      "race": "human"
+      "race": "human",
+      "parts": []
     },
     "wall_tower": {
       "id": "wall_tower",
@@ -1249,7 +1258,8 @@
         "builder"
       ],
       "partialOnly": true,
-      "race": "human"
+      "race": "human",
+      "parts": []
     }
   },
   "linearStructures": {

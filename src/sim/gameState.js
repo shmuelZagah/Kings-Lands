@@ -392,6 +392,7 @@ export class GameState {
             formation: 'square',
             team: teamId,
             count: workerSpec.squadSize,
+            fromWorkerSpec: true,
             spawnX: Math.round((Number(p.x) || 2048) + offsetX),
             spawnZ: Math.round((Number(p.z) || 1660) + doorZSign * 22),
             facingDir: p.facingDir ?? (teamId === 1 ? 256 : 768),
@@ -414,13 +415,16 @@ export class GameState {
             unitType: workerSpec.unitType,
             name: workerSpec.unitName || sq.name,
             count: workerSpec.squadSize || sq.count,
+            fromWorkerSpec: true,
             speedMetersPerSec: workerSpec.speedMetersPerSec || sq.speedMetersPerSec,
             maxHp: workerSpec.maxHp || sq.maxHp
           };
         }
       }
       const uStat = unitStatsUnits[sq.unitType] || null;
-      const isWorkerSquad = isWorkerUnit(sq.unitType, unitStatsUnits);
+      // A starting worker company (picked by the race's worker rules, e.g. by its builder trait) keeps its own
+      // configured squad size even when the unit is not flagged `isWorker` (otherwise it was clamped to 16..30).
+      const isWorkerSquad = Boolean(sq.fromWorkerSpec) || isWorkerUnit(sq.unitType, unitStatsUnits);
       const count = isWorkerSquad
         ? Math.max(1, (sq.count | 0) || (uStat?.squadSize | 0) || 3)
         : fxClamp((sq.count | 0) || (uStat?.squadSize | 0) || 16, 16, 30);

@@ -7,7 +7,9 @@
     "units",
     "actionRules",
     "factions",
-    "arrowConfig"
+    "arrowConfig",
+    "_animOverhaulV3",
+    "_animOverhaulV4"
   ],
   "unitsVisuals.units": [
     "worker",
@@ -25,7 +27,8 @@
     "nefrolai_base",
     "human_base_1",
     "human_base_2",
-    "human_horse"
+    "human_horse",
+    "new_unit__7"
   ],
   "unitsVisuals.prefabs": [
     "sword",
@@ -356,7 +359,8 @@
     "swordsman_human_idle__v2",
     "attack_slash__v2",
     "swordsman_human_attack_slash__v2",
-    "ballista_human_walk"
+    "ballista_human_walk",
+    "switch_weapon"
   ],
   "unitsVisuals.procedural": [
     "idle",
@@ -378,7 +382,8 @@
     "spearman",
     "archer",
     "cavalry",
-    "ballista"
+    "ballista",
+    "new_unit__7"
   ],
   "heroes.top": [
     "version",
@@ -432,7 +437,8 @@
     "wall_segment",
     "bridge_segment",
     "wall_gate",
-    "wall_tower"
+    "wall_tower",
+    "new_building_1"
   ],
   "linearStructures.types": [
     "fence",
@@ -453,7 +459,17 @@
     "building_damage_stage_1",
     "building_damage_stage_2",
     "building_collapse_destroy",
-    "building_victory_cheer"
+    "building_victory_cheer",
+    "build_construct",
+    "idle",
+    "recruit_spawn",
+    "damage_stage_1",
+    "damage_stage_2",
+    "collapse_destroy",
+    "victory_cheer",
+    "new_building_1_katiler_build_construct"
   ],
-  "buildingVisuals.procedural": []
+  "buildingVisuals.procedural": [
+    "idle"
+  ]
 }

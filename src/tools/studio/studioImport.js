@@ -851,11 +851,11 @@ export const studioImportMethods = {
     }
     for (const [sid, it] of Object.entries(entry?.items || {})) {
       if (it?.pictureOnly) continue;   // picture-only record of a built-in look, not a skin
-      const t = this._skinThumb(it);
+      const t = it.thumbnailUrl || this._skinThumb(it);
       cells.push(sq(sid, it.name || sid, t ? `<img src="${t}" class="absolute inset-0 h-full w-full object-contain" alt="" />` : '<span class="text-2xl">🏠</span>', active === sid, true));
     }
     return `<div class="flex flex-col gap-1">
-      <div class="flex items-center justify-between"><span class="text-[10.5px] text-sky-300 font-bold">Skins (${cells.length})</span><button type="button" id="skin-import" class="rounded bg-sky-600 hover:bg-sky-500 px-2 py-0.5 text-[10px] font-bold text-slate-950">+ Import skin</button></div>
+      <div class="flex items-center justify-between"><span class="text-[10.5px] text-sky-300 font-bold">Skins (${cells.length})</span><span class="flex gap-1"><button type="button" id="skin-capture" title="Take a picture of everything shown now and use it as the picture of the selected skin" class="rounded bg-slate-700 hover:bg-slate-600 px-2 py-0.5 text-[10px] font-bold text-slate-100">📷 Capture</button><button type="button" id="skin-capture-reset" title="Go back to the automatic picture" class="rounded bg-slate-800 hover:bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300">↺</button></span><button type="button" id="skin-import" class="rounded bg-sky-600 hover:bg-sky-500 px-2 py-0.5 text-[10px] font-bold text-slate-950">+ Import skin</button></div>
       <div class="grid grid-cols-3 gap-1.5 max-h-52 overflow-y-auto pr-1" style="grid-template-columns:repeat(3,minmax(0,1fr))">${cells.join('')}</div>
     </div>`;
   },
@@ -878,6 +878,22 @@ export const studioImportMethods = {
       b.addEventListener('click', apply);
     });
     host.querySelectorAll('[data-skin-del]').forEach((b) => b.addEventListener('click', (ev) => { ev.stopPropagation(); this._deleteBuildingSkin(bid, b.dataset.skinDel); }));
+    const setPicture = (url) => {
+      const e = JSON.parse(JSON.stringify(dataRegistry.getBuildingSkin(bid) || {}));
+      const sid = e.active;
+      const it = e.items?.[sid];
+      if (!it || it.pictureOnly) { this._toast('Select a skin first'); return; }
+      if (url) it.thumbnailUrl = url; else delete it.thumbnailUrl;
+      const ok = dataRegistry.saveBuildingSkin(bid, e)?.ok !== false;
+      this._toast(ok ? (url ? 'Picture captured' : 'Automatic picture restored') : 'Could not save the picture');
+      this._renderGearPanel();
+    };
+    host.querySelector('#skin-capture')?.addEventListener('click', () => {
+      const url = this._gearCaptureDataUrl?.();
+      if (!url) { this._toast('Capture failed'); return; }
+      setPicture(url);
+    });
+    host.querySelector('#skin-capture-reset')?.addEventListener('click', () => setPicture(''));
     host.querySelector('#skin-import')?.addEventListener('click', () => {
       this._impState().kind = 'building'; this._imp.buildingId = bid; this._imp.slotTarget = null;
       this._renderImportPanel();

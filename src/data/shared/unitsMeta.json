@@ -111,5 +111,7 @@
     "shaftHex": "#f8fafc",
     "headHex": "#ffffff",
     "fletchHex": "#e2e8f0"
-  }
+  },
+  "_animOverhaulV3": true,
+  "_animOverhaulV4": true
 }

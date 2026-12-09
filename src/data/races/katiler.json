@@ -10,10 +10,13 @@
     "katiler_base"
   ],
   "units": [
-    "katiler_wolf"
+    "katiler_wolf",
+    "new_unit__7"
   ],
   "buildings": "races/katiler/buildings.json",
-  "buildingIds": [],
+  "buildingIds": [
+    "new_building_1"
+  ],
   "partialBuildingIds": [],
   "heroes": [],
   "gear": [
