@@ -22,14 +22,15 @@ function esc(val) {
     .replace(/"/g, '&quot;');
 }
 
-export function renderAddonsLeftListHtml(stateManager, selectedBuildingId) {
-  const list = getOrderedBuildingsList(stateManager.buildingsData, true);
+export function renderAddonsLeftListHtml(stateManager, selectedBuildingId, { raceId = null } = {}) {
+  const list = getOrderedBuildingsList(stateManager.buildingsData, true, raceId);
   const rows = list
     .map((b) => {
       const active = b.id === selectedBuildingId;
       const set = normalizeSlotSet(b.slots);
       const circleSlots = set ? [set] : [];
       const totalPos = set ? (set.shape === 'onSpan' ? set.allowed.length : set.count) : 0;
+      const isShared = !b.race || b.race === 'shared';
       return `
         <button
           type="button"
@@ -40,8 +41,9 @@ export function renderAddonsLeftListHtml(stateManager, selectedBuildingId) {
               : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800 text-slate-200 font-semibold'
           }"
         >
-          <div class="flex-1 min-w-0">
-            <div class="text-xs truncate">${esc(b.name || b.id)}</div>
+          <div class="flex-1 min-w-0 flex items-center gap-1.5">
+            <span class="text-xs truncate">${esc(b.name || b.id)}</span>
+            ${isShared ? '<span class="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold text-sky-300">Shared</span>' : ''}
           </div>
           <span class="shrink-0 rounded px-1.5 py-0.5 text-[10px] mono ${
             circleSlots.length > 0
@@ -67,7 +69,8 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
     return `<div class="p-4 text-xs text-slate-400">Select a host building from the list.</div>`;
   }
 
-  const allBuildings = getOrderedBuildingsList(stateManager.buildingsData, true);
+  const raceId = uiState.raceId || null;
+  const allBuildings = getOrderedBuildingsList(stateManager.buildingsData, true, raceId);
   const setNorm = normalizeSlotSet(bDef.slots);
   const slots = setNorm ? [setNorm] : [];
   const cardsHtml =
@@ -189,11 +192,16 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
       ${(() => {
         const cats = stateManager.buildingsData?.buildingCategories || [];
         const catName = (cid) => cats.find((c) => c.id === cid)?.name || cid || 'Other';
-        const allPartials = Object.values(stateManager.linearStructuresData?.types || dataRegistry.getLinearStructures()?.types || {});
+        const allPartials = Object.values(stateManager.linearStructuresData?.types || dataRegistry.getLinearStructures()?.types || {}).filter((pt) => {
+          if (!pt) return false;
+          if (!raceId) return true;
+          const r = pt.race || bMap[pt.kind === 'building' ? pt.id : pt.segmentBuildingId]?.race || null;
+          return !r || r === 'shared' || r === raceId;
+        });
         const toChip = (pt) => ({
           id: pt.id,
           name: pt.label || pt.id,
-          group: catName(pt.category || pt.buildingDef?.category || stateManager.buildingsData?.buildings?.[pt.segmentBuildingId || pt.id]?.category)
+          group: catName(pt.category || stateManager.buildingsData?.buildings?.[pt.segmentBuildingId || pt.id]?.category)
         });
         // Two separate abilities, one list in the data (`partialBases`): segments stretch out of this building,
         // building variants replace it. Each one asks "from which level of THIS building".

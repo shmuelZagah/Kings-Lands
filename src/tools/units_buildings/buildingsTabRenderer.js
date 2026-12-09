@@ -5,6 +5,7 @@ import { getBuildingLevelCount } from '../../data/buildingParts.js';
 import { renderBuildingCategoryAndRequiresHtml } from './buildingRulesPanel.js';
 import { renderUpgradesHtml } from './upgradesPanel.js';
 import { iconControlHtml } from './iconPicker.js';
+import { isNonCombatBaseOrMountVisual } from '../labSync.js';
 /**
  * Kings Lands — Buildings Tab Renderer for Units & Buildings Lab
  * (src/tools/units_buildings/buildingsTabRenderer.js)
@@ -50,13 +51,21 @@ function renderBaseAndRequirementEditor(bDef, buildingsData) {
         </div>`;
 }
 
-export function getOrderedBuildingsList(buildingsData, includePartials = false) {
-  const bMap = buildingsData?.buildings || {};
-  return Object.values(bMap).filter((b) => b && (includePartials || !b.partialOnly));
+export function buildingMatchesRace(bDef, raceId = null) {
+  if (!bDef) return false;
+  if (!raceId) return true;
+  return !bDef.race || bDef.race === 'shared' || bDef.race === raceId;
 }
 
-export function getFirstBuildingId(buildingsData) {
-  const list = getOrderedBuildingsList(buildingsData);
+export function getOrderedBuildingsList(buildingsData, includePartials = false, raceId = null) {
+  const bMap = buildingsData?.buildings || {};
+  return Object.values(bMap).filter(
+    (b) => b && (includePartials || !b.partialOnly) && buildingMatchesRace(b, raceId)
+  );
+}
+
+export function getFirstBuildingId(buildingsData, includePartials = false, raceId = null) {
+  const list = getOrderedBuildingsList(buildingsData, includePartials, raceId);
   return list[0]?.id || null;
 }
 
@@ -64,7 +73,7 @@ export function getFirstBuildingId(buildingsData) {
 let buildingListFilter = '';
 export function setBuildingListFilter(id) { buildingListFilter = id || ''; }
 
-export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId) {
+export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId, { raceId = null } = {}) {
   const icons = {
     citadel: '🏰',
     gathering_camp: '⛺',
@@ -90,7 +99,7 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId) {
 
   const categories = stateManager.buildingsData?.buildingCategories || [];
   if (buildingListFilter && !categories.some((c) => c.id === buildingListFilter)) buildingListFilter = '';
-  const all = getOrderedBuildingsList(stateManager.buildingsData);
+  const all = getOrderedBuildingsList(stateManager.buildingsData, false, raceId);
   const list = buildingListFilter ? all.filter((b) => b.category === buildingListFilter) : all;
   const filterTab = (id, name) => `<button type="button" data-bld-list-filter="${id}" class="cursor-pointer text-[11px] font-bold transition ${buildingListFilter === id ? 'text-amber-300 underline underline-offset-4' : 'text-slate-400 hover:text-slate-200'}">${name}</button>`;
   const activeCat = categories.find((c) => c.id === buildingListFilter);
@@ -104,6 +113,10 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId) {
   const rows = list
     .map((b) => {
       const active = b.id === selectedBuildingId;
+      const isShared = !b.race || b.race === 'shared';
+      const badgeHtml = isShared
+        ? '<span class="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold text-sky-300">Shared</span>'
+        : `<span class="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold text-amber-300">${escHtml(b.race)}</span>`;
       return `
         <div
           class="w-full flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition ${
@@ -120,7 +133,7 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId) {
             <div class="flex-1 min-w-0 text-left">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="text-xs truncate">${b.name || b.id}</span>
-
+                ${badgeHtml}
               </div>
             </div>
             <span class="text-sm shrink-0">${icons[b.id] || '🏛️'}</span>
@@ -170,7 +183,26 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
   const bDef = stateManager.buildingsData.buildings?.[buildingId];
   if (!bDef) return `<div class="p-4 text-xs text-slate-400">Select a building from the list.</div>`;
 
-  const allUnits = Object.values(stateManager.unitStatsData.units || {});
+  const raceId = uiState.raceId || null;
+  const visualsUnits = stateManager.unitsVisualsData?.units || {};
+  const isCombat = (u) => {
+    if (!u) return false;
+    if (typeof stateManager.isCombatUnitEntry === 'function') return stateManager.isCombatUnitEntry(u.id);
+    if (isNonCombatBaseOrMountVisual(u.id, visualsUnits[u.id])) return false;
+    return !/(^|_)base(_\d+)?$/.test(u.id);
+  };
+  const ownerScope = bDef.race && bDef.race !== 'shared' ? bDef.race : raceId;
+  const allUnits = Object.values(stateManager.unitStatsData.units || {}).filter((u) => {
+    if (!isCombat(u)) return false;
+    if (!ownerScope) return true;
+    const uRace = u.race || visualsUnits[u.id]?.race || 'human';
+    return uRace === ownerScope || uRace === 'shared';
+  });
+
+  const ownerValue = bDef.race && bDef.race !== 'shared' ? bDef.race : 'shared';
+  const raceOptId = bDef.race && bDef.race !== 'shared' ? bDef.race : (raceId || 'human');
+  const raceOptLabel = dataRegistry.getRaceCard(raceOptId)?.name || raceOptId;
+
   const buildTimeSec = Math.round(((bDef.buildTimeTicks || 900) / 20) * 10) / 10;
   const arrowProtPct = Math.round((bDef.arrowProtectionPermille ?? 700) / 10);
   const meleeProtPct = Math.round((bDef.meleeProtectionPermille ?? 350) / 10);
@@ -192,10 +224,23 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
             </label>
           </div>
         </div>
-        <label class="flex flex-col gap-0.5">
-          <span class="text-[10px] font-semibold text-slate-400">Building Name</span>
-          <input type="text" data-bld-str="name" value="${bDef.name || buildingId}" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100" />
-        </label>
+        <div class="grid ${uiState.isPartialContext ? 'grid-cols-1' : 'grid-cols-2'} gap-2">
+          <label class="flex flex-col gap-0.5">
+            <span class="text-[10px] font-semibold text-slate-400">Building Name</span>
+            <input type="text" data-bld-str="name" value="${bDef.name || buildingId}" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100" />
+          </label>
+          ${
+            uiState.isPartialContext
+              ? ''
+              : `<label class="flex flex-col gap-0.5" data-tip="Choose whether this building belongs only to this race or is shared across all races.">
+                  <span class="text-[10px] font-semibold text-slate-400">Ownership</span>
+                  <select data-bld-race-select class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-sky-200">
+                    <option value="${escHtml(raceOptId)}" ${ownerValue !== 'shared' ? 'selected' : ''}>${escHtml(raceOptLabel)} only</option>
+                    <option value="shared" ${ownerValue === 'shared' ? 'selected' : ''}>Shared (all races)</option>
+                  </select>
+                </label>`
+          }
+        </div>
         <div class="grid grid-cols-3 gap-2">
           ${bldNumInput('buildTimeSec', 'Build Time (s)', buildTimeSec, 1, 1, 600)}
           ${bldNumInput('maxHp', 'Max HP', bDef.maxHp ?? 1200, 50, 100, 20000)}
@@ -338,11 +383,15 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
           }
         </div>
         <div class="flex items-center gap-1.5 pt-1">
-          <select id="ub-bld-add-unit-select" class="flex-1 rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs text-slate-200">
-            ${allUnits.map((u) => `<option value="${u.id}">${u.name} (${u.id})</option>`).join('')}
+          <select id="ub-bld-add-unit-select" ${allUnits.length === 0 ? 'disabled' : ''} class="flex-1 rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs text-slate-200 disabled:opacity-50">
+            ${
+              allUnits.length
+                ? allUnits.map((u) => `<option value="${u.id}">${u.name} (${u.id})</option>`).join('')
+                : '<option value="">No combat units for this race yet</option>'
+            }
           </select>
           <input id="ub-bld-add-unit-level" type="number" value="1" min="1" max="10" title="Unlock Level" class="w-12 rounded bg-slate-900 border border-slate-700 px-1.5 py-1 text-xs font-bold text-emerald-300 mono text-center" />
-          <button type="button" id="ub-btn-add-unit-to-bld" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-2.5 py-1 text-xs font-black text-slate-950 cursor-pointer">+ Add Unit</button>
+          <button type="button" id="ub-btn-add-unit-to-bld" ${allUnits.length === 0 ? 'disabled' : ''} class="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed px-2.5 py-1 text-xs font-black text-slate-950 cursor-pointer">+ Add Unit</button>
         </div>
       </div>
 

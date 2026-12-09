@@ -20,5 +20,6 @@ export const defaultHeroesData = bundle.heroes;
 export const defaultEngineConfig = bundle.engineConfig;
 export const defaultWeaponTypes = bundle.weaponTypes;
 export const defaultLinearStructures = bundle.linearStructures || { version: 1, types: {} };
+export const defaultBuildingSkins = bundle.buildingSkins || {};
 
 

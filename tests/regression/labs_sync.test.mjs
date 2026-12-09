@@ -237,7 +237,7 @@ test('Units & Buildings Lab, Hero Manager & Studio cross-lab integration', () =>
   const bldHtml = renderBuildingRightInspectorHtml(sm, 'barracks');
   assert.ok(bldHtml.includes('id="ub-btn-edit-bld-skins-studio"'), 'Buildings tab always shows Studio Skins link');
 
-  // StudioStateManager compact save + reload preserves rebased human_base_2 hierarchy without bloating localStorage
+  // Snapshot & reload preserves rebased human_base_2 hierarchy
   globalThis.localStorage.clear();
   const sm2 = new UnitsBuildingsStateManager();
   sm2.resetAllToDefaults();
@@ -245,13 +245,15 @@ test('Units & Buildings Lab, Hero Manager & Studio cross-lab integration', () =>
   const r2 = sm2.rebaseUnit(rebasedId, 'human_base_2');
   assert.equal(r2.ok, true);
   sm2.saveAll();
-  const savedPack = JSON.parse(globalThis.localStorage.getItem('kings_lands_data_registry_draft_v1'));
-  assert.ok(savedPack.fileVersions?.unitsVisuals, 'Registry draft stores fileVersions stamp');
-  assert.ok(savedPack.overrides?.unitsVisuals?.omittedUnits?.includes('human_base_2'), 'Unedited human_base_2 omitted from localStorage draft');
-  assert.equal(savedPack.overrides?.unitsVisuals?.sharedHierarchies?.[rebasedId], 'human_base_2', 'Rebased unit references shared human_base_2 hierarchy');
+  assert.equal(globalThis.localStorage.getItem('kings_lands_data_registry_draft_v1'), null, 'Legacy draft key stays empty');
+  const snapText = sharedRegistry.snapshotText();
+  const parsedSnap = sharedRegistry.parseSnapshot(snapText);
+  assert.ok(parsedSnap.fileVersions?.unitsVisuals, 'Registry snapshot stores fileVersions stamp');
+  assert.ok(parsedSnap.data.unitsVisuals.units.human_base_2?.hierarchy?.pelvis, 'Rebased human_base_2 hierarchy intact');
+  assert.ok(parsedSnap.data.unitsVisuals.units[rebasedId]?.hierarchy?.pelvis, 'Rebased unit hierarchy intact');
   const smReloaded = new UnitsBuildingsStateManager();
-  assert.ok(smReloaded.unitsVisualsData.units.human_base_2?.hierarchy?.pelvis, 'Reload restores human_base_2 hierarchy');
-  assert.ok(smReloaded.unitsVisualsData.units[rebasedId]?.hierarchy?.pelvis, 'Reload restores rebased unit hierarchy');
+  assert.ok(smReloaded.unitsVisualsData.units.human_base_2?.hierarchy?.pelvis, 'Registry preserves human_base_2 hierarchy');
+  assert.ok(smReloaded.unitsVisualsData.units[rebasedId]?.hierarchy?.pelvis, 'Registry preserves rebased unit hierarchy');
 
   // HeroStateManager preserves existing heroes across flush
   const hm = new HeroStateManager();

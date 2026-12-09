@@ -52,7 +52,8 @@ if (typeof globalThis.document === 'undefined') {
 
 import {
   dataRegistry,
-  DRAFT_STORAGE_KEY,
+  CRASH_BACKUP_STORAGE_KEY,
+  LEGACY_DRAFT_STORAGE_KEY,
   LEGACY_STORAGE_KEYS
 } from '../../src/data/dataRegistry.js';
 import { modelProvider } from '../../src/render/modelProvider.js';
@@ -117,7 +118,7 @@ test('dataRegistry validation gate rejects broken cross-references without mutat
   dataRegistry.resetToDefaults();
 
   const beforeSnap = dataRegistry.snapshot();
-  const beforeDraft = globalThis.localStorage.getItem(DRAFT_STORAGE_KEY);
+  const beforeBackup = globalThis.localStorage.getItem(CRASH_BACKUP_STORAGE_KEY);
 
   // 1. Broken unit -> base reference
   const badBaseStat = dataRegistry.getUnitStats('swordsman');
@@ -155,118 +156,152 @@ test('dataRegistry validation gate rejects broken cross-references without mutat
   assert.equal(r5.ok, false);
   assert.match(r5.error, /missing_skin_item/);
 
-  assert.equal(globalThis.localStorage.getItem(DRAFT_STORAGE_KEY), beforeDraft);
+  assert.equal(globalThis.localStorage.getItem(CRASH_BACKUP_STORAGE_KEY), beforeBackup);
   assert.deepEqual(dataRegistry.snapshot().data.unitStats.units.swordsman, beforeSnap.data.unitStats.units.swordsman);
 });
 
-test('dataRegistry dynamic bases, atomic deleteUnit, snapshot/restore, and overrides-only draft persistence', () => {
+test('dataRegistry dynamic bases, atomic deleteUnit, snapshot/restore, and changed-sections endpoint writes', async () => {
   globalThis.localStorage.clear();
   dataRegistry.resetToDefaults();
 
-  // Dynamic base templates come strictly from dataRegistry.getBases()
-  const baseTemplate = dataRegistry.getBase('human_base_1').visual;
-  baseTemplate.displayName = 'Elven Base';
-  baseTemplate.race = 'human';
-  const addBaseRes = dataRegistry.saveBase('elven_base_custom', baseTemplate);
-  assert.equal(addBaseRes.ok, true);
-  assert.ok(getBaseCharacterTemplates().some((b) => b.id === 'elven_base_custom'));
-
-  // Create a custom unit and add it to barracks options atomically, then deleteUnit removes everywhere
-  const swordCopyStats = { ...dataRegistry.getUnitStats('swordsman'), id: 'test_temp_unit', name: 'Test Temp', baseCharId: 'elven_base_custom' };
-  const swordCopyVis = { ...dataRegistry.getUnit('swordsman').visual, displayName: 'Test Temp' };
-  const txAdd = dataRegistry.transaction((b) => {
-    b.unitStats.units.test_temp_unit = swordCopyStats;
-    b.unitsVisuals.units.test_temp_unit = swordCopyVis;
-    b.buildings.buildings.barracks.options.push({ kind: 'unit', id: 'test_temp_unit', unitType: 'test_temp_unit', name: 'Test Temp' });
+  const postedBodies = [];
+  dataRegistry.setDevEndpointConfig({
+    enabled: true,
+    fetchImpl: async (_url, opts) => {
+      if (opts?.method === 'POST') postedBodies.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
   });
-  assert.equal(txAdd.ok, true);
 
-  const snapWithTemp = dataRegistry.snapshot();
-  assert.ok(snapWithTemp.version >= 1);
-  assert.ok(snapWithTemp.fileVersions?.unitStats);
+  try {
+    // Dynamic base templates come strictly from dataRegistry.getBases()
+    const baseTemplate = dataRegistry.getBase('human_base_1').visual;
+    baseTemplate.displayName = 'Elven Base';
+    baseTemplate.race = 'human';
+    const addBaseRes = dataRegistry.saveBase('elven_base_custom', baseTemplate);
+    assert.equal(addBaseRes.ok, true);
+    assert.ok(getBaseCharacterTemplates().some((b) => b.id === 'elven_base_custom'));
 
-  // Draft stored in localStorage contains ONLY overrides (unchanged shipped entries are omitted)
-  const rawDraft = JSON.parse(globalThis.localStorage.getItem(DRAFT_STORAGE_KEY));
-  assert.equal(rawDraft.v, 1);
-  assert.ok(rawDraft.fileVersions?.unitsVisuals);
-  assert.ok(rawDraft.overrides?.unitStats?.units?.test_temp_unit);
-  assert.equal(rawDraft.overrides?.unitStats?.units?.archer, undefined, 'Unchanged shipped units must not bloat overrides draft');
+    // Create a custom unit and add it to barracks options atomically, then deleteUnit removes everywhere
+    const swordCopyStats = { ...dataRegistry.getUnitStats('swordsman'), id: 'test_temp_unit', name: 'Test Temp', baseCharId: 'elven_base_custom' };
+    const swordCopyVis = { ...dataRegistry.getUnit('swordsman').visual, displayName: 'Test Temp' };
+    const txAdd = dataRegistry.transaction((b) => {
+      b.unitStats.units.test_temp_unit = swordCopyStats;
+      b.unitsVisuals.units.test_temp_unit = swordCopyVis;
+      b.buildings.buildings.barracks.options.push({ kind: 'unit', id: 'test_temp_unit', unitType: 'test_temp_unit', name: 'Test Temp' });
+    });
+    assert.equal(txAdd.ok, true);
+    await dataRegistry.flushPersist();
 
-  // deleteUnit removes stats, visuals, and barracks recruitment option atomically
-  const delRes = dataRegistry.deleteUnit('test_temp_unit');
-  assert.equal(delRes.ok, true);
-  assert.equal(dataRegistry.getUnit('test_temp_unit'), null);
-  assert.ok(!dataRegistry.getBuilding('barracks').options.some((o) => o.id === 'test_temp_unit'));
+    const snapWithTemp = dataRegistry.snapshot();
+    assert.ok(snapWithTemp.version >= 1);
+    assert.ok(snapWithTemp.fileVersions?.unitStats);
 
-  // restoreSnapshot brings back exact versioned bundle
-  const restoreRes = dataRegistry.restoreSnapshot(snapWithTemp);
-  assert.equal(restoreRes.ok, true);
-  assert.ok(dataRegistry.getUnit('test_temp_unit'));
-  assert.ok(dataRegistry.getBuilding('barracks').options.some((o) => o.id === 'test_temp_unit'));
+    // Endpoint POST carries ONLY changed sections and leaves no browser draft key behind
+    const lastPost = postedBodies.at(-1);
+    assert.ok(lastPost?.sections?.unitStats?.units?.test_temp_unit);
+    assert.ok(lastPost?.sections?.unitsVisuals?.units?.test_temp_unit);
+    assert.ok(lastPost?.sections?.buildings?.buildings?.barracks);
+    assert.equal(lastPost?.sections?.heroes, undefined, 'Unchanged sections are omitted from endpoint writes');
+    assert.equal(globalThis.localStorage.getItem(LEGACY_DRAFT_STORAGE_KEY), null);
+
+    // deleteUnit removes stats, visuals, and barracks recruitment option atomically
+    const delRes = dataRegistry.deleteUnit('test_temp_unit');
+    assert.equal(delRes.ok, true);
+    assert.equal(dataRegistry.getUnit('test_temp_unit'), null);
+    assert.ok(!dataRegistry.getBuilding('barracks').options.some((o) => o.id === 'test_temp_unit'));
+
+    // restoreSnapshot brings back exact versioned bundle
+    const restoreRes = dataRegistry.restoreSnapshot(snapWithTemp);
+    assert.equal(restoreRes.ok, true);
+    assert.ok(dataRegistry.getUnit('test_temp_unit'));
+    assert.ok(dataRegistry.getBuilding('barracks').options.some((o) => o.id === 'test_temp_unit'));
+    await dataRegistry.flushPersist();
+  } finally {
+    dataRegistry.setDevEndpointConfig({ enabled: null, fetchImpl: null });
+    dataRegistry.resetToDefaults();
+  }
 });
 
-test('dataRegistry migrates all legacy localStorage draft keys into single draft without dropping user work', () => {
+test('dataRegistry cleans legacy localStorage drafts (ignoring stale guard_tower) and supports crash backup Restore/Discard', async () => {
   globalThis.localStorage.clear();
 
-  const unitStatsLegacy = dataRegistry.getUnitStats();
-  unitStatsLegacy.units.swordsman.hp = 245;
+  const shippedGuardTower = dataRegistry.getBuilding('guard_tower');
+  assert.ok(shippedGuardTower && !shippedGuardTower.partialOnly, 'shipped guard_tower is a full building');
 
-  const buildingsLegacy = dataRegistry.getBuildings();
-  buildingsLegacy.buildings.barracks.maxHp = 2222;
-
-  const bvLegacy = dataRegistry.getBuildingVisuals();
-  bvLegacy.animations.keyframes.custom_bld_clip = {
-    mode: 'keyframes',
-    layer: 'fullBody',
-    duration: 1.0,
-    loop: false,
-    tracks: {},
-    events: []
-  };
-
-  const skinsLegacy = {
-    barracks: {
-      active: 'stone_keep',
-      items: {
-        stone_keep: {
-          name: 'Stone Keep',
-          fitRadius: 5,
-          mesh: {
-            vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
-            faces: [[0, 1, 2]],
-            colors: [[160, 160, 160], [160, 160, 160], [160, 160, 160]]
-          }
-        }
-      }
+  // Seed stale legacy draft keys (including stale guard_tower: partialOnly: true)
+  globalThis.localStorage.setItem(LEGACY_DRAFT_STORAGE_KEY, JSON.stringify({
+    v: 1,
+    overrides: {
+      buildings: { buildings: { guard_tower: { id: 'guard_tower', partialOnly: true } } },
+      unitStats: { units: { swordsman: { hp: 245 } } }
     }
-  };
-
-  const heroesLegacy = dataRegistry.getHeroesData();
-  heroesLegacy.heroes.wizard.displayName = 'Archmage Migrated';
-
-  const studioLegacy = dataRegistry.getUnitsVisuals();
-  studioLegacy.units.swordsman.scale = 1.35;
-
-  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.STUDIO_DRAFT_V3, JSON.stringify({
-    v: 3,
-    data: studioLegacy
   }));
-  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.UNIT_STATS, JSON.stringify(unitStatsLegacy));
-  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.BUILDINGS_DATA, JSON.stringify(buildingsLegacy));
-  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.BUILDING_VISUALS, JSON.stringify(bvLegacy));
-  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.BUILDING_SKINS, JSON.stringify(skinsLegacy));
-  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.HEROES_DATA, JSON.stringify(heroesLegacy));
+  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.STUDIO_DRAFT_V3, JSON.stringify({ v: 3, data: {} }));
+  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.UNIT_STATS, JSON.stringify({ units: {} }));
+  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.BUILDINGS_DATA, JSON.stringify({ buildings: {} }));
+  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.BUILDING_VISUALS, JSON.stringify({}));
+  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.BUILDING_SKINS, JSON.stringify({}));
+  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.HEROES_DATA, JSON.stringify({ heroes: {} }));
 
   dataRegistry.reloadFromStorage();
 
-  assert.equal(dataRegistry.getUnitStats('swordsman').hp, 245);
-  assert.equal(dataRegistry.getUnit('swordsman').visual.scale, 1.35);
-  assert.equal(dataRegistry.getBuilding('barracks').maxHp, 2222);
-  assert.ok(dataRegistry.getBuildingVisuals().animations.keyframes.custom_bld_clip);
-  assert.equal(dataRegistry.getBuildingSkin('barracks').active, 'stone_keep');
-  assert.equal(dataRegistry.getHero('wizard').displayName, 'Archmage Migrated');
+  // Shipped files remain the single source of truth; legacy keys removed on load
+  assert.notEqual(dataRegistry.getBuilding('guard_tower')?.partialOnly, true, 'stale localStorage cannot turn guard_tower into partialOnly');
+  assert.notEqual(dataRegistry.getUnitStats('swordsman').hp, 245, 'stale legacy draft no longer overrides shipped data');
+  for (const key of Object.values(LEGACY_STORAGE_KEYS)) {
+    assert.equal(globalThis.localStorage.getItem(key), null, `legacy key ${key} removed during cleanup`);
+  }
 
-  assert.ok(globalThis.localStorage.getItem(DRAFT_STORAGE_KEY), 'Single unified draft key written after migration');
+  // Failed dev endpoint write stores crash backup in localStorage and allows explicit Restore / Discard
+  dataRegistry.setDevEndpointConfig({
+    enabled: true,
+    fetchImpl: async () => {
+      throw new Error('disk full');
+    }
+  });
+  try {
+    const bld = dataRegistry.getBuilding('barracks');
+    bld.maxHp = 2222;
+    assert.equal(dataRegistry.saveBuilding('barracks', bld).ok, true);
+    await dataRegistry.flushPersist();
+
+    assert.ok(globalThis.localStorage.getItem(CRASH_BACKUP_STORAGE_KEY), 'crash backup saved after failed endpoint write');
+    assert.equal(dataRegistry.getNotice(), 'unsaved local changes');
+    assert.equal(dataRegistry.getPersistStatus().hasBackup, true);
+
+    // Reloading does NOT silently apply backup; shipped data loads first and offers explicit restore
+    dataRegistry.setDevEndpointConfig({
+      enabled: true,
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) })
+    });
+    dataRegistry.reloadFromStorage();
+    assert.notEqual(dataRegistry.getBuilding('barracks').maxHp, 2222);
+    assert.equal(dataRegistry.getNotice(), 'unsaved local changes');
+
+    const restored = dataRegistry.restoreUnsavedBackup();
+    assert.equal(restored.ok, true);
+    await dataRegistry.flushPersist();
+    assert.equal(dataRegistry.getBuilding('barracks').maxHp, 2222);
+    assert.equal(globalThis.localStorage.getItem(CRASH_BACKUP_STORAGE_KEY), null);
+
+    // Discard clears backup without applying it
+    dataRegistry.setDevEndpointConfig({
+      enabled: true,
+      fetchImpl: async () => { throw new Error('offline'); }
+    });
+    const b2 = dataRegistry.getBuilding('barracks');
+    b2.maxHp = 3333;
+    dataRegistry.saveBuilding('barracks', b2);
+    await dataRegistry.flushPersist();
+    assert.ok(globalThis.localStorage.getItem(CRASH_BACKUP_STORAGE_KEY));
+    dataRegistry.discardUnsavedBackup();
+    assert.equal(globalThis.localStorage.getItem(CRASH_BACKUP_STORAGE_KEY), null);
+    assert.equal(dataRegistry.getPersistStatus().hasBackup, false);
+  } finally {
+    dataRegistry.setDevEndpointConfig({ enabled: null, fetchImpl: null });
+    dataRegistry.resetToDefaults();
+  }
 });
 
 test('modelProvider owns singleton factories, rebuilds on registry changes, and produces identical models for same skin', () => {

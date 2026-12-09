@@ -6,12 +6,11 @@
  *  - Zero direct `.json` imports, zero `localStorage` calls, zero `new ModelFactory` instantiations.
  */
 
-import { dataRegistry, DRAFT_STORAGE_KEY } from '../../data/dataRegistry.js';
+import { dataRegistry } from '../../data/dataRegistry.js';
 import { modelProvider } from '../../render/modelProvider.js';
 import { createPortraitStudio } from '../studio/portraitRenderer.js';
 import { getEquipmentCombatBase } from '../studio/clipResolver.js';
 
-export const HEROES_STORAGE_KEY = DRAFT_STORAGE_KEY;
 const SAVE_DELAY_MS = 350;
 
 const deepClone = (obj) => JSON.parse(JSON.stringify(obj));

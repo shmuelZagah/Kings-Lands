@@ -10,7 +10,9 @@
     "takdik_base"
   ],
   "units": [],
-  "buildings": "shared",
+  "buildings": "races/takdik/buildings.json",
+  "buildingIds": [],
+  "partialBuildingIds": [],
   "heroes": [],
   "gear": [
     "takdik_worn_tunic",
@@ -48,6 +50,7 @@
   "files": {
     "units": "races/takdik/units.json",
     "gear": "races/takdik/gear.json",
-    "animations": "races/takdik/animations.json"
+    "animations": "races/takdik/animations.json",
+    "buildings": "races/takdik/buildings.json"
   }
 }

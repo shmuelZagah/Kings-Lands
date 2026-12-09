@@ -10,8 +10,7 @@ if (typeof globalThis.document === 'undefined') {
   const noop = () => {}; const ctx2d = new Proxy({}, { get: () => noop });
   globalThis.document = { addEventListener: noop, removeEventListener: noop, visibilityState: 'visible', createElement: () => ({ width: 64, height: 64, style: {}, getContext: () => ctx2d }) };
 }
-import { dataRegistry, DRAFT_STORAGE_KEY } from '../../src/data/dataRegistry.js';
-import { defaultUnitsVisuals } from '../../src/data/defaults.js';
+import { dataRegistry, LEGACY_DRAFT_STORAGE_KEY, LEGACY_STORAGE_KEYS } from '../../src/data/dataRegistry.js';
 
 const reset = () => { globalThis.localStorage.clear(); dataRegistry.resetToDefaults(); };
 
@@ -32,21 +31,24 @@ test('races: identity, units, bases, gear and heroes per race; mirukenkay is a b
   assert.ok(dataRegistry.getRaceCard('human').units.length > 0, 'returns copies');
 });
 
-test('an old draft saved against the monolithic files is migrated, not lost', () => {
+test('per-race buildings manifests are registered and legacy draft keys are cleaned up without overriding shipped data', () => {
   reset();
-  // old studio draft: the WHOLE units.json (what kings_lands_studio_draft_v3 held) with one edit by the user
-  const oldDraft = JSON.parse(JSON.stringify(defaultUnitsVisuals));
-  oldDraft.units.swordsman.selectionRingRadius = 1.2345;
-  globalThis.localStorage.setItem('kings_lands_studio_draft_v3', JSON.stringify(oldDraft));
-  const skin = { active: 'cube', items: { cube: { name: 'Cube', fitRadius: 4, mesh: { vertices: Array.from({ length: 40 }, (_, i) => [i, 0, 0]), faces: [[0, 1, 2]], colors: Array.from({ length: 40 }, () => [255, 0, 0]) } } } };
-  globalThis.localStorage.setItem('kings_lands_building_skins_v1', JSON.stringify({ house: skin }));
-  globalThis.localStorage.setItem('kings_lands_unit_stats_v2', JSON.stringify({ ...dataRegistry.getUnitStats(), units: { ...dataRegistry.getUnitStats().units, swordsman: { ...dataRegistry.getUnitStats('swordsman'), hp: 777 } } }));
+  for (const rId of ['almasir', 'human', 'katiler', 'nefrolai', 'takdik']) {
+    assert.equal(dataRegistry.getRaceCard(rId)?.files?.buildings, `races/${rId}/buildings.json`, `${rId} manifest links buildings file`);
+  }
+
+  globalThis.localStorage.setItem('kings_lands_studio_draft_v3', JSON.stringify({ units: { swordsman: { selectionRingRadius: 9.99 } } }));
+  globalThis.localStorage.setItem(LEGACY_DRAFT_STORAGE_KEY, JSON.stringify({ v: 1, overrides: { unitStats: { units: { swordsman: { hp: 777 } } } } }));
+  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.BUILDING_SKINS, JSON.stringify({ house: { active: 'cube', items: {} } }));
+  globalThis.localStorage.setItem(LEGACY_STORAGE_KEYS.UNIT_STATS, JSON.stringify({ units: { swordsman: { hp: 777 } } }));
+
   dataRegistry.reloadFromStorage();
+
   const vis = dataRegistry.getUnitsVisuals();
-  assert.equal(vis.units.swordsman.selectionRingRadius, 1.2345, 'visual edit from the old draft survives');
-  assert.equal(dataRegistry.getUnitStats('swordsman').hp, 777, 'stats edit from the old stats key survives');
-  assert.equal(dataRegistry.getBuildingSkin('house')?.active, 'cube', 'building skin from the old skins key survives');
-  assert.ok(vis.units.human_base_1?.hierarchy, 'base meshes (now in bases/*.json) are intact after migration');
+  assert.notEqual(dataRegistry.getUnitStats('swordsman').hp, 777, 'legacy unit stats key does not override shipped stats');
+  assert.ok(vis.units.human_base_1?.hierarchy, 'base meshes (in bases/*.json) remain intact');
   assert.ok(Object.keys(vis.prefabs).length >= 296);
-  assert.ok(globalThis.localStorage.getItem(DRAFT_STORAGE_KEY), 'written into the unified draft');
+  assert.equal(globalThis.localStorage.getItem(LEGACY_DRAFT_STORAGE_KEY), null);
+  assert.equal(globalThis.localStorage.getItem('kings_lands_studio_draft_v3'), null);
+  assert.equal(globalThis.localStorage.getItem(LEGACY_STORAGE_KEYS.BUILDING_SKINS), null);
 });

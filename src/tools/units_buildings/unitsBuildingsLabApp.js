@@ -59,7 +59,8 @@ import {
 } from './addonsTabRenderer.js';
 import {
   renderLinearStructuresLeftListHtml,
-  renderLinearStructuresRightInspectorHtml
+  renderLinearStructuresRightInspectorHtml,
+  linearStructureMatchesRace
 } from './linearStructuresTabRenderer.js';
 import { listBaseBuildingIds, normalizeAccessPoints } from '../../data/linearStructureRules.js';
 import { bindChipPickers } from './chipPicker.js';
@@ -70,6 +71,7 @@ import {
   computeSingleStretchLayoutFx
 } from '../../data/linearStructureRules.js';
 import { ANGLE_MASK, ANGLE_STEPS, FX_ONE } from '../../core/fx.js';
+import { renderPersistChipHtml, renderBackupBannerHtml, bindPersistUi } from '../persistUiHelper.js';
 
 function setNestedField(obj, pathStr, val) {
   const parts = String(pathStr).split('.');
@@ -110,30 +112,44 @@ export class UnitsBuildingsLabApp {
               : options.initialTab === 'simulation'
                 ? 'simulation'
                 : 'units';
+    const raceCards = dataRegistry.getRaceCards();
+    const initialUnitRace =
+      options.initialUnitId && this.stateManager.unitStatsData.units?.[options.initialUnitId]?.race;
+    const initialBldRace =
+      options.initialBuildingId && this.stateManager.buildingsData.buildings?.[options.initialBuildingId]?.race;
+    this.selectedRaceId =
+      options.initialRace ||
+      (initialUnitRace && initialUnitRace !== 'shared' ? initialUnitRace : null) ||
+      (initialBldRace && initialBldRace !== 'shared' ? initialBldRace : null) ||
+      (raceCards.some((r) => r.id === 'human') ? 'human' : raceCards[0]?.id || 'human');
+
+    const combatForRace = this.stateManager.getCombatUnitsForRace(this.selectedRaceId);
     this.selectedUnitId =
-      options.initialUnitId && this.stateManager.unitStatsData.units[options.initialUnitId]
+      options.initialUnitId && this.stateManager.isCombatUnitEntry(options.initialUnitId)
         ? options.initialUnitId
-        : 'swordsman';
+        : combatForRace.find((u) => u.id === 'swordsman')?.id || combatForRace[0]?.id || '';
     this.selectedBuildingId =
       options.initialBuildingId && this.stateManager.buildingsData.buildings[options.initialBuildingId]
         ? options.initialBuildingId
-        : getFirstBuildingId(this.stateManager.buildingsData);
+        : getFirstBuildingId(this.stateManager.buildingsData, false, this.selectedRaceId);
     this.selectedWeaponTypeId =
       options.initialWeaponTypeId && this.stateManager.weaponTypesData?.types?.[options.initialWeaponTypeId]
         ? options.initialWeaponTypeId
         : Object.keys(this.stateManager.weaponTypesData?.types || {})[0] || 'melee_one_hand';
     this.selectedWeaponPreviewSkinId = null;
     this.weaponDeleteError = '';
+    const lsTypesMap = this.stateManager.linearStructuresData?.types || {};
+    const bMap = this.stateManager.buildingsData?.buildings || {};
     this.selectedLinearStructureId =
-      options.initialLinearStructureId && this.stateManager.linearStructuresData?.types?.[options.initialLinearStructureId]
+      options.initialLinearStructureId && lsTypesMap[options.initialLinearStructureId]
         ? options.initialLinearStructureId
-        : Object.keys(this.stateManager.linearStructuresData?.types || {})[0] || '';
+        : Object.values(lsTypesMap).find((t) => linearStructureMatchesRace(t, bMap, this.selectedRaceId))?.id || '';
     this.lsDeleteError = '';
     this.lsTagBuildingId = null;
 
     this.activeLoadoutId = options.initialLoadoutIdx === 1 ? 'loadout2' : MAIN_LOADOUT;
     this.activeUnitAnim = options.initialAnim || 'idle';
-    this.duelOpponentId = 'spearman';
+    this.duelOpponentId = combatForRace.find((u) => u.id === 'spearman')?.id || combatForRace[1]?.id || combatForRace[0]?.id || '';
     this.duelMode = 'squad'; // 'squad' | '1v1'
     this.bldPreviewLevel = 1;
     this.bldPreviewDoorOpen = false;
@@ -157,8 +173,10 @@ export class UnitsBuildingsLabApp {
     this._lastY = 0;
     this._running = false;
     this._toastTimer = null;
+    this._persistUi = null;
     this._onExternalUpdated = () => {
       if (this.stateManager?._isSavingAll) return;
+      this._syncSelectionsForRace({ keepExisting: true });
       this._renderWorkspace();
     };
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
@@ -171,22 +189,68 @@ export class UnitsBuildingsLabApp {
     this._startLoop();
   }
 
+  _syncRaceSelect() {
+    const sel = this.rootContainer?.querySelector('#ub-race-select');
+    if (!sel) return;
+    const cards = dataRegistry.getRaceCards();
+    if (cards.length && !cards.some((c) => c.id === this.selectedRaceId)) {
+      this.selectedRaceId = cards[0].id;
+    }
+    sel.innerHTML = cards
+      .map((c) => `<option value="${c.id}" ${c.id === this.selectedRaceId ? 'selected' : ''}>${c.name || c.id}</option>`)
+      .join('');
+    sel.value = this.selectedRaceId;
+  }
+
+  _syncSelectionsForRace({ keepExisting = true } = {}) {
+    const raceId = this.selectedRaceId;
+    const combatUnits = this.stateManager.getCombatUnitsForRace(raceId);
+    const hasSelectedUnit = keepExisting && combatUnits.some((u) => u.id === this.selectedUnitId);
+    if (!hasSelectedUnit) {
+      this.selectedUnitId = combatUnits[0]?.id || '';
+      this.activeLoadoutId = MAIN_LOADOUT;
+    }
+    const hasOpp = keepExisting && combatUnits.some((u) => u.id === this.duelOpponentId);
+    if (!hasOpp) {
+      this.duelOpponentId = combatUnits.find((u) => u.id !== this.selectedUnitId)?.id || combatUnits[0]?.id || '';
+    }
+
+    const includePartials = this.activeTab === 'addons';
+    const bList = getOrderedBuildingsList(this.stateManager.buildingsData, includePartials, raceId);
+    if (!(keepExisting && bList.some((b) => b.id === this.selectedBuildingId))) {
+      this.selectedBuildingId = bList[0]?.id || '';
+    }
+
+    const lsTypes = this.stateManager.linearStructuresData?.types || {};
+    const bMap = this.stateManager.buildingsData?.buildings || {};
+    const curLs = lsTypes[this.selectedLinearStructureId];
+    if (!(keepExisting && curLs && linearStructureMatchesRace(curLs, bMap, raceId))) {
+      this.selectedLinearStructureId =
+        Object.values(lsTypes).find((t) => linearStructureMatchesRace(t, bMap, raceId))?.id || '';
+    }
+  }
+
   _updateSaveChip(state, msg = '') {
+    const status = dataRegistry.getPersistStatus();
+    if (status?.readOnly) {
+      this._persistUi?.sync?.();
+      return;
+    }
     const chip = this.rootContainer?.querySelector('#ub-save-chip');
     if (!chip) return;
     if (state === 'dirty') {
       chip.className =
-        'rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300';
+        'rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300 whitespace-nowrap';
       chip.textContent = msg || 'Saving…';
     } else if (state === 'error') {
       chip.className =
-        'rounded-full border border-rose-500/50 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300';
+        'rounded-full border border-rose-500/50 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300 whitespace-nowrap';
       chip.textContent = msg || 'Save failed';
       if (msg) this._toast(msg, 4500);
     } else {
       chip.className =
-        'rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300';
-      chip.textContent = msg || 'Saved';
+        'rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300 whitespace-nowrap';
+      chip.textContent = msg || 'Saved to files';
     }
   }
 
@@ -244,6 +308,7 @@ export class UnitsBuildingsLabApp {
           </div>
 
           <div class="flex items-center gap-1.5">
+            ${renderPersistChipHtml('ub-save-chip')}
             <button type="button" id="ub-btn-open-studio" class="${this.activeTab === 'weapons' ? 'hidden' : ''} rounded-lg border border-sky-400/60 bg-sky-500/15 hover:bg-sky-500/25 px-3 py-1 text-xs font-bold text-sky-300 cursor-pointer">
               🎬 ${ANIMATION_LAB_NAME}
             </button>
@@ -265,11 +330,20 @@ export class UnitsBuildingsLabApp {
             </button>
           </div>
         </header>
+        ${renderBackupBannerHtml('ub')}
 
         <!-- Main Workspace -->
         <div class="relative flex flex-1 min-h-0 overflow-hidden">
-          <!-- Left List Sidebar -->
-          <aside id="ub-left-sidebar" class="w-64 shrink-0 border-r border-slate-800 bg-slate-900/90 p-3 flex flex-col gap-2 overflow-y-auto"></aside>
+          <!-- Left List Sidebar (with persistent Race Scope selector at top) -->
+          <aside class="w-64 shrink-0 border-r border-slate-800 bg-slate-900/90 flex flex-col overflow-hidden">
+            <div class="p-3 pb-2 border-b border-slate-800 bg-slate-900/95 shrink-0">
+              <label class="flex flex-col gap-1">
+                <span class="text-[10px] font-black uppercase tracking-wider text-amber-300">Race Scope</span>
+                <select id="ub-race-select" class="w-full rounded-lg bg-slate-950 border border-slate-700 focus:border-amber-400 px-2.5 py-1.5 text-xs font-extrabold text-slate-100 outline-none cursor-pointer"></select>
+              </label>
+            </div>
+            <div id="ub-left-sidebar" class="flex-1 min-h-0 p-3 pt-2 flex flex-col gap-2 overflow-y-auto"></div>
+          </aside>
 
           <!-- Center 3D Viewport -->
           <main class="relative flex-1 min-w-0 h-full bg-slate-950 flex flex-col overflow-hidden">
@@ -291,33 +365,49 @@ export class UnitsBuildingsLabApp {
     `;
 
     installHoverTips(this.rootContainer);
+    this._syncRaceSelect();
+    this._persistUi = bindPersistUi({
+      rootContainer: this.rootContainer,
+      chipSelector: '#ub-save-chip',
+      prefix: 'ub',
+      onRestored: (action) => {
+        this.stateManager._reloadFromRegistry();
+        this._syncSelectionsForRace({ keepExisting: true });
+        this._renderWorkspace({ preserveCamera: false });
+        this._toast(action === 'restore' ? 'Unsaved local changes restored.' : 'Unsaved crash backup discarded.');
+      }
+    });
+
+    this.rootContainer.querySelector('#ub-race-select')?.addEventListener('change', (e) => {
+      this.selectedRaceId = e.target.value;
+      this._syncSelectionsForRace({ keepExisting: false });
+      this.bldPreviewLevel = 1;
+      this._renderWorkspace({ preserveCamera: false });
+    });
 
     this.rootContainer.querySelector('#ub-tab-units')?.addEventListener('click', () => {
       this.activeTab = 'units';
+      this._syncSelectionsForRace({ keepExisting: true });
       this._syncTabButtons();
       this._renderWorkspace();
     });
     this.rootContainer.querySelector('#ub-tab-buildings')?.addEventListener('click', () => {
       this.activeTab = 'buildings';
-      this.selectedBuildingId = getFirstBuildingId(this.stateManager.buildingsData);
+      this._syncSelectionsForRace({ keepExisting: true });
       this.bldPreviewLevel = 1;
       this._syncTabButtons();
       this._renderWorkspace();
     });
     this.rootContainer.querySelector('#ub-tab-addons')?.addEventListener('click', () => {
       this.activeTab = 'addons';
-      if (!this.stateManager.buildingsData.buildings?.[this.selectedBuildingId]) {
-        this.selectedBuildingId = getFirstBuildingId(this.stateManager.buildingsData);
-      }
+      this._syncSelectionsForRace({ keepExisting: true });
       this._syncTabButtons();
       this._renderWorkspace({ preserveCamera: false });
     });
     this.rootContainer.querySelector('#ub-tab-linear-structures')?.addEventListener('click', () => {
       this.activeTab = 'linearStructures';
       this.lsDeleteError = '';
-      if (!this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId]) {
-        this.selectedLinearStructureId = Object.keys(this.stateManager.linearStructuresData?.types || {})[0] || '';
-      }
+      this._syncSelectionsForRace({ keepExisting: true });
       this._syncTabButtons();
       this._renderWorkspace({ preserveCamera: false });
     });
@@ -332,6 +422,7 @@ export class UnitsBuildingsLabApp {
     });
     this.rootContainer.querySelector('#ub-tab-simulation')?.addEventListener('click', () => {
       this.activeTab = 'simulation';
+      this._syncSelectionsForRace({ keepExisting: true });
       this._syncTabButtons();
       this._renderWorkspace();
     });
@@ -548,27 +639,32 @@ export class UnitsBuildingsLabApp {
     const prevLeftScroll = leftEl.scrollTop || 0;
     const prevRightScroll = rightEl.scrollTop || 0;
 
+    this._syncRaceSelect();
+    this._syncSelectionsForRace({ keepExisting: true });
+    const raceOpts = { raceId: this.selectedRaceId };
+
     if (this.activeTab === 'units') {
-      leftEl.innerHTML = renderUnitsLeftListHtml(this.stateManager, this.selectedUnitId);
+      leftEl.innerHTML = renderUnitsLeftListHtml(this.stateManager, this.selectedUnitId, raceOpts);
       rightEl.innerHTML = renderUnitRightInspectorHtml(
         this.stateManager,
         this.selectedUnitId,
-        this.activeLoadoutId
+        this.activeLoadoutId,
+        raceOpts
       );
       this._bindUnitsEvents();
       this._spawnPreview3D({ preserveCamera });
     } else if (this.activeTab === 'buildings') {
-      leftEl.innerHTML = renderBuildingsLeftListHtml(this.stateManager, this.selectedBuildingId);
+      leftEl.innerHTML = renderBuildingsLeftListHtml(this.stateManager, this.selectedBuildingId, raceOpts);
       rightEl.innerHTML = renderBuildingRightInspectorHtml(
         this.stateManager,
         this.selectedBuildingId,
         this.bldPreviewLevel || 1,
-        this.fpState || (this.fpState = { selectedFirePointId: null })
+        { ...(this.fpState || (this.fpState = { selectedFirePointId: null })), raceId: this.selectedRaceId }
       );
       this._bindBuildingsEvents();
       this._spawnPreview3D({ preserveCamera });
     } else if (this.activeTab === 'addons') {
-      leftEl.innerHTML = renderAddonsLeftListHtml(this.stateManager, this.selectedBuildingId);
+      leftEl.innerHTML = renderAddonsLeftListHtml(this.stateManager, this.selectedBuildingId, raceOpts);
       const bId = this.selectedBuildingId;
       const fpSt = this.fpState || (this.fpState = { selectedFirePointId: null });
       const rulesUi = fpSt.rules || (fpSt.rules = { reqIdx: 0 });
@@ -579,24 +675,23 @@ export class UnitsBuildingsLabApp {
         fpScope: 'base',
         rules: rulesUi,
         enabledFeatures: enMap[bId] || {},
-        openFeatureCards: openMap
+        openFeatureCards: openMap,
+        raceId: this.selectedRaceId
       });
       this._bindAddonsEvents();
       this._spawnPreview3D({ preserveCamera });
     } else if (this.activeTab === 'linearStructures') {
-      const typesMap = this.stateManager.linearStructuresData?.types || {};
-      if (!typesMap[this.selectedLinearStructureId]) {
-        this.selectedLinearStructureId = Object.keys(typesMap)[0] || '';
-      }
       leftEl.innerHTML = renderLinearStructuresLeftListHtml(
         this.stateManager,
         this.selectedLinearStructureId,
-        this.lsDeleteError
+        this.lsDeleteError,
+        raceOpts
       );
       rightEl.innerHTML = renderLinearStructuresRightInspectorHtml(
         this.stateManager,
         this.selectedLinearStructureId,
-        this.lsTagBuildingId
+        this.lsTagBuildingId,
+        raceOpts
       );
       this._bindLinearStructuresEvents();
       this._spawnPreview3D({ preserveCamera });
@@ -608,12 +703,14 @@ export class UnitsBuildingsLabApp {
       leftEl.innerHTML = renderWeaponsLeftListHtml(
         this.stateManager,
         this.selectedWeaponTypeId,
-        this.weaponDeleteError
+        this.weaponDeleteError,
+        raceOpts
       ) + renderBuildTraitsPanelHtml(this.stateManager);
       rightEl.innerHTML = renderWeaponsRightInspectorHtml(
         this.stateManager,
         this.selectedWeaponTypeId,
-        this.selectedWeaponPreviewSkinId
+        this.selectedWeaponPreviewSkinId,
+        raceOpts
       );
       this._bindWeaponsEvents();
       bindBuildTraitsPanel(leftEl, this.stateManager, () => this._renderWorkspace({ preserveCamera: true }), (m, ms) => this._toast(m, ms));
@@ -634,10 +731,14 @@ export class UnitsBuildingsLabApp {
   }
 
   _renderSimulationWorkspace(leftEl, rightEl) {
-    const allUnits = Object.values(this.stateManager.unitStatsData.units || {});
-    const uA = this.stateManager.unitStatsData.units?.[this.selectedUnitId] || allUnits[0];
-    const uB = this.stateManager.unitStatsData.units?.[this.duelOpponentId] || allUnits[1] || allUnits[0];
-    if (!uA || !uB) return;
+    const allUnits = this.stateManager.getCombatUnitsForRace(this.selectedRaceId);
+    const uA = allUnits.find((u) => u.id === this.selectedUnitId) || allUnits[0] || null;
+    const uB = allUnits.find((u) => u.id === this.duelOpponentId) || allUnits[1] || allUnits[0] || null;
+    if (!uA || !uB) {
+      leftEl.innerHTML = `<div class="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-4 text-center text-xs text-slate-400">No combat units for this race yet.</div>`;
+      rightEl.innerHTML = `<div class="p-4 text-xs text-slate-400">Create a unit in the Units tab for this race to run battle simulations.</div>`;
+      return;
+    }
 
     leftEl.innerHTML = `
       <div class="flex flex-col gap-3">
@@ -848,9 +949,13 @@ export class UnitsBuildingsLabApp {
         : null;
 
     if (this.activeTab === 'units') {
-      const uStat = this.stateManager.unitStatsData.units?.[this.selectedUnitId];
-      const uVis = this.stateManager.unitsVisualsData.units?.[this.selectedUnitId];
-      if (!uStat || !uVis) return;
+      const uStat = this.selectedUnitId ? this.stateManager.unitStatsData.units?.[this.selectedUnitId] : null;
+      const uVis = this.selectedUnitId ? this.stateManager.unitsVisualsData.units?.[this.selectedUnitId] : null;
+      if (!uStat || !uVis) {
+        if (topBar) topBar.innerHTML = `<div class="pointer-events-auto rounded-2xl border border-slate-700/80 bg-slate-900/90 px-3.5 py-2 backdrop-blur-md shadow-xl"><div class="text-xs font-bold text-slate-300">No combat units for ${this.selectedRaceId} yet.</div></div>`;
+        if (bottomBar) bottomBar.innerHTML = '';
+        return;
+      }
 
       const activeSkin =
         uStat.activeSkin && uStat.activeSkin !== 'default' ? uStat.activeSkin : (uStat.race || 'human');
@@ -946,7 +1051,7 @@ export class UnitsBuildingsLabApp {
     } else if (this.activeTab === 'weapons') {
       const typesMap = this.stateManager.weaponTypesData?.types || {};
       const tDef = typesMap[this.selectedWeaponTypeId] || Object.values(typesMap)[0];
-      const skins = tDef ? this.stateManager.getWeaponTypeSkins(tDef.id) : [];
+      const skins = tDef ? this.stateManager.getWeaponTypeSkins(tDef.id, this.selectedRaceId) : [];
       const activeSkin = skins.find((s) => s.id === this.selectedWeaponPreviewSkinId) || skins[0] || null;
       if (activeSkin) {
         this.selectedWeaponPreviewSkinId = activeSkin.id;
@@ -1012,11 +1117,15 @@ export class UnitsBuildingsLabApp {
         });
       }
     } else if (this.activeTab === 'simulation') {
-      const uStatA = this.stateManager.unitStatsData.units?.[this.selectedUnitId];
-      const uVisA = this.stateManager.unitsVisualsData.units?.[this.selectedUnitId];
-      const uStatB = this.stateManager.unitStatsData.units?.[this.duelOpponentId];
-      const uVisB = this.stateManager.unitsVisualsData.units?.[this.duelOpponentId];
-      if (!uStatA || !uVisA || !uStatB || !uVisB) return;
+      const uStatA = this.selectedUnitId ? this.stateManager.unitStatsData.units?.[this.selectedUnitId] : null;
+      const uVisA = this.selectedUnitId ? this.stateManager.unitsVisualsData.units?.[this.selectedUnitId] : null;
+      const uStatB = this.duelOpponentId ? this.stateManager.unitStatsData.units?.[this.duelOpponentId] : null;
+      const uVisB = this.duelOpponentId ? this.stateManager.unitsVisualsData.units?.[this.duelOpponentId] : null;
+      if (!uStatA || !uVisA || !uStatB || !uVisB) {
+        if (topBar) topBar.innerHTML = '';
+        if (bottomBar) bottomBar.innerHTML = '';
+        return;
+      }
 
       const duelGroup = new THREE.Group();
 
@@ -1105,8 +1214,12 @@ export class UnitsBuildingsLabApp {
         });
       }
     } else if (this.activeTab === 'addons') {
-      const bDef = this.stateManager.buildingsData.buildings?.[this.selectedBuildingId];
-      if (!bDef) return;
+      const bDef = this.selectedBuildingId ? this.stateManager.buildingsData.buildings?.[this.selectedBuildingId] : null;
+      if (!bDef) {
+        if (topBar) topBar.innerHTML = '';
+        if (bottomBar) bottomBar.innerHTML = '';
+        return;
+      }
       this.buildingModelFactory = modelProvider.getBuildingModelFactory();
       this.buildingModelFactory.buildingsSource = this.stateManager.buildingsData;
 
@@ -1200,8 +1313,12 @@ export class UnitsBuildingsLabApp {
         });
       }
     } else if (this.activeTab === 'linearStructures' && !partialBuildingId) {
-      const st = this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId];
-      if (!st) return;
+      const st = this.selectedLinearStructureId ? this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId] : null;
+      if (!st) {
+        if (topBar) topBar.innerHTML = '';
+        if (bottomBar) bottomBar.innerHTML = '';
+        return;
+      }
       const bMap = this.stateManager.buildingsData?.buildings || {};
       this.buildingModelFactory = modelProvider.getBuildingModelFactory();
       this.buildingModelFactory.buildingsSource = this.stateManager.buildingsData;
@@ -1307,8 +1424,13 @@ export class UnitsBuildingsLabApp {
       }
     } else {
       // A partial building of kind "building" (tower, gate, pillar...) is shown exactly like a normal building.
-      const bDef = this.stateManager.buildingsData.buildings?.[partialBuildingId || this.selectedBuildingId];
-      if (!bDef) return;
+      const bId = partialBuildingId || this.selectedBuildingId;
+      const bDef = bId ? this.stateManager.buildingsData.buildings?.[bId] : null;
+      if (!bDef) {
+        if (topBar) topBar.innerHTML = '';
+        if (bottomBar) bottomBar.innerHTML = '';
+        return;
+      }
       const canRecruit = canBuildingRecruitUnits(bDef);
       if (!canRecruit) {
         this.bldPreviewDoorOpen = false;
@@ -1445,6 +1567,7 @@ export class UnitsBuildingsLabApp {
       const count = Object.keys(this.stateManager.unitStatsData.units || {}).length + 1;
       const newId = this.stateManager.createNewUnit({
         name: `New Unit #${count}`,
+        race: this.selectedRaceId,
         baseCharId: DEFAULT_BASE_CHAR_ID,
         mountType: 'none',
         weaponR: 'none',
@@ -1469,9 +1592,9 @@ export class UnitsBuildingsLabApp {
 
     const handleDeleteUnitById = (delId) => {
       if (!this.stateManager.deleteUnit(delId)) return;
-      const remainingKeys = Object.keys(this.stateManager.unitStatsData.units);
-      if (!this.stateManager.unitStatsData.units[this.selectedUnitId]) {
-        this.selectedUnitId = remainingKeys.find((k) => k !== 'worker') || remainingKeys[0] || 'worker';
+      const remaining = this.stateManager.getCombatUnitsForRace(this.selectedRaceId);
+      if (!remaining.some((u) => u.id === this.selectedUnitId)) {
+        this.selectedUnitId = remaining[0]?.id || '';
       }
       this._renderWorkspace();
       this._toast(`Deleted unit "${delId}"`);
@@ -1900,7 +2023,10 @@ export class UnitsBuildingsLabApp {
 
     leftEl?.querySelector('#ub-btn-create-building')?.addEventListener('click', () => {
       const count = getOrderedBuildingsList(this.stateManager.buildingsData).length + 1;
-      const newId = this.stateManager.createNewBuilding({ name: `New Building #${count}` });
+      const newId = this.stateManager.createNewBuilding({
+        name: `New Building #${count}`,
+        race: this.selectedRaceId
+      });
       if (newId) {
         boundBuildingId = newId;
         syncSelection();
@@ -1915,7 +2041,7 @@ export class UnitsBuildingsLabApp {
     const handleDeleteBuildingById = (delId) => {
       if (!this.stateManager.deleteBuilding(delId)) return;
       if (!this.stateManager.buildingsData.buildings?.[boundBuildingId]) {
-        boundBuildingId = getFirstBuildingId(this.stateManager.buildingsData);
+        boundBuildingId = getFirstBuildingId(this.stateManager.buildingsData, false, this.selectedRaceId);
         syncSelection();
         this.bldPreviewLevel = 1;
       }
@@ -2000,6 +2126,16 @@ export class UnitsBuildingsLabApp {
         },
         onClose: () => { this._hitboxLab = null; }
       });
+    });
+
+    rightEl?.querySelector('[data-bld-race-select]')?.addEventListener('change', (e) => {
+      const bDef = this.stateManager.buildingsData.buildings?.[boundBuildingId];
+      if (!bDef) return;
+      const nextRace = e.target.value;
+      if (!nextRace || nextRace === 'shared') delete bDef.race;
+      else bDef.race = nextRace;
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
     });
 
     rightEl?.querySelectorAll('[data-bld-str]').forEach((inp) => {
@@ -2451,8 +2587,7 @@ export class UnitsBuildingsLabApp {
     });
 
     leftEl?.querySelector('#ub-btn-create-linear-structure')?.addEventListener('click', () => {
-      const count = Object.keys(this.stateManager.linearStructuresData?.types || {}).length + 1;
-      const newId = this.stateManager.createLinearStructureType();
+      const newId = this.stateManager.createLinearStructureType({ race: this.selectedRaceId });
       if (newId) {
         this.selectedLinearStructureId = newId;
         this.lsDeleteError = '';
@@ -2474,8 +2609,11 @@ export class UnitsBuildingsLabApp {
           return;
         }
         this.lsDeleteError = '';
-        if (!this.stateManager.linearStructuresData?.types?.[this.selectedLinearStructureId]) {
-          this.selectedLinearStructureId = Object.keys(this.stateManager.linearStructuresData?.types || {})[0] || '';
+        const lsMap = this.stateManager.linearStructuresData?.types || {};
+        const bMap = this.stateManager.buildingsData?.buildings || {};
+        if (!lsMap[this.selectedLinearStructureId]) {
+          this.selectedLinearStructureId =
+            Object.values(lsMap).find((t) => linearStructureMatchesRace(t, bMap, this.selectedRaceId))?.id || '';
         }
         this._renderWorkspace({ preserveCamera: false });
         this._toast(`Deleted partial building "${delId}"`);
@@ -2590,26 +2728,29 @@ export class UnitsBuildingsLabApp {
         const st = getSt();
         const nextKind = btn.getAttribute('data-ls-kind');
         if (!st || !nextKind || st.kind === nextKind) return;
-        // Both kinds are the same entity with the same building parameters; only the segment adds stretch rules.
+        // Both kinds share the single building entry in buildingsData.buildings; switching kind only switches its id/role.
         const bMap = this.stateManager.buildingsData.buildings;
         const clone = (o) => JSON.parse(JSON.stringify(o));
         st.kind = nextKind;
         if (nextKind === 'segment') {
-          const segId = st.segmentBuildingId || st.id;
-          if (!bMap[segId]) bMap[segId] = { ...clone(bMap[st.id] || st.buildingDef || {}), id: segId, partialOnly: true };
+          const segId = st.segmentBuildingId || `${st.id}_piece`;
+          if (!bMap[segId]) {
+            bMap[segId] = { ...clone(bMap[st.id] || {}), id: segId, partialOnly: true };
+          }
+          if (segId !== st.id && bMap[st.id]?.partialOnly) delete bMap[st.id];
           st.segmentBuildingId = segId;
-          st.segmentBuildingDef = bMap[segId];
           delete st.buildingDef;
+          delete st.segmentBuildingDef;
         } else {
-          const src = bMap[st.segmentBuildingId] || bMap[st.id];
+          const oldSegId = st.segmentBuildingId;
+          const src = (oldSegId && bMap[oldSegId]) || bMap[st.id];
           const def = src
             ? { ...clone(src), id: st.id, partialOnly: true }
             : { id: st.id, name: st.label || st.id, partialOnly: true, maxHp: 1000, buildTimeTicks: 600, cost: { coins: 100, wood: 50, stone: 50, iron: 0 }, footprintRadiusMeters: 3.5 };
-          const oldSegId = st.segmentBuildingId;
           if (oldSegId && oldSegId !== st.id && bMap[oldSegId]?.partialOnly) delete bMap[oldSegId];
           bMap[st.id] = def;
-          st.buildingDef = def;
           delete st.segmentBuildingId;
+          delete st.buildingDef;
           delete st.segmentBuildingDef;
         }
         this.stateManager.saveAll();
@@ -2627,11 +2768,22 @@ export class UnitsBuildingsLabApp {
       if (bDef) {
         if (cat) bDef.category = cat; else delete bDef.category;
       }
-      if (st.buildingDef) {
-        if (cat) st.buildingDef.category = cat; else delete st.buildingDef.category;
-      }
-      if (st.segmentBuildingDef) {
-        if (cat) st.segmentBuildingDef.category = cat; else delete st.segmentBuildingDef.category;
+      this.stateManager.saveAll();
+      this._renderWorkspace({ preserveCamera: true });
+    });
+
+    rightEl?.querySelector('[data-ls-race-select]')?.addEventListener('change', (e) => {
+      const st = getSt();
+      if (!st) return;
+      const nextRace = e.target.value;
+      const targetBid = st.kind === 'building' ? st.id : st.segmentBuildingId;
+      const bDef = this.stateManager.buildingsData?.buildings?.[targetBid];
+      if (!nextRace || nextRace === 'shared') {
+        delete st.race;
+        if (bDef) delete bDef.race;
+      } else {
+        st.race = nextRace;
+        if (bDef) bDef.race = nextRace;
       }
       this.stateManager.saveAll();
       this._renderWorkspace({ preserveCamera: true });
@@ -2654,26 +2806,22 @@ export class UnitsBuildingsLabApp {
       this._renderWorkspace({ preserveCamera: true });
     });
 
-    // Reuse general building inspector bindings for kind==='building' or segment's embedded building
+    // Reuse general building inspector bindings for the single piece entry in buildingsData.buildings
     const stNow = getSt();
     const targetBid = stNow?.kind === 'building' ? stNow.id : stNow?.segmentBuildingId;
     if (targetBid && this.stateManager.buildingsData?.buildings?.[targetBid]) {
       this._bindBuildingsEvents(targetBid);
-      // Mirror edits into buildingDef / segmentBuildingDef on input/change
-      const syncPartialDef = () => {
+      const syncLabel = () => {
         const cur = getSt();
         const bDefNow = this.stateManager.buildingsData?.buildings?.[targetBid];
         if (!cur || !bDefNow) return;
         bDefNow.partialOnly = true;
-        if (cur.kind === 'building') {
-          cur.buildingDef = bDefNow;
-          cur.label = bDefNow.name || cur.id;
-        } else {
-          cur.segmentBuildingDef = bDefNow;
+        if (cur.kind === 'building' && bDefNow.name) {
+          cur.label = bDefNow.name;
         }
       };
-      rightEl?.addEventListener('input', syncPartialDef);
-      rightEl?.addEventListener('change', syncPartialDef);
+      rightEl?.addEventListener('input', syncLabel);
+      rightEl?.addEventListener('change', syncLabel);
     }
   }
 
@@ -2848,6 +2996,8 @@ export class UnitsBuildingsLabApp {
     } catch (_) {}
     try { modelProvider.refreshFromRegistry?.(); } catch (_) {}
     clearTimeout(this._toastTimer);
+    this._persistUi?.destroy?.();
+    this._persistUi = null;
     if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function' && this._onExternalUpdated) {
       window.removeEventListener('kings_lands_units_buildings_updated', this._onExternalUpdated);
     }

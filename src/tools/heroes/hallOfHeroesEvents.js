@@ -525,6 +525,8 @@ export const hallOfHeroesEventsMethods = {
     cancelAnimationFrame(this._raf);
     clearTimeout(this._toastTimer);
     window.removeEventListener('resize', this._resizeHandler);
+    this._persistUi?.destroy();
+    this._persistUi = null;
     this._resizeObserver?.disconnect();
     if (this._ownsHeroStateManager) {
       this.heroStateManager?.destroy();

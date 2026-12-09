@@ -10,7 +10,9 @@
     "nefrolai_base"
   ],
   "units": [],
-  "buildings": "shared",
+  "buildings": "races/nefrolai/buildings.json",
+  "buildingIds": [],
+  "partialBuildingIds": [],
   "heroes": [],
   "gear": [
     "nefrolai_worn_tunic",
@@ -48,6 +50,7 @@
   "files": {
     "units": "races/nefrolai/units.json",
     "gear": "races/nefrolai/gear.json",
-    "animations": "races/nefrolai/animations.json"
+    "animations": "races/nefrolai/animations.json",
+    "buildings": "races/nefrolai/buildings.json"
   }
 }

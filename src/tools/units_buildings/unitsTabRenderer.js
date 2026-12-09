@@ -6,6 +6,7 @@ import {
 import { renderChipPickerHtml } from './chipPicker.js';
 import { ANIMATION_LAB_NAME } from '../../data/labNames.js';
 import { computeCapabilitiesForLoadout } from '../../sim/combatCapabilitiesRegistry.js';
+import { isNonCombatBaseOrMountVisual } from '../labSync.js';
 /**
  * Kings Lands — Warriors / Units Tab Renderer for Units & Buildings Lab
  * (src/tools/units_buildings/unitsTabRenderer.js)
@@ -182,58 +183,81 @@ function selectOptionsHtml(list, currentVal) {
     .join('');
 }
 
-export function renderUnitsLeftListHtml(stateManager, selectedUnitId) {
+export function renderUnitsLeftListHtml(stateManager, selectedUnitId, { raceId = null } = {}) {
   const units = stateManager.unitStatsData.units || {};
-  const selectedUnit = units[selectedUnitId];
+  const visualsUnits = stateManager.unitsVisualsData?.units || {};
+  const isCombat = (u) => {
+    if (!u) return false;
+    if (typeof stateManager.isCombatUnitEntry === 'function') return stateManager.isCombatUnitEntry(u.id);
+    if (isNonCombatBaseOrMountVisual(u.id, visualsUnits[u.id])) return false;
+    if (/(^|_)base(_\d+)?$/.test(u.id)) return false;
+    return !visualsUnits[u.id]?.isBaseCharacter && !visualsUnits[u.id]?.isBuildingEntity && !visualsUnits[u.id]?.isHero;
+  };
+  const allCombat = Object.values(units).filter(isCombat);
+  const filtered = raceId
+    ? allCombat.filter((u) => {
+        const r = u.race || visualsUnits[u.id]?.race || 'human';
+        return r === raceId || r === 'shared';
+      })
+    : allCombat;
+
+  const selectedUnit = filtered.find((u) => u.id === selectedUnitId) || null;
   const totalCount = Object.keys(units).length;
   const canDeleteSelected = Boolean(
-    selectedUnit && !selectedUnit.isWorker && selectedUnitId !== 'worker' && totalCount > 1
+    selectedUnit && !selectedUnit.isWorker && selectedUnit.id !== 'worker' && totalCount > 1
   );
 
-  const rows = Object.values(units)
-    .map((u) => {
-      const active = u.id === selectedUnitId;
-      const canDelRow = !u.isWorker && u.id !== 'worker' && totalCount > 1;
-      const badge = u.isWorker
-        ? '🔨'
-        : u.isSiege
-          ? '🎯'
-          : u.isMounted
-            ? '🐎'
-            : u.isRanged
-              ? '🏹'
-              : '⚔️';
-      const thumbHtml = u.recruitPortraitUrl
-        ? `<img src="${u.recruitPortraitUrl}" alt="" class="w-6 h-6 rounded-full object-cover border border-amber-400/60 shrink-0" />`
-        : `<span class="text-sm shrink-0">${badge}</span>`;
-      return `
-        <div
-          class="w-full flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition ${
-            active
-              ? 'border-amber-400 bg-amber-500/20 text-amber-200 font-black shadow'
-              : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800 text-slate-200 font-semibold'
-          }"
-        >
-          <button
-            type="button"
-            data-select-unit="${u.id}"
-            class="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
-          >
-            ${thumbHtml}
-            <div class="flex-1 min-w-0 text-left">
-              <div class="text-xs truncate">${u.name || u.id}</div>
-              <div class="text-[10px] text-slate-400 mono truncate">${u.id}</div>
+  const rows = filtered.length
+    ? filtered
+        .map((u) => {
+          const active = u.id === selectedUnitId;
+          const canDelRow = !u.isWorker && u.id !== 'worker' && totalCount > 1;
+          const uRace = u.race || visualsUnits[u.id]?.race || 'human';
+          const isShared = uRace === 'shared';
+          const badge = u.isWorker
+            ? '🔨'
+            : u.isSiege
+              ? '🎯'
+              : u.isMounted
+                ? '🐎'
+                : u.isRanged
+                  ? '🏹'
+                  : '⚔️';
+          const thumbHtml = u.recruitPortraitUrl
+            ? `<img src="${u.recruitPortraitUrl}" alt="" class="w-6 h-6 rounded-full object-cover border border-amber-400/60 shrink-0" />`
+            : `<span class="text-sm shrink-0">${badge}</span>`;
+          return `
+            <div
+              class="w-full flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition ${
+                active
+                  ? 'border-amber-400 bg-amber-500/20 text-amber-200 font-black shadow'
+                  : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800 text-slate-200 font-semibold'
+              }"
+            >
+              <button
+                type="button"
+                data-select-unit="${u.id}"
+                class="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
+              >
+                ${thumbHtml}
+                <div class="flex-1 min-w-0 text-left">
+                  <div class="flex items-center gap-1 min-w-0">
+                    <span class="text-xs truncate">${u.name || u.id}</span>
+                    ${isShared ? '<span class="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold text-sky-300">Shared</span>' : ''}
+                  </div>
+                  <div class="text-[10px] text-slate-400 mono truncate">${u.id}</div>
+                </div>
+              </button>
+              ${
+                canDelRow
+                  ? `<button type="button" data-delete-unit-row="${u.id}" title="Delete ${u.name || u.id}" class="rounded-md bg-rose-950/80 hover:bg-rose-700 border border-rose-500/40 px-1.5 py-1 text-[10px] font-bold text-rose-200 cursor-pointer shrink-0 transition">🗑</button>`
+                  : ''
+              }
             </div>
-          </button>
-          ${
-            canDelRow
-              ? `<button type="button" data-delete-unit-row="${u.id}" title="Delete ${u.name || u.id}" class="rounded-md bg-rose-950/80 hover:bg-rose-700 border border-rose-500/40 px-1.5 py-1 text-[10px] font-bold text-rose-200 cursor-pointer shrink-0 transition">🗑</button>`
-              : ''
-          }
-        </div>
-      `;
-    })
-    .join('');
+          `;
+        })
+        .join('')
+    : `<div id="ub-units-empty" class="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-4 text-center text-xs text-slate-400">No combat units for this race yet.</div>`;
 
   return `
     <div class="flex flex-col gap-1.5 flex-1 overflow-y-auto pr-0.5">
@@ -250,23 +274,27 @@ export function renderUnitsLeftListHtml(stateManager, selectedUnitId) {
       >
         + New Unit
       </button>
-      <button
-        type="button"
-        id="ub-btn-duplicate-unit"
-        class="w-full rounded-lg border border-sky-400/70 bg-sky-500/15 hover:bg-sky-500/25 py-1.5 px-2 text-xs font-extrabold text-sky-300 transition cursor-pointer truncate"
-        title="Copy the currently selected unit (${selectedUnit?.name || selectedUnitId}) with all its weapons, mount & stats"
-      >
-        ⧉ Copy "${selectedUnit?.name || selectedUnitId}"
-      </button>
+      ${
+        selectedUnit
+          ? `<button
+              type="button"
+              id="ub-btn-duplicate-unit"
+              class="w-full rounded-lg border border-sky-400/70 bg-sky-500/15 hover:bg-sky-500/25 py-1.5 px-2 text-xs font-extrabold text-sky-300 transition cursor-pointer truncate"
+              title="Copy the currently selected unit (${selectedUnit.name || selectedUnit.id}) with all its weapons, mount & stats"
+            >
+              ⧉ Copy "${selectedUnit.name || selectedUnit.id}"
+            </button>`
+          : ''
+      }
       ${
         canDeleteSelected
           ? `<button
               type="button"
               id="ub-btn-delete-unit-left"
               class="w-full rounded-lg border border-rose-500/70 bg-rose-950/80 hover:bg-rose-800 py-1.5 px-2 text-xs font-extrabold text-rose-200 transition cursor-pointer truncate"
-              title="Delete ${selectedUnit?.name || selectedUnitId}"
+              title="Delete ${selectedUnit.name || selectedUnit.id}"
             >
-              🗑 Delete "${selectedUnit?.name || selectedUnitId}"
+              🗑 Delete "${selectedUnit.name || selectedUnit.id}"
             </button>`
           : ''
       }
@@ -274,10 +302,12 @@ export function renderUnitsLeftListHtml(stateManager, selectedUnitId) {
   `;
 }
 
-export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadoutId = MAIN_LOADOUT) {
+export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadoutId = MAIN_LOADOUT, { raceId = null } = {}) {
   const unitsMap = stateManager.unitStatsData.units || {};
-  const uStat = unitsMap[unitId];
-  if (!uStat) return `<div class="p-4 text-xs text-slate-400">Select a unit from the list.</div>`;
+  const uStat = unitId ? unitsMap[unitId] : null;
+  if (!uStat) {
+    return `<div class="p-4 text-xs text-slate-400">${raceId ? 'No combat units for this race yet. Click + New Unit to create one.' : 'Select a unit from the list.'}</div>`;
+  }
 
   const uVis = stateManager.unitsVisualsData.units?.[unitId] || {};
   const baseEq = uVis.equipment || {};
@@ -313,6 +343,7 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
       label: Number(t.hands) === 2 ? `${t.label || t.id} (2H)` : (t.label || t.id)
     }))
   ];
+  const unitRaceScope = uStat.race || raceId || null;
   const skinLabelForHand = (handLabel, entry, typeId) => {
     if (typeId === 'none') return null;
     const explicitPid = entry?.prefab;
@@ -320,7 +351,7 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
       return `${handLabel}: ${prefabs[explicitPid].name || explicitPid}`;
     }
     const skins = typeof stateManager.getWeaponTypeSkins === 'function'
-      ? stateManager.getWeaponTypeSkins(typeId)
+      ? stateManager.getWeaponTypeSkins(typeId, unitRaceScope)
       : [];
     const first = skins[0];
     if (first) return `${handLabel}: ${first.def?.name || first.prefab?.name || first.id} (auto)`;

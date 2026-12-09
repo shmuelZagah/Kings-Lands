@@ -10,7 +10,9 @@
     "almasir_base"
   ],
   "units": [],
-  "buildings": "shared",
+  "buildings": "races/almasir/buildings.json",
+  "buildingIds": [],
+  "partialBuildingIds": [],
   "heroes": [],
   "gear": [
     "almasir_worn_tunic",
@@ -48,6 +50,7 @@
   "files": {
     "units": "races/almasir/units.json",
     "gear": "races/almasir/gear.json",
-    "animations": "races/almasir/animations.json"
+    "animations": "races/almasir/animations.json",
+    "buildings": "races/almasir/buildings.json"
   }
 }

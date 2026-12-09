@@ -1447,6 +1447,8 @@ export const studioControlsAndLoopMethods = {
     window.removeEventListener('resize', this._resizeHandler);
     this._resizeObserver?.disconnect();
 
+    this._persistUi?.destroy();
+    this._persistUi = null;
     this._unsubUnitState?.();
     this._unsubUnitState = null;
     this._unsubRegistry?.();

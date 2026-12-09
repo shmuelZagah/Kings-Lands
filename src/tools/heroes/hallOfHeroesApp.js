@@ -36,6 +36,7 @@ import {
 } from './heroStateManager.js';
 import { HERO_SPELL_SVG_ICONS } from '../../ui/hud/hudIcons.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
+import { renderPersistChipHtml, renderBackupBannerHtml, bindPersistUi, formatPersistChip } from '../persistUiHelper.js';
 
 export class HallOfHeroesApp {
   constructor(rootContainer, options = {}) {
@@ -83,6 +84,24 @@ export class HallOfHeroesApp {
     this._lastPtrY = 0;
 
     this._buildDOM();
+    this._persistUi = bindPersistUi({
+      rootContainer: this.rootContainer,
+      chipSelector: '#hh-save-chip',
+      prefix: 'hh',
+      defaultSavedText: 'Saved to files',
+      onRestored: (kind) => {
+        if (kind === 'restore') {
+          if (!this.heroesMap[this.selectedHeroId]) {
+            this.selectedHeroId = Object.keys(this.heroesMap)[0] || 'wizard';
+          }
+          this._spawnHeroPreviewModel();
+          this._renderAllPanels();
+          this._toast('Restored unsaved local changes');
+        } else {
+          this._toast('Discarded unsaved local changes');
+        }
+      }
+    });
     this._initThreePreview();
     this._spawnHeroPreviewModel();
     this._renderAllPanels();
@@ -104,10 +123,17 @@ export class HallOfHeroesApp {
   _updateSaveChip(state, msg = '') {
     const chip = this.rootContainer?.querySelector('#hh-save-chip');
     if (!chip) return;
+    const regStatus = dataRegistry.getPersistStatus();
+    if (regStatus.readOnly) {
+      const fmt = formatPersistChip(regStatus, 'Saved to files');
+      chip.className = fmt.cls;
+      chip.textContent = fmt.text;
+      return;
+    }
     if (state === 'dirty') {
       chip.className =
         'rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300';
-      chip.textContent = msg || 'Unsaved';
+      chip.textContent = msg || 'Saving…';
     } else if (state === 'error') {
       chip.className =
         'rounded-full border border-rose-500/40 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-rose-300';
@@ -115,7 +141,7 @@ export class HallOfHeroesApp {
     } else {
       chip.className =
         'rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300';
-      chip.textContent = msg || 'Saved';
+      chip.textContent = msg || 'Saved to files';
     }
   }
 
@@ -141,6 +167,7 @@ export class HallOfHeroesApp {
           </div>
 
           <div class="flex items-center gap-1.5">
+            ${renderPersistChipHtml('hh-save-chip', null, 'Saved to files')}
             <button type="button" id="hh-btn-export" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-xs font-bold text-slate-950 shadow cursor-pointer">
               Export JSON
             </button>
@@ -156,6 +183,7 @@ export class HallOfHeroesApp {
             </button>
           </div>
         </header>
+        ${renderBackupBannerHtml('hh')}
 
         <!-- Main Body -->
         <div class="relative flex flex-1 min-h-0 overflow-hidden">

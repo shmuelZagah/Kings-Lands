@@ -25,7 +25,7 @@ function typeBadgeIcon(tDef) {
   return '⚔️';
 }
 
-export function renderWeaponsLeftListHtml(stateManager, selectedTypeId, deleteError = '') {
+export function renderWeaponsLeftListHtml(stateManager, selectedTypeId, deleteError = '', { raceId = null } = {}) {
   const typesMap = stateManager.weaponTypesData?.types || {};
   const typesList = Object.values(typesMap);
   const selectedType = typesMap[selectedTypeId] || typesList[0] || null;
@@ -35,7 +35,7 @@ export function renderWeaponsLeftListHtml(stateManager, selectedTypeId, deleteEr
   const rows = typesList
     .map((t) => {
       const active = t.id === activeId;
-      const skinsCount = stateManager.getWeaponTypeSkins(t.id).length;
+      const skinsCount = stateManager.getWeaponTypeSkins(t.id, raceId).length;
       const handsLabel = Number(t.hands) === 2 ? '2H' : '1H';
       return `
         <div
@@ -102,7 +102,7 @@ export function renderWeaponsLeftListHtml(stateManager, selectedTypeId, deleteEr
   `;
 }
 
-export function renderWeaponsRightInspectorHtml(stateManager, selectedTypeId, previewSkinId = null) {
+export function renderWeaponsRightInspectorHtml(stateManager, selectedTypeId, previewSkinId = null, { raceId = null } = {}) {
   const wtData = stateManager.weaponTypesData || {};
   const typesMap = wtData.types || {};
   const tDef = typesMap[selectedTypeId] || Object.values(typesMap)[0];
@@ -121,7 +121,7 @@ export function renderWeaponsRightInspectorHtml(stateManager, selectedTypeId, pr
   const opensM = new Set(tDef.opensModes || []);
   const paramGroups = new Set(tDef.parameterGroups || []);
 
-  const skins = stateManager.getWeaponTypeSkins(tDef.id);
+  const skins = stateManager.getWeaponTypeSkins(tDef.id, raceId);
   const activePreviewId = skins.some((s) => s.id === previewSkinId) ? previewSkinId : skins[0]?.id || null;
   const hands = Number(tDef.hands) === 2 ? 2 : 1;
 
@@ -320,7 +320,14 @@ export function renderWeaponsRightInspectorHtml(stateManager, selectedTypeId, pr
                         >
                           ${getGearThumbnail(sk.id) ? `<img src="${getGearThumbnail(sk.id)}" alt="" data-wt-skin-icon="${esc(sk.id)}" class="h-8 w-8 shrink-0 rounded bg-slate-950 object-contain">` : ''}
                           <span class="min-w-0 flex-1">
-                          <div class="text-xs truncate">${esc(sk.def?.name || sk.id)}</div>
+                          <div class="flex items-center gap-1 min-w-0">
+                            <span class="text-xs truncate">${esc(sk.def?.name || sk.id)}</span>
+                            ${
+                              sk.isShared
+                                ? '<span class="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold text-sky-300">Shared</span>'
+                                : `<span class="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold text-amber-300">${esc(sk.race)}</span>`
+                            }
+                          </div>
                           <div class="text-[10px] text-slate-400 mono truncate">${esc(sk.id)}</div>
                           </span>
                         </button>

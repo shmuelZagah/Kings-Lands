@@ -106,41 +106,55 @@ test('events carry the changed keys; skin-only changes do not rebuild the unit v
   assert.equal(evt.snapshot.v, 1, 'snapshot is available lazily');
 });
 
-test('a full localStorage keeps the edit in memory and reports it (never silently loses the skin)', () => {
+test('read-only mode keeps edits in memory and reports read-only status; failed dev write saves crash backup', async () => {
   reset();
-  const realSet = globalThis.localStorage.setItem;
-  globalThis.localStorage.setItem = () => { throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); };
+  dataRegistry.setDevEndpointConfig({ enabled: false });
   try {
     const res = dataRegistry.saveBuildingSkin('barracks', SKIN);
-    assert.ok(res.ok, 'edit is accepted');
+    assert.ok(res.ok, 'edit is accepted in memory');
     assert.equal(res.persisted, false);
-    assert.match(res.warning, /Not saved to browser storage/);
+    assert.equal(res.readOnly, true);
     assert.equal(dataRegistry.getBuildingSkin('barracks').items.red.name, 'Red');
-    assert.equal(dataRegistry.getPersistStatus().ok, false);
+    assert.equal(dataRegistry.getPersistStatus().readOnly, true);
+    assert.equal(dataRegistry.getPersistStatus().error, 'read-only: cannot save');
   } finally {
-    globalThis.localStorage.setItem = realSet;
+    dataRegistry.setDevEndpointConfig({ enabled: null, fetchImpl: null });
   }
-  assert.ok(dataRegistry.saveBuildingSkin('barracks', { ...SKIN, active: 'red' }).persisted);
-  assert.equal(dataRegistry.getPersistStatus().ok, true);
+
+  // Dev endpoint failure records crash backup in localStorage and clears it on next successful save
+  let failNext = true;
+  dataRegistry.setDevEndpointConfig({
+    enabled: true,
+    fetchImpl: async () => {
+      if (failNext) throw new Error('EACCES');
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }
+  });
+  try {
+    dataRegistry.saveBuildingSkin('barracks', { ...SKIN, active: 'red' });
+    await dataRegistry.flushPersist();
+    assert.equal(dataRegistry.getPersistStatus().ok, false);
+    assert.equal(dataRegistry.getPersistStatus().hasBackup, true);
+
+    failNext = false;
+    dataRegistry.saveBuildingSkin('barracks', { ...SKIN, active: 'default' });
+    await dataRegistry.flushPersist();
+    assert.equal(dataRegistry.getPersistStatus().ok, true);
+    assert.equal(dataRegistry.getPersistStatus().hasBackup, false);
+  } finally {
+    dataRegistry.setDevEndpointConfig({ enabled: null, fetchImpl: null });
+    reset();
+  }
 });
 
-test('leftover legacy keys are dropped to make room when the quota is hit', () => {
+test('leftover legacy keys are removed on reloadFromStorage without affecting shipped data', () => {
   reset();
   const st = globalThis.localStorage;
   st.setItem('kings_lands_studio_draft_v3', 'x'.repeat(10));
-  const realSet = st.setItem;
-  let first = true;
-  st.setItem = (k, v) => {
-    if (k === 'kings_lands_data_registry_draft_v1' && first && st.getItem('kings_lands_studio_draft_v3')) { first = false; throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); }
-    return realSet.call(st, k, v);
-  };
-  try {
-    const res = dataRegistry.saveBuildingSkin('barracks', SKIN);
-    assert.ok(res.ok && res.persisted, 'retried after removing the legacy draft');
-    assert.equal(st.getItem('kings_lands_studio_draft_v3'), null);
-  } finally {
-    st.setItem = realSet;
-  }
+  st.setItem('kings_lands_data_registry_draft_v1', 'y'.repeat(10));
+  dataRegistry.reloadFromStorage();
+  assert.equal(st.getItem('kings_lands_studio_draft_v3'), null);
+  assert.equal(st.getItem('kings_lands_data_registry_draft_v1'), null);
 });
 
 test('snapshotText round-trips (used by Studio undo) and is much smaller than a plain JSON snapshot', () => {
@@ -182,6 +196,6 @@ test('diagnostics lists localStorage keys, persist status and skins', () => {
   dataRegistry.saveBuildingSkin('barracks', SKIN);
   const d = dataRegistry.diagnostics();
   assert.ok(d.version >= 1 && d.persist.ok);
-  assert.ok(d.localStorageChars.kings_lands_data_registry_draft_v1 > 0);
+  assert.equal(d.localStorageChars.kings_lands_data_registry_draft_v1, undefined);
   assert.deepEqual(d.buildingSkins.barracks.items, ['red']);
 });

@@ -1,26 +1,23 @@
 /**
  * Kings Lands — Pure Partial Buildings & Linear Structure Rules (src/data/linearStructureRules.js)
  *
- * === DATA CONTRACT (P1 / P2 / P3) ===
- * 1. `linearStructures.types[id]` is the single source of truth for every partial building:
+ * === DATA CONTRACT (P1 / P2 / P3 — single source of truth) ===
+ * 1. Every building (normal or partialOnly) lives ONCE in `buildings.buildings[id]`:
+ *    - Partial-only pieces carry `partialOnly: true` so the General Buildings tab and Worker Build Bar filter them out.
+ * 2. `linearStructures.types[id]` stores ONLY the linear-structure / partial-building rules (no duplicate buildingDef / segmentBuildingDef copy):
  *    - `kind: 'segment' | 'building'`
- *      * `'segment'`: stretched linear piece (fence, wall, bridge). Has `segmentBuildingId`,
- *        `segmentLength`, optional `segmentWidth`, `mode` ('stretch'|'single'), `anchors`,
- *        `walkable`, `maxCrossDepth` (number | null; null = infinite), `segmentBuildingDef`.
+ *      * `'segment'`: stretched linear piece (fence, wall, bridge). References `segmentBuildingId` in `buildings.buildings`,
+ *        with `segmentLength`, optional `segmentWidth`, `mode` ('stretch'|'single'), `anchors`,
+ *        `walkable`, `maxCrossDepth` (number | null; null = infinite), optional `race`, optional `category`.
  *      * `'building'`: normal-looking building that is only part of a wall/fence/bridge
- *        (wall_gate, wall_tower, stairs_tower, bridge_pillar). Carries `buildingDef` (full
- *        general building schema) and optional `category` (label only).
- * 2. Runtime projection (`projectPartialBuildingsIntoBuildingsMap`):
- *    - `dataRegistry.getBuildings().buildings` (and `assembleBundle`) ALWAYS contains every
- *      partial's building entry by id (`wall_segment`, `wall_gate`, `bridge_pillar`, ...) with
- *      `partialOnly: true` so sim/render/saves work unchanged.
- *    - General Buildings tab filters out entries where `partialOnly === true`. The Worker Build Bar does too
- *      (workers see every non-partial building they have the build traits for: stairs tower, bridge pillar, guard tower...).
- *    - A partial building has no cost / build time / requirement overrides: it uses its own building's values.
- * 3. "Build on myself" (`bDef.partialBases` = array of partial ids):
+ *        (wall_gate, wall_tower, stairs_tower, bridge_pillar). References `buildings.buildings[id]` (`partialOnly: true`).
+ * 3. `projectPartialBuildingsIntoBuildingsMap(linearStructuresData, buildingsMap)`:
+ *    - Ensures every partial piece in `buildingsMap` has `partialOnly: true`, and migrates any legacy embedded
+ *      `buildingDef` / `segmentBuildingDef` into `buildingsMap` if missing.
+ * 4. "Build on myself" (`bDef.partialBases` = array of partial ids):
  *    - If `partial.kind === 'segment'`: player stretches it from the base building and chooses count.
  *    - If `partial.kind === 'building'`: replaces the base building with that partial building.
- * 4. Walkable ground partials (`walkable.layer === 'ground'`):
+ * 5. Walkable ground partials (`walkable.layer === 'ground'`):
  *    - `overridesBlockers` is derived automatically as `['water']` (never written by hand).
  *    - `maxCrossDepth`: max water depth / cliff height in meters (`null` = infinite).
  *
@@ -87,37 +84,47 @@ export function normalizeWalkableConfig(w) {
   };
 }
 
-export function normalizeLinearStructureType(raw, fallbackId = '') {
+export function normalizeLinearStructureType(raw, fallbackId = '', buildingsMap = null) {
   if (!raw || typeof raw !== 'object') return null;
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : String(fallbackId || '').trim();
   if (!id) return null;
   const kind = raw.kind === 'building' ? 'building' : 'segment';
+  const rawRace = typeof raw.race === 'string' && raw.race.trim() && raw.race !== 'shared' ? raw.race.trim() : '';
+
   if (kind === 'building') {
-    const bDefRaw = raw.buildingDef && typeof raw.buildingDef === 'object' ? raw.buildingDef : {};
-    const buildingDef = { ...bDefRaw, id, partialOnly: true };
-    delete buildingDef.structurePiece;
+    const pieceDef = (buildingsMap && buildingsMap[id] && typeof buildingsMap[id] === 'object')
+      ? buildingsMap[id]
+      : (raw.buildingDef && typeof raw.buildingDef === 'object' ? raw.buildingDef : null);
+    const pieceRace = typeof pieceDef?.race === 'string' && pieceDef.race.trim() && pieceDef.race !== 'shared' ? pieceDef.race.trim() : '';
+    const race = rawRace || pieceRace;
     const category = typeof raw.category === 'string' && raw.category.trim()
       ? raw.category.trim()
-      : (typeof buildingDef.category === 'string' && buildingDef.category.trim() ? buildingDef.category.trim() : '');
-    if (category) buildingDef.category = category;
-    const label = typeof buildingDef.name === 'string' && buildingDef.name.trim()
-      ? buildingDef.name.trim()
+      : (typeof pieceDef?.category === 'string' && pieceDef.category.trim() ? pieceDef.category.trim() : '');
+    const label = typeof pieceDef?.name === 'string' && pieceDef.name.trim()
+      ? pieceDef.name.trim()
       : (typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : id);
     const out = {
       id,
       label,
       kind: 'building',
-      ...(category ? { category } : {}),
-      buildingDef
+      ...(race ? { race } : {}),
+      ...(category ? { category } : {})
     };
-    const requirements = normalizeIdList(raw.buildRequirements || buildingDef.buildRequirements);
+    const requirements = normalizeIdList(raw.buildRequirements || pieceDef?.buildRequirements);
     if (requirements.length) out.buildRequirements = requirements;
     return out;
   }
+
   const mode = LINEAR_STRUCTURE_MODES.includes(raw.mode) ? raw.mode : 'stretch';
   const stretchToFit = Boolean(raw.stretchToFit);
-  // The piece is the building itself: its footprint IS the segment size (no separate length/width to keep in sync).
-  const ownDef = raw.segmentBuildingDef && typeof raw.segmentBuildingDef === 'object' ? raw.segmentBuildingDef : null;
+  const segBid = typeof raw.segmentBuildingId === 'string' ? raw.segmentBuildingId.trim() : '';
+  // The piece is the building itself in buildingsMap[segBid]: its footprint IS the segment size.
+  const ownDef = (buildingsMap && segBid && buildingsMap[segBid] && typeof buildingsMap[segBid] === 'object')
+    ? buildingsMap[segBid]
+    : (raw.segmentBuildingDef && typeof raw.segmentBuildingDef === 'object' ? raw.segmentBuildingDef : null);
+  const ownRace = typeof ownDef?.race === 'string' && ownDef.race.trim() && ownDef.race !== 'shared' ? ownDef.race.trim() : '';
+  const race = rawRace || ownRace;
+
   const segLenRaw = Number(ownDef?.footprintLength ?? raw.segmentLength);
   const segmentLength = Number.isFinite(segLenRaw) && segLenRaw > 0 ? Math.round(segLenRaw * 100) / 100 : 5;
 
@@ -142,24 +149,22 @@ export function normalizeLinearStructureType(raw, fallbackId = '') {
     const mcd = Number(raw.maxCrossDepth);
     if (Number.isFinite(mcd) && mcd > 0) maxCrossDepth = Math.round(mcd * 100) / 100;
   }
-  // What a unit stands on is a property of the piece BUILDING (`walkableTop` wall top / `walkableDeck` bridge deck,
-  // edited in Add-ons → Walkable Surface, available to every building). The structure's walkable.layer is derived
-  // from it, so there is one source of truth; only the span-level extras (free entry, mass, depth) live here.
-  const pieceDef = raw.segmentBuildingDef && typeof raw.segmentBuildingDef === 'object' ? raw.segmentBuildingDef : null;
+  // What a unit stands on is a property of the piece BUILDING (`walkableTop` wall top / `walkableDeck` bridge deck).
   let walkableNorm = raw.walkable ? normalizeWalkableConfig(raw.walkable) : null;
-  if (pieceDef) {
-    const layer = pieceDef.walkableTop ? 'wallTop' : pieceDef.walkableDeck ? 'ground' : null;
+  if (ownDef) {
+    const layer = ownDef.walkableTop ? 'wallTop' : ownDef.walkableDeck ? 'ground' : null;
     walkableNorm = layer ? normalizeWalkableConfig({ ...(raw.walkable || {}), layer }) : null;
   }
   const out = {
     id,
     label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : id,
     kind: 'segment',
+    ...(race ? { race } : {}),
     ...(typeof raw.category === 'string' && raw.category.trim() ? { category: raw.category.trim() } : {}),
     mode,
     stretchToFit,
     ...(maxLength !== undefined ? { maxLength } : {}),
-    segmentBuildingId: typeof raw.segmentBuildingId === 'string' ? raw.segmentBuildingId.trim() : '',
+    segmentBuildingId: segBid,
     segmentLength,
     ...(segmentWidth !== undefined ? { segmentWidth } : {}),
     hpScope,
@@ -170,11 +175,6 @@ export function normalizeLinearStructureType(raw, fallbackId = '') {
     walkable: walkableNorm,
     ...(walkableNorm?.layer === 'ground' || raw.maxCrossDepth !== undefined ? { maxCrossDepth } : {})
   };
-  if (raw.segmentBuildingDef && typeof raw.segmentBuildingDef === 'object' && out.segmentBuildingId) {
-    const segDef = { ...raw.segmentBuildingDef, id: out.segmentBuildingId, partialOnly: true };
-    delete segDef.structurePiece;
-    out.segmentBuildingDef = segDef;
-  }
 
   // Cost, build time and requirements are the piece building's own (no override on the partial building).
   const requirements = normalizeIdList(ownDef?.buildRequirements || raw.buildRequirements);
@@ -184,11 +184,11 @@ export function normalizeLinearStructureType(raw, fallbackId = '') {
   return out;
 }
 
-export function normalizeLinearStructuresData(data) {
+export function normalizeLinearStructuresData(data, buildingsMap = null) {
   const src = data && typeof data === 'object' ? data : {};
   const types = {};
   for (const [k, raw] of Object.entries(src.types || {})) {
-    const norm = normalizeLinearStructureType(raw, k);
+    const norm = normalizeLinearStructureType(raw, k, buildingsMap);
     if (norm) types[norm.id] = norm;
   }
   return {
@@ -203,20 +203,23 @@ export function projectPartialBuildingsIntoBuildingsMap(linearStructuresData, bu
   for (const [tid, st] of Object.entries(linearStructuresData.types)) {
     if (!st || typeof st !== 'object') continue;
     if (st.kind === 'building') {
-      const base = st.buildingDef && typeof st.buildingDef === 'object'
-        ? st.buildingDef
-        : (buildingsMap[tid] || { id: tid, name: st.label || tid });
+      const base = buildingsMap[tid] && typeof buildingsMap[tid] === 'object'
+        ? buildingsMap[tid]
+        : (st.buildingDef && typeof st.buildingDef === 'object'
+          ? st.buildingDef
+          : { id: tid, name: st.label || tid });
       const merged = { ...base, id: tid, partialOnly: true };
       delete merged.structurePiece;
       buildingsMap[tid] = merged;
     } else if (st.segmentBuildingId) {
-      if (st.segmentBuildingDef && typeof st.segmentBuildingDef === 'object') {
-        const merged = { ...st.segmentBuildingDef, id: st.segmentBuildingId, partialOnly: true };
+      const segId = st.segmentBuildingId;
+      if (!buildingsMap[segId] && st.segmentBuildingDef && typeof st.segmentBuildingDef === 'object') {
+        const merged = { ...st.segmentBuildingDef, id: segId, partialOnly: true };
         delete merged.structurePiece;
-        buildingsMap[st.segmentBuildingId] = merged;
-      } else if (buildingsMap[st.segmentBuildingId]) {
-        buildingsMap[st.segmentBuildingId].partialOnly = true;
-        delete buildingsMap[st.segmentBuildingId].structurePiece;
+        buildingsMap[segId] = merged;
+      } else if (buildingsMap[segId]) {
+        buildingsMap[segId].partialOnly = true;
+        delete buildingsMap[segId].structurePiece;
       }
     }
   }
@@ -362,9 +365,9 @@ export function validateLinearStructures(linearStructuresData = null, buildingsM
       add('error', `Linear structure "${tid}": kind "${st.kind}" must be segment or building`, goto);
     }
     if (kind === 'building') {
-      const bObj = st.buildingDef || bMap[tid];
+      const bObj = bMap[tid] || st.buildingDef;
       if (!bObj || typeof bObj !== 'object') {
-        add('error', `Partial building "${tid}": buildingDef is required for kind "building"`, goto);
+        add('error', `Partial building "${tid}": building definition is required for kind "building"`, goto);
       }
       continue;
     }

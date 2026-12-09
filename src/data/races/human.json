@@ -16,7 +16,9 @@
     "cavalry",
     "ballista"
   ],
-  "buildings": "shared",
+  "buildings": "races/human/buildings.json",
+  "buildingIds": [],
+  "partialBuildingIds": [],
   "heroes": [
     "wizard",
     "ravan",
@@ -103,6 +105,7 @@
     "units": "races/human/units.json",
     "gear": "races/human/gear.json",
     "animations": "races/human/animations.json",
+    "buildings": "races/human/buildings.json",
     "heroes": "races/human/heroes.json"
   }
 }

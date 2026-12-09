@@ -44,6 +44,7 @@ import { FACTION_TEAM_COLORS, getFactions, getFactionLabel, getFactionColors, is
 import { filterStudioEntitiesForFaction } from '../labSync.js';
 import { RIG_COLLAPSE_STORAGE_KEY, topLevelSelectedPartIds } from './buildingPartsOutliner.js';
 import { isPartEffectivelyActive } from '../../data/buildingParts.js';
+import { renderPersistChipHtml, renderBackupBannerHtml, bindPersistUi, formatPersistChip } from '../persistUiHelper.js';
 
 const MAX_ARENA_GROUPS = 4;   // per side, so the scene stays on screen
 
@@ -59,9 +60,10 @@ const SEG_OFF = 'flex-1 rounded bg-slate-800 py-1.5 text-xs font-semibold text-s
 const RIG_ON = 'flex-1 rounded bg-rose-500 py-1.5 text-xs font-bold text-slate-950';
 
 const CHIP = {
-  saved: { cls: 'rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300', text: 'Saved' },
+  saved: { cls: 'rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300', text: 'Saved to files' },
   dirty: { cls: 'rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300', text: 'Saving…' },
-  error: { cls: 'rounded-full border border-rose-500/50 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300', text: 'Save failed' }
+  error: { cls: 'rounded-full border border-rose-500/50 bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-300', text: 'Save failed' },
+  readOnly: { cls: 'rounded-full border border-rose-500/50 bg-rose-950/60 px-2.5 py-1 text-[11px] font-bold text-rose-300', text: 'read-only: cannot save' }
 };
 
 export const STUDIO_BUILDING_SCALE = 1;   // the Studio shows buildings at true size, so parts (in metres) match the game exactly
@@ -453,6 +455,22 @@ export class StudioApp {
     this._bindKeyboard();
     this._bindViewportPick();
     this._renderStatus();
+    this._persistUi = bindPersistUi({
+      rootContainer: this.rootContainer,
+      chipSelector: '#st-save-chip',
+      prefix: 'st',
+      defaultSavedText: 'Saved to files',
+      onRestored: (kind) => {
+        if (kind === 'restore') {
+          this._rebuildCrossLabViews?.();
+          this._refreshUnitList();
+          this._spawnStudioUnit();
+          this._toast('Restored unsaved local changes');
+        } else {
+          this._toast('Discarded unsaved local changes');
+        }
+      }
+    });
     this._renderModeHelp();
     this._updateHealthBadge();
     if (this.stateManager.notice) this._toast(this.stateManager.notice, 5000);
@@ -482,6 +500,13 @@ export class StudioApp {
   _renderStatus() {
     const chip = this.rootContainer?.querySelector('#st-save-chip');
     if (!chip) return;
+    const regStatus = dataRegistry.getPersistStatus();
+    if (regStatus.readOnly) {
+      const fmt = formatPersistChip(regStatus, 'Saved to files');
+      chip.className = fmt.cls;
+      chip.textContent = fmt.text;
+      return;
+    }
     const def = CHIP[this._saveStatus.state] || CHIP.saved;
     chip.className = def.cls;
     chip.textContent = this._saveStatus.message || def.text;
@@ -687,15 +712,17 @@ export class StudioApp {
             ${!isContextual ? `<button id="st-btn-open-units-lab" class="rounded-lg border border-emerald-400/60 bg-emerald-500/15 hover:bg-emerald-500/25 px-3 py-1 text-xs font-bold text-emerald-300 transition">⚔️ Units & Buildings Lab</button><button id="st-btn-open-heroes" class="rounded-lg border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 px-3 py-1 text-xs font-bold text-amber-300 transition">👑 Hall of Heroes</button>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
+            ${renderPersistChipHtml('st-save-chip', null, 'Saved to files')}
             <button id="st-btn-health" class="whitespace-nowrap inline-flex items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200" title="Scan data for broken references, missing events and other mistakes">Health</button>
             <button id="st-btn-portraits" class="rounded-lg border border-slate-600 bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200" title="Render portraits / icons as PNG files">Portraits</button>
-            <button id="st-btn-export-json" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 shadow" title="Download JSON with all your changes (Ctrl+S saves the draft)">${isHeroesCat ? 'Export Heroes JSON' : 'Export JSON'}</button>
+            <button id="st-btn-export-json" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 shadow" title="Download JSON with all your changes (Ctrl+S saves to data files)">${isHeroesCat ? 'Export Heroes JSON' : 'Export JSON'}</button>
             <button id="st-btn-import-json" class="rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200" title="Replace everything with an imported JSON file">Import JSON</button>
             <input id="st-import-file" type="file" accept=".json,application/json" class="hidden" />
             <button id="st-btn-reset-all" class="rounded-lg bg-rose-900 hover:bg-rose-800 px-3 py-1.5 text-xs font-bold text-white shadow" title="Throw away every change and reload defaults">Restart All</button>
             <button id="st-btn-exit" class="rounded-lg ${isContextual ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold shadow-lg' : 'bg-slate-800 hover:bg-slate-700 border border-slate-600 font-semibold text-slate-200'} px-3 py-1.5 text-xs">${exitLabel}</button>
           </div>
         </header>
+        ${renderBackupBannerHtml('st')}
 
         <div class="relative flex flex-1 min-h-0 overflow-hidden">
           <aside id="st-left-panel" class="w-72 shrink-0 border-r border-slate-800 bg-slate-900/90 p-3 overflow-y-auto flex flex-col gap-3 text-xs">

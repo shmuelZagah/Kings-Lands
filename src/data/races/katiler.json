@@ -12,7 +12,9 @@
   "units": [
     "katiler_wolf"
   ],
-  "buildings": "shared",
+  "buildings": "races/katiler/buildings.json",
+  "buildingIds": [],
+  "partialBuildingIds": [],
   "heroes": [],
   "gear": [
     "katiler_worn_tunic",
@@ -58,6 +60,7 @@
   "files": {
     "units": "races/katiler/units.json",
     "gear": "races/katiler/gear.json",
-    "animations": "races/katiler/animations.json"
+    "animations": "races/katiler/animations.json",
+    "buildings": "races/katiler/buildings.json"
   }
 }

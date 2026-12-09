@@ -179,27 +179,43 @@ describe('gear gallery', () => {
     assert.ok(!app.includes('st-gear-alone-back'));
   });
 
-  it('a captured picture survives later saves from the other labs and a registry reload', () => {
+  it('a captured picture survives later saves from the other labs and persists to the dev endpoint', async () => {
     dataRegistry.resetToDefaults();
-    const { ctx, sm } = makeCtx(['sword']);
-    const other = new StudioStateManager();            // another lab's copy of the data (stale)
-    const ub = new UnitsBuildingsStateManager();
-    ctx.unitStateManager = other;
-    ctx._viewAlone = { id: 'sword' };
-    ctx._setViewAloneUi = () => {};
-    ctx._gearCaptureDataUrl = () => png('keepme');
-    assert.equal(ctx._captureGearAlone().ok, true);
+    const posted = [];
+    dataRegistry.setDevEndpointConfig({
+      enabled: true,
+      fetchImpl: async (_url, opts) => {
+        if (opts?.method === 'POST') posted.push(JSON.parse(opts.body));
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
+    });
+    try {
+      const { ctx, sm } = makeCtx(['sword']);
+      const other = new StudioStateManager();            // another lab's copy of the data (stale)
+      const ub = new UnitsBuildingsStateManager();
+      ctx.unitStateManager = other;
+      ctx._viewAlone = { id: 'sword' };
+      ctx._setViewAloneUi = () => {};
+      ctx._gearCaptureDataUrl = () => png('keepme');
+      assert.equal(ctx._captureGearAlone().ok, true);
 
-    ub.unitsVisualsData = other.data;
-    ub.saveAll();
-    other.saveDraft();
-    sm.saveDraft();
-    assert.equal(getGearThumbnail('sword'), png('keepme'), 'other labs saving does not bring the old picture back');
-    assert.equal(other.data.prefabs.sword.thumbnailUrl, png('keepme'), 'the other lab copy was updated too');
+      ub.unitsVisualsData = other.data;
+      ub.saveAll();
+      other.saveDraft();
+      sm.saveDraft();
+      await dataRegistry.flushPersist();
 
-    dataRegistry.reloadFromStorage?.();
-    assert.equal(getGearThumbnail('sword'), png('keepme'), 'still there after reloading from browser storage');
-    dataRegistry.resetToDefaults();
+      assert.equal(getGearThumbnail('sword'), png('keepme'), 'other labs saving does not bring the old picture back');
+      assert.equal(other.data.prefabs.sword.thumbnailUrl, png('keepme'), 'the other lab copy was updated too');
+      assert.equal(
+        posted.at(-1)?.sections?.unitsVisuals?.prefabs?.sword?.thumbnailUrl,
+        png('keepme'),
+        'captured thumbnail is written to the dev data endpoint'
+      );
+    } finally {
+      dataRegistry.setDevEndpointConfig({ enabled: null, fetchImpl: null });
+      dataRegistry.resetToDefaults();
+    }
   });
 });
 

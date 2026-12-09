@@ -427,11 +427,33 @@
     "banner_house",
     "guard_tower",
     "stairs_tower",
-    "bridge_pillar"
+    "bridge_pillar",
+    "fence_segment",
+    "wall_segment",
+    "bridge_segment",
+    "wall_gate",
+    "wall_tower"
+  ],
+  "linearStructures.types": [
+    "fence",
+    "walkable_wall",
+    "stone_bridge",
+    "wall_gate",
+    "wall_tower"
   ],
   "buildingVisuals.top": [
     "version",
     "buildingActionClips",
     "animations"
-  ]
+  ],
+  "buildingVisuals.keyframes": [
+    "building_idle",
+    "building_build_construct",
+    "building_recruit_spawn",
+    "building_damage_stage_1",
+    "building_damage_stage_2",
+    "building_collapse_destroy",
+    "building_victory_cheer"
+  ],
+  "buildingVisuals.procedural": []
 }

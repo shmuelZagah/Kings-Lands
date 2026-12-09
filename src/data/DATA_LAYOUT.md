@@ -6,15 +6,16 @@ call the same registry API as before.
 
 ```
 src/data/
-  races/<race>.json            identity card: id, name, teamColors, bases[], units[], heroes[], gear[], animations[], file paths
+  races/<race>.json            identity card: id, name, teamColors, bases[], units[], heroes[], gear[], animations[], buildings, buildingIds[], partialBuildingIds[], file paths
   races/<race>/units.json      { visuals: {id: unitVisual}, stats: {id: unitStat} }   non-base units of the race
   races/<race>/gear.json       { prefabs: {...} }                                      armour / weapons of the race
   races/<race>/animations.json { keyframes, procedural }                               clips named after the race's units
+  races/<race>/buildings.json  { buildings, linearStructures, buildingVisuals, buildingSkins? } race buildings & partial pieces
   races/<race>/heroes.json     { heroes, prefabs }                                     (only races that have heroes)
   bases/<baseId>.json          ONE base character / mount (the heavy meshes)
   shared/                      engineConfig, unitsMeta (palettes, factions, rules), unitStatsMeta (formationRules),
-                               buildings, buildingVisuals, heroesMeta (spell trees...), gear + animations without a race,
-                               order.json (original key order, so UI lists keep their order)
+                               buildings, buildingVisuals, linearStructures, weaponTypes, heroesMeta (spell trees...),
+                               gear + animations without a race, order.json (original key order, so UI lists keep their order)
   dataLayout.js                splitBundle() / assembleBundle(): pure, tested, used by the build script, the app and the tests
   dataFiles.generated.js       GENERATED static imports of every file above (Vite and node load the same files)
   defaults.js                  assembles the shipped bundle: defaultUnitsVisuals, defaultUnitStats, defaultBuildingsData, ...
@@ -22,9 +23,8 @@ src/data/
 
 Rules
 * `mirukenkay` is a **base unit only**. Its bases are in `bases/`, its gear in `shared/gear.json`, it is never in `getRaceCards()`.
-* Buildings have no race today, so they are `shared/buildings.json`; race cards say `buildings: "shared"`.
-* Overrides (lab edits, drafts) are stored per entry in the registry (`unit:<id>`, `skin:<id>`...) and merged on save;
-  saving never rewrites these files. The files are the *shipped defaults*.
+* Buildings & partial buildings live either in `races/<race>/buildings.json` (`race: "<race>"`) or in `shared/buildings.json` (`race` unset or `"shared"`); `shared/buildings.json` also holds economy, categories, upgrades, and buildTraits. Partial building definitions live once in `buildings.buildings` flagged `partialOnly: true` and are referenced by id from `linearStructures.types`.
+* **Files are the single source of truth**: in Vite dev mode, `dataRegistry.js` writes changed sections directly to disk via `POST /__kings_lands/data` (no persistent browser override draft layer).
 * Never mutate big mesh arrays in place (see `dataRegistry.js`).
 
 ## Registry API for races

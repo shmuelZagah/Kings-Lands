@@ -15,7 +15,7 @@ import {
   SAVED_MAPS_LIST_STORAGE_KEY,
   hydrateMapState
 } from '../../src/tools/map_editor/mapStateManager.js';
-import { dataRegistry, DRAFT_STORAGE_KEY } from '../../src/data/dataRegistry.js';
+import { dataRegistry, CRASH_BACKUP_STORAGE_KEY } from '../../src/data/dataRegistry.js';
 import { newPart } from '../../src/data/buildingParts.js';
 import { modelProvider } from '../../src/render/modelProvider.js';
 import { ModelFactory } from '../../src/render/modelFactory.js';
@@ -200,7 +200,7 @@ test('IndexedDB v2 migration splits v1 glbBase64 entries into metadata entries a
   assert.equal(stripped.glbBase64, undefined);
 });
 
-test('localStorage persistence strips inline glbBase64 blobs in Map Editor and DataRegistry drafts', () => {
+test('localStorage persistence strips inline glbBase64 blobs in Map Editor and DataRegistry crash backups', async () => {
   const storage = makeMockStorage();
   const prevLs = globalThis.localStorage;
   globalThis.localStorage = storage;
@@ -235,8 +235,12 @@ test('localStorage persistence strips inline glbBase64 blobs in Map Editor and D
     assert.ok(parsedActive.customPropAssets[0].hash, 'Map localStorage keeps hash reference');
     assert.equal(assetMemoryManager.hasBinary(parsedActive.customPropAssets[0].hash), true, 'Binary remains cached locally in AssetMemoryManager');
 
-    // 2. DataRegistry building GLB draft in localStorage omits inline glbBase64 while validating cleanly
+    // 2. DataRegistry building GLB crash backup in localStorage omits inline glbBase64 while validating cleanly
     dataRegistry.resetToDefaults();
+    dataRegistry.setDevEndpointConfig({
+      enabled: true,
+      fetchImpl: async () => { throw new Error('endpoint down'); }
+    });
     const barracks = dataRegistry.getBuilding('barracks');
     barracks.parts = [
       newPart('model', {
@@ -246,10 +250,12 @@ test('localStorage persistence strips inline glbBase64 blobs in Map Editor and D
     ];
     const saveRes = dataRegistry.saveBuilding('barracks', barracks);
     assert.equal(saveRes.ok, true);
-    const rawDraft = storage.getItem(DRAFT_STORAGE_KEY) || '';
-    assert.equal(rawDraft.includes(sampleB64), false, 'DataRegistry localStorage draft omits inline GLB base64');
-    assert.ok(rawDraft.includes(computeBufferHash(sampleBuf)), 'DataRegistry draft stores hash metadata reference');
+    await dataRegistry.flushPersist();
+    const rawBackup = storage.getItem(CRASH_BACKUP_STORAGE_KEY) || '';
+    assert.equal(rawBackup.includes(sampleB64), false, 'DataRegistry localStorage crash backup omits inline GLB base64');
+    assert.ok(rawBackup.includes(computeBufferHash(sampleBuf)), 'DataRegistry crash backup stores hash metadata reference');
   } finally {
+    dataRegistry.setDevEndpointConfig({ enabled: null, fetchImpl: null });
     dataRegistry.resetToDefaults();
     globalThis.localStorage = prevLs;
   }

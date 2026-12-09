@@ -14,7 +14,7 @@ import { StudioStateManager } from '../studio/studioStateManager.js';
 import { MAIN_LOADOUT, HAND_SOCKETS, heldItems, loadoutsOf, asLoadout, restow, weaponTypeOf, weaponTypeDefOf, resolveWeaponTypeId } from '../studio/weaponRules.js';
 import { getEquipmentCombatBase } from '../studio/clipResolver.js';
 import { downloadBytes } from '../studio/portraitRenderer.js';
-import { listStudioBaseChoices, removeUnitAcrossLabs } from '../labSync.js';
+import { listStudioBaseChoices, removeUnitAcrossLabs, isNonCombatBaseOrMountVisual } from '../labSync.js';
 
 export function getBaseCharacterTemplates(race = null) {
   return dataRegistry.getBases(race);
@@ -482,9 +482,31 @@ export class UnitsBuildingsStateManager {
     return { ok: true, from: oldId, to: target.id, carried, movedGear, dressed };
   }
 
+  isCombatUnitEntry(unitId) {
+    if (!unitId) return false;
+    const uStat = this.unitStatsData?.units?.[unitId];
+    if (!uStat) return false;
+    const uVis = this.unitsVisualsData?.units?.[unitId];
+    if (isNonCombatBaseOrMountVisual(unitId, uVis)) return false;
+    if (/(^|_)base(_\d+)?$/.test(unitId)) return false;
+    if (uVis?.isBaseCharacter || uVis?.isBuildingEntity || uVis?.isHero) return false;
+    return true;
+  }
+
+  getCombatUnitsForRace(raceId = null) {
+    const units = this.unitStatsData?.units || {};
+    return Object.values(units).filter((u) => {
+      if (!u || !this.isCombatUnitEntry(u.id)) return false;
+      if (!raceId) return true;
+      const uRace = u.race || this.unitsVisualsData?.units?.[u.id]?.race || 'human';
+      return uRace === raceId || uRace === 'shared';
+    });
+  }
+
   createNewUnit({
     id,
     name,
+    race = null,
     baseCharId = DEFAULT_BASE_CHAR_ID,
     mountType = 'none',
     weaponR = 'none',
@@ -498,9 +520,13 @@ export class UnitsBuildingsStateManager {
 
     const bases = getBaseCharacterTemplates();
     const wantedBaseId = resolveBaseCharId(baseCharId);
+    const requestedRace = race && race !== 'shared' ? race : null;
+    const matchedWanted = bases.find((b) => b.id === wantedBaseId);
     const baseTemplateMeta =
-      bases.find((b) => b.id === wantedBaseId) ||
-      bases[0] || { id: DEFAULT_BASE_CHAR_ID, race: 'human' };
+      (requestedRace && matchedWanted && matchedWanted.race === requestedRace ? matchedWanted : null) ||
+      (requestedRace ? bases.find((b) => b.race === requestedRace) : null) ||
+      matchedWanted ||
+      bases[0] || { id: DEFAULT_BASE_CHAR_ID, race: requestedRace || 'human' };
     const baselineUnits = dataRegistry.getBaselineSnapshot().unitsVisuals;
     const baseVis =
       this.unitsVisualsData.units[baseTemplateMeta.id] ||
@@ -509,16 +535,24 @@ export class UnitsBuildingsStateManager {
 
     const newVis = deepClone(baseVis);
     newVis.displayName = name || cleanId;
-    newVis.race = baseTemplateMeta.race || 'human';
+    newVis.race = requestedRace || baseTemplateMeta.race || 'human';
     delete newVis.isBaseTemplate;
+    delete newVis.isBaseCharacter;
     delete newVis.bare;
-    newVis.equipment = {
-      torso: { prefab: `${newVis.race}_worn_tunic`, gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] },
-      leg_R: { prefab: `${newVis.race}_worn_trousers_R`, gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] },
-      leg_L: { prefab: `${newVis.race}_worn_trousers_L`, gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] },
-      foot_R: { prefab: `${newVis.race}_worn_shoes_R`, gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] },
-      foot_L: { prefab: `${newVis.race}_worn_shoes_L`, gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] }
-    };
+    const eq = {};
+    for (const [slot, suffix] of [
+      ['torso', 'worn_tunic'],
+      ['leg_R', 'worn_trousers_R'],
+      ['leg_L', 'worn_trousers_L'],
+      ['foot_R', 'worn_shoes_R'],
+      ['foot_L', 'worn_shoes_L']
+    ]) {
+      const pid = `${newVis.race}_${suffix}`;
+      if (this.unitsVisualsData.prefabs?.[pid]) {
+        eq[slot] = { prefab: pid, gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] };
+      }
+    }
+    newVis.equipment = eq;
 
     const refBaseId = GEAR_REFERENCE_BASE[newVis.race];
     if (refBaseId && refBaseId !== baseTemplateMeta.id) {
@@ -534,7 +568,7 @@ export class UnitsBuildingsStateManager {
       }
       const wtId = resolveWeaponTypeId(choice, wtData);
       if (!wtData?.types?.[wtId]) return null;
-      const firstSkin = this.getWeaponTypeSkins(wtId)[0];
+      const firstSkin = this.getWeaponTypeSkins(wtId, newVis.race)[0];
       return firstSkin
         ? { prefab: firstSkin.id, weaponType: wtId, gripOffset: [0, 0, 0], gripRotation: [0, 0, 0] }
         : { weaponType: wtId };
@@ -559,7 +593,10 @@ export class UnitsBuildingsStateManager {
     );
     const isMounted = mountType && mountType !== 'none';
 
-    const baseStat = deepClone(this.unitStatsData.units.swordsman);
+    const baseStat = deepClone(
+      this.unitStatsData.units?.swordsman ||
+      dataRegistry.getBaselineSnapshot().unitStats.units.swordsman
+    );
     const newStat = {
       ...baseStat,
       id: cleanId,
@@ -928,6 +965,7 @@ export class UnitsBuildingsStateManager {
 
   createNewBuilding({
     name = '',
+    race = null,
     footprintLength = 8,
     footprintWidth = 8
   } = {}) {
@@ -945,10 +983,12 @@ export class UnitsBuildingsStateManager {
     const len = Math.max(1, Number(footprintLength) || 8);
     const wid = Math.max(1, Number(footprintWidth) || 8);
     const radius = Math.max(1.5, Math.min(14, Math.round(Math.max(len, wid) * 0.5 * 10) / 10));
+    const cleanRace = race && race !== 'shared' ? race : null;
 
     const newBDef = {
       id: cleanId,
       name: name?.trim() || `New Building ${Object.keys(buildingsMap).length + 1}`,
+      ...(cleanRace ? { race: cleanRace } : {}),
       isCustom: true,
       // Only ask for a builder trait that still exists (it can be deleted in Weapons & Tools): a stale id would block saving.
       ...(this._existingBuildTrait('builder') ? { buildRequirements: ['builder'] } : {}),
@@ -1045,33 +1085,10 @@ export class UnitsBuildingsStateManager {
     return this.saveAll();
   }
 
-  /**
-   * A partial building's definition is stored twice in the data (the buildings map entry the lab edits, and the
-   * copy embedded in its linear-structure type). The buildings-map entry is the one every lab tab edits, so before a
-   * save it is copied into the embedded slot - otherwise edits made outside the Partial Buildings tab (Add-ons,
-   * Buildings) would be overwritten again by the stale embedded copy.
-   */
-  _syncPartialDefsFromBuildingsMap() {
-    const bMap = this.buildingsData?.buildings;
-    const types = this.linearStructuresData?.types;
-    if (!bMap || !types) return;
-    for (const st of Object.values(types)) {
-      if (!st || typeof st !== 'object') continue;
-      const isBuilding = st.kind === 'building';
-      const pid = isBuilding ? st.id : st.segmentBuildingId;
-      const def = pid ? bMap[pid] : null;
-      if (!def) continue;
-      const copy = JSON.parse(JSON.stringify(def));
-      if (isBuilding) st.buildingDef = copy;
-      else st.segmentBuildingDef = copy;
-    }
-  }
-
   saveAll() {
     if (this._isSavingAll) return { ok: true };
     this._isSavingAll = true;
     try {
-      this._syncPartialDefsFromBuildingsMap();
       const res = dataRegistry.commitWorking({
         unitStats: this.unitStatsData,
         buildings: this.buildingsData,
@@ -1184,16 +1201,18 @@ export class UnitsBuildingsStateManager {
 
   // ---- Weapon Types & Capabilities (Stage 2) ----
 
-  getWeaponTypeSkins(typeId) {
+  getWeaponTypeSkins(typeId, raceId = null) {
     const wt = this.weaponTypesData;
     const resolvedTarget = resolveWeaponTypeId(typeId, wt) || typeId;
     const prefabs = this.unitsVisualsData?.prefabs || {};
     const out = [];
     for (const [pid, pf] of Object.entries(prefabs)) {
       if (!pf || !pf.weaponType) continue;
-      if (resolveWeaponTypeId(pf.weaponType, wt) === resolvedTarget) {
-        out.push({ id: pid, def: pf });
-      }
+      if (resolveWeaponTypeId(pf.weaponType, wt) !== resolvedTarget) continue;
+      const pfRace = pf.race || null;
+      const isShared = !pfRace || pfRace === 'shared';
+      if (raceId && !isShared && pfRace !== raceId) continue;
+      out.push({ id: pid, def: pf, race: pfRace, isShared });
     }
     return out;
   }
@@ -1377,8 +1396,8 @@ export class UnitsBuildingsStateManager {
 
   // ---- Linear Structures ----
 
-  /** A brand-new partial building made from scratch: its own segment piece (never shares another's building). */
-  createLinearStructureType() {
+  /** A brand-new partial building made from scratch: its own segment piece (stored once in buildings.buildings with partialOnly: true). */
+  createLinearStructureType({ race = null } = {}) {
     if (!this.linearStructuresData) this.linearStructuresData = dataRegistry.getLinearStructures();
     const typesMap = (this.linearStructuresData.types ||= {});
     const bMap = (this.buildingsData.buildings ||= {});
@@ -1386,9 +1405,11 @@ export class UnitsBuildingsStateManager {
     while (typesMap[`partial_${n}`] || bMap[`partial_${n}`] || bMap[`partial_${n}_piece`]) n++;
     const id = `partial_${n}`;
     const segId = `${id}_piece`;
+    const cleanRace = race && race !== 'shared' ? race : null;
     const segDef = {
       id: segId,
       name: `New Partial Building ${n}`,
+      ...(cleanRace ? { race: cleanRace } : {}),
       partialOnly: true,
       isCustom: true,
       ...(this._existingBuildTrait('builder') ? { buildRequirements: ['builder'] } : {}),
@@ -1412,10 +1433,10 @@ export class UnitsBuildingsStateManager {
       id,
       label: segDef.name,
       kind: 'segment',
+      ...(cleanRace ? { race: cleanRace } : {}),
       mode: 'stretch',
       stretchToFit: false,
       segmentBuildingId: segId,
-      segmentBuildingDef: segDef,
       segmentLength: 5,
       hpScope: 'perSegment',
       anchors: { maxSpan: 25 },
@@ -1485,10 +1506,20 @@ export class UnitsBuildingsStateManager {
       };
     }
     const backup = deepClone(target);
+    const pieceId = target.kind === 'building' ? target.id : target.segmentBuildingId;
+    const bMap = this.buildingsData?.buildings || {};
+    const pieceBackup = pieceId && bMap[pieceId]?.partialOnly ? deepClone(bMap[pieceId]) : null;
     delete typesMap[typeId];
+    if (pieceBackup) {
+      const stillReferenced =
+        Object.values(typesMap).some((t) => (t.kind === 'building' ? t.id : t.segmentBuildingId) === pieceId) ||
+        Object.values(bMap).some((b) => b && (b.slots?.allowed || []).some((a) => a?.buildingId === pieceId));
+      if (!stillReferenced) delete bMap[pieceId];
+    }
     const res = this.saveAll();
     if (!res?.ok) {
       typesMap[typeId] = backup;
+      if (pieceBackup) bMap[pieceId] = pieceBackup;
       return { ok: false, error: res?.error || 'Delete rejected' };
     }
     return { ok: true };

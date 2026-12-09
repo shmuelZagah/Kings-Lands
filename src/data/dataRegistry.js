@@ -1,31 +1,41 @@
 /**
  * Kings Lands — Single Game Data Registry (src/data/dataRegistry.js)
  *
- * The ONLY module that reads/writes game data and persists user overrides in localStorage:
+ * The ONLY module that reads/writes game data across labs and runtime:
  *   - units (assembled from src/data/races/** + bases/** + shared/**, see src/data/DATA_LAYOUT.md)
  *   - bases (derived dynamically from units data — no hardcoded template lists)
  *   - gear / prefabs (units + heroes prefabs)
  *   - animations (units, buildings, heroes keyframes & procedural clips)
  *   - skins (unit faction/look skins & imported building skins)
  *   - races / factions
- *   - buildings (src/data/shared/buildings.json + buildingVisuals.json)
+ *   - buildings (src/data/shared/buildings.json + buildingVisuals.json + src/data/races/<race>/buildings.json)
  *   - heroes (src/data/races/<race>/heroes.json + shared/heroesMeta.json)
+ *
+ * Shipped data files under src/data/ are the single source of truth.
+ * In dev mode (`vite`), edits commit synchronously in memory and asynchronously persist changed sections
+ * via POST /__kings_lands/data. If an endpoint write fails, a compact crash backup is written to
+ * localStorage (`kings_lands_unsaved_backup_v1`) and exposed for explicit Restore / Discard (never applied silently).
+ * In production / read-only builds, edits remain in memory only and labs display "read-only: cannot save".
  *
  * Every getter returns deep-cloned data (never a mutable shared object).
  * Every save / transaction runs full cross-reference & structural validation (`validateRegistryState`)
  * and rejects invalid references with a clear error message before committing.
- * localStorage (`kings_lands_data_registry_draft_v1`) stores compact overrides-only by id with
- * file version stamps, migrating all legacy draft keys automatically without dropping user work.
  */
 
-import { legacyAbilitiesFromDef, LEGACY_ABILITY_KEYS, normalizeCategories } from './buildingRules.js';
+import { LEGACY_ABILITY_KEYS, normalizeCategories } from './buildingRules.js';
 import { normalizeUpgrades } from './upgradeRules.js';
 import { dataHash } from './dataHash.js';
-import { defaultUnitsVisuals } from './defaults.js';
-import { defaultUnitStats } from './defaults.js';
-import { defaultBuildingsData } from './defaults.js';
-import { defaultBuildingVisuals } from './defaults.js';
-import { defaultHeroesData, defaultEngineConfig, defaultWeaponTypes, defaultLinearStructures } from './defaults.js';
+import {
+  defaultUnitsVisuals,
+  defaultUnitStats,
+  defaultBuildingsData,
+  defaultBuildingVisuals,
+  defaultBuildingSkins,
+  defaultHeroesData,
+  defaultEngineConfig,
+  defaultWeaponTypes,
+  defaultLinearStructures
+} from './defaults.js';
 import { normalizeAccessPoints, normalizeLinearStructuresData, findBuildingUsages, projectPartialBuildingsIntoBuildingsMap } from './linearStructureRules.js';
 import { normalizeIdList, normalizeBuildTraits, normalizeSlotSet } from './slotRules.js';
 import { sanitizeUnitsData, registerDefaultUnitsVisuals } from '../tools/studio/clipEditing.js';
@@ -42,9 +52,12 @@ import { attachSkinnedBases } from './skinnedBase.js';
 
 registerDefaultUnitsVisuals(defaultUnitsVisuals);
 
-export const DRAFT_STORAGE_KEY = 'kings_lands_data_registry_draft_v1';
+export const DEV_DATA_ENDPOINT = '/__kings_lands/data';
+export const CRASH_BACKUP_STORAGE_KEY = 'kings_lands_unsaved_backup_v1';
+export const LEGACY_DRAFT_STORAGE_KEY = 'kings_lands_data_registry_draft_v1';
 
 export const LEGACY_STORAGE_KEYS = Object.freeze({
+  DRAFT_V1: LEGACY_DRAFT_STORAGE_KEY,
   STUDIO_DRAFT_V3: 'kings_lands_studio_draft_v3',
   STUDIO_DRAFT_V1: 'kings_lands_studio_draft',
   UNIT_STATS: 'kings_lands_unit_stats_v2',
@@ -72,14 +85,6 @@ export function resolveBaseCharId(id, fallback = DEFAULT_BASE_CHAR_ID) {
   return LEGACY_BASE_ALIASES[id] || id;
 }
 
-function hashString(str) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16);
-}
 
 /**
  * Fast deep clone for game data. Large mesh arrays (vertices / faces / indices / colors / normals / uvs with >= 32
@@ -147,98 +152,6 @@ function hasMeshShape(node) {
   return false;
 }
 
-const _hashCache = new WeakMap();
-
-export function computeManagedHashes(shipped) {
-  if (!shipped?.units) return {};
-  let out = _hashCache.get(shipped.units);
-  if (!out) {
-    out = {};
-    for (const id of MANAGED_BASE_IDS) {
-      if (shipped.units[id]) out[id] = hashString(JSON.stringify(shipped.units[id]));
-    }
-    _hashCache.set(shipped.units, out);
-  }
-  return out;
-}
-
-function isStaleManaged(id, cur, shipped, recorded) {
-  const sh = shipped.units[id];
-  if (!sh || !cur) return false;
-  const shHash = computeManagedHashes(shipped)[id];
-  if (recorded && recorded[id]) return recorded[id] !== shHash;
-  if (id === 'human_base_2' || id === 'mirukenkay_base_2') return true;
-  return hasMeshShape(cur) && !hasMeshShape(sh);
-}
-
-export function migrateDraftData(data, shipped, recorded = null) {
-  const notes = [];
-  if (!data || !data.units || !shipped?.units) return notes;
-
-  if (data.units.human_base && !shipped.units.human_base) {
-    const cur1 = data.units.human_base_1;
-    if (!cur1 || isStaleManaged('human_base_1', cur1, shipped, recorded)) {
-      data.units.human_base_1 = { ...data.units.human_base, id: 'human_base_1' };
-      if (
-        shipped.units.human_base_1?.displayName &&
-        /^human base( character)?$/i.test(String(data.units.human_base.displayName || ''))
-      ) {
-        data.units.human_base_1.displayName = shipped.units.human_base_1.displayName;
-      }
-      notes.push('human_base → human_base_1');
-    }
-    delete data.units.human_base;
-  }
-  for (const id of RETIRED_UNIT_IDS) {
-    if (data.units[id] && !shipped.units[id]) {
-      delete data.units[id];
-      notes.push(`removed ${id}`);
-    }
-  }
-  if (data.prefabs) {
-    let n = 0;
-    for (const id of Object.keys(data.prefabs)) {
-      if (RETIRED_PREFAB_RE.test(id) && !shipped.prefabs?.[id]) {
-        delete data.prefabs[id];
-        n++;
-      }
-    }
-    if (n) notes.push(`removed ${n} retired prefab(s)`);
-  }
-
-  for (const id of MANAGED_BASE_IDS) {
-    const sh = shipped.units[id];
-    if (!sh) continue;
-    const cur = data.units[id];
-    if (!cur || isStaleManaged(id, cur, shipped, recorded)) {
-      data.units[id] = deepClone(sh);
-      notes.push(`${id} refreshed`);
-    }
-  }
-  return notes;
-}
-
-export function pruneDraftForRuntime(draft, shipped, recorded = null) {
-  const units = {};
-  const prefabs = {};
-  if (!draft) return { units, prefabs };
-  for (const [id, u] of Object.entries(draft.units || {})) {
-    if (!shipped?.units) {
-      units[id] = u;
-      continue;
-    }
-    if (id === 'human_base' && !shipped.units.human_base) continue;
-    if (RETIRED_UNIT_IDS.includes(id) && !shipped.units[id]) continue;
-    if (MANAGED_BASE_IDS.includes(id) && isStaleManaged(id, u, shipped, recorded)) continue;
-    units[id] = u;
-  }
-  for (const [id, p] of Object.entries(draft.prefabs || {})) {
-    if (RETIRED_PREFAB_RE.test(id) && !shipped?.prefabs?.[id]) continue;
-    prefabs[id] = p;
-  }
-  return { units, prefabs };
-}
-
 // ------------------------------------------------------------------ Immutable Shipped Baselines (captured once at module load)
 
 const BASELINE_UNITS_VISUALS = deepClone(defaultUnitsVisuals);
@@ -249,7 +162,7 @@ const BASELINE_UNIT_STATS = deepClone(defaultUnitStats);
 const BASELINE_BUILDINGS = deepClone(defaultBuildingsData);
 const BASELINE_BUILDING_VISUALS = deepClone(defaultBuildingVisuals);
 const BASELINE_HEROES = deepClone(defaultHeroesData);
-const BASELINE_BUILDING_SKINS = deepClone(BASELINE_UNITS_VISUALS.buildingSkins || {});
+const BASELINE_BUILDING_SKINS = deepClone(defaultBuildingSkins || BASELINE_UNITS_VISUALS.buildingSkins || {});
 const BASELINE_WEAPON_TYPES = deepClone(defaultWeaponTypes);
 const BASELINE_LINEAR_STRUCTURES = normalizeLinearStructuresData(deepClone(defaultLinearStructures));
 
@@ -272,7 +185,6 @@ const LEGACY_SPELL_ID_ALIASES = Object.freeze({
 });
 
 const normalizeSpellId = (spellId) => (spellId ? LEGACY_SPELL_ID_ALIASES[spellId] || spellId : null);
-const r4 = (n) => Math.round(Number(n) * 10000) / 10000;
 
 const LEGACY_BUILDING_TOWER_KEYS = [
   'hasBuiltInTurret',
@@ -288,25 +200,18 @@ const LEGACY_BUILDING_TOWER_KEYS = [
   'watchtowerZ',
   'hasWatchtowerSupport'
 ];
-normalizeAndSyncBundle(
-  {
-    unitsVisuals: BASELINE_UNITS_VISUALS,
-    unitStats: BASELINE_UNIT_STATS,
-    buildings: BASELINE_BUILDINGS,
-    buildingVisuals: BASELINE_BUILDING_VISUALS,
-    buildingSkins: BASELINE_BUILDING_SKINS,
-    heroes: BASELINE_HEROES,
-    weaponTypes: BASELINE_WEAPON_TYPES,
-    linearStructures: BASELINE_LINEAR_STRUCTURES
-  },
-  { syncUnitVisualFromStats: true }
-);
+const BASELINE_BUNDLE = {
+  unitsVisuals: BASELINE_UNITS_VISUALS,
+  unitStats: BASELINE_UNIT_STATS,
+  buildings: BASELINE_BUILDINGS,
+  buildingVisuals: BASELINE_BUILDING_VISUALS,
+  buildingSkins: BASELINE_BUILDING_SKINS,
+  heroes: BASELINE_HEROES,
+  weaponTypes: BASELINE_WEAPON_TYPES,
+  linearStructures: BASELINE_LINEAR_STRUCTURES
+};
 
-const MANAGED_HIER_STR = Object.fromEntries(
-  MANAGED_BASE_IDS
-    .filter((id) => BASELINE_UNITS_VISUALS.units?.[id]?.hierarchy)
-    .map((id) => [id, JSON.stringify(BASELINE_UNITS_VISUALS.units[id].hierarchy)])
-);
+normalizeAndSyncBundle(BASELINE_BUNDLE, { syncUnitVisualFromStats: true });
 
 // ------------------------------------------------------------------ Normalization & Cross-Sync Helpers
 
@@ -366,19 +271,6 @@ function sanitizeHeroParameters(h) {
 function hasLegacyTowerConfig(bDef) {
   if (!bDef || typeof bDef !== 'object') return false;
   return Boolean(bDef.hasBuiltInTurret) || (bDef.hasWatchtowerSupport !== false && (bDef.watchtowerLevel | 0) > 0);
-}
-
-function migrateLegacyBuildingOverride(mergedDef, overrideRaw, legacySharedWt = null) {
-  if (!mergedDef || typeof mergedDef !== 'object') return mergedDef;
-  if (!Array.isArray(overrideRaw?.parts) && hasLegacyTowerConfig(overrideRaw)) {
-    mergedDef.parts = legacyPartsFromDef({ ...mergedDef, ...overrideRaw }, legacySharedWt);
-  }
-  // old flat aura fields (auraRadiusMeters, healPerTick ...) -> abilities
-  if (overrideRaw && !Array.isArray(overrideRaw.abilities)) {
-    const ab = legacyAbilitiesFromDef(overrideRaw);
-    if (ab) mergedDef.abilities = ab;
-  }
-  return mergedDef;
 }
 
 function cleanLegacyBuildingFields(buildingsObj) {
@@ -552,646 +444,96 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
 
 // ------------------------------------------------------------------ Sync live shipped module exports (keeps untouched `src/sim/` working)
 
-// ------------------------------------------------------------------ Diff & Compact Overrides Serialization
+// ------------------------------------------------------------------ Dev Endpoint Saving & Crash Backup (Files = Source of Truth)
 
-function computeMapDiff(currentMap = {}, baselineMap = {}) {
-  const modified = {};
-  const deleted = [];
-  for (const [id, val] of Object.entries(currentMap)) {
-    if (!stableEqual(val, baselineMap[id])) {
-      modified[id] = deepClone(val);
-    }
-  }
-  for (const id of Object.keys(baselineMap)) {
-    if (!(id in currentMap)) {
-      deleted.push(id);
-    }
-  }
-  return { modified, deleted };
-}
-
-function compactBuildingSkins(skins = {}) {
-  const compact = {};
-  for (const [bid, e] of Object.entries(skins || {})) {
-    if (!e || typeof e !== 'object') continue;
-    const itemEntries = Object.entries(e.items || {});
-    if (!itemEntries.length && (!e.active || e.active === 'default')) continue;
-    const items = {};
-    for (const [sid, it] of itemEntries) {
-      if (!it?.mesh) continue;
-      items[sid] = {
-        ...it,
-        mesh: {
-          vertices: (it.mesh.vertices || []).map((v) => [r4(v[0]), r4(v[1]), r4(v[2])]),
-          faces: it.mesh.faces,
-          colors: it.mesh.colors
-        }
-      };
-    }
-    compact[bid] = { active: e.active || 'default', items };
-  }
-  return compact;
-}
-
-function buildOverridesPayload(bundle) {
-  const overrides = {};
-
-  // 1. unitsVisuals overrides
-  const uv = bundle.unitsVisuals;
-  const buv = BASELINE_UNITS_VISUALS;
-  const uvOv = {};
-
-  const unitsDiff = computeMapDiff(uv.units, buv.units);
-  const compactUnits = {};
-  const sharedHierarchies = {};
-  const omittedUnits = [];
-
-  for (const uid of MANAGED_BASE_IDS) {
-    if (uv.units[uid] && stableEqual(uv.units[uid], buv.units[uid])) {
-      omittedUnits.push(uid);
-    }
-  }
-
-  for (const [uid, udef] of Object.entries(unitsDiff.modified)) {
-    if (
-      udef?.hierarchy &&
-      MANAGED_HIER_STR.human_base_2 &&
-      JSON.stringify(udef.hierarchy) === MANAGED_HIER_STR.human_base_2
-    ) {
-      const { hierarchy: _omitted, ...rest } = udef;
-      compactUnits[uid] = rest;
-      sharedHierarchies[uid] = 'human_base_2';
-    } else {
-      compactUnits[uid] = udef;
-    }
-  }
-  if (Object.keys(compactUnits).length) uvOv.units = compactUnits;
-  if (unitsDiff.deleted.length) uvOv.deletedUnits = unitsDiff.deleted;
-  if (Object.keys(sharedHierarchies).length) uvOv.sharedHierarchies = sharedHierarchies;
-  if (omittedUnits.length) uvOv.omittedUnits = omittedUnits;
-
-  const prefabsDiff = computeMapDiff(uv.prefabs, buv.prefabs);
-  if (Object.keys(prefabsDiff.modified).length) uvOv.prefabs = prefabsDiff.modified;
-  if (prefabsDiff.deleted.length) uvOv.deletedPrefabs = prefabsDiff.deleted;
-
-  const factionsDiff = computeMapDiff(uv.factions, buv.factions);
-  if (Object.keys(factionsDiff.modified).length) uvOv.factions = factionsDiff.modified;
-  if (factionsDiff.deleted.length) uvOv.deletedFactions = factionsDiff.deleted;
-
-  if (!stableEqual(uv.teamPalettes, buv.teamPalettes)) uvOv.teamPalettes = deepClone(uv.teamPalettes);
-  if (!stableEqual(uv.arrowConfig, buv.arrowConfig)) uvOv.arrowConfig = deepClone(uv.arrowConfig);
-  if (!stableEqual(uv.actionRules, buv.actionRules)) uvOv.actionRules = deepClone(uv.actionRules);
-
-  const kfDiff = computeMapDiff(uv.animations?.keyframes, buv.animations?.keyframes);
-  const procDiff = computeMapDiff(uv.animations?.procedural, buv.animations?.procedural);
-  if (
-    Object.keys(kfDiff.modified).length ||
-    kfDiff.deleted.length ||
-    Object.keys(procDiff.modified).length ||
-    procDiff.deleted.length
-  ) {
-    uvOv.animations = {};
-    if (Object.keys(kfDiff.modified).length) uvOv.animations.keyframes = kfDiff.modified;
-    if (kfDiff.deleted.length) uvOv.animations.deletedKeyframes = kfDiff.deleted;
-    if (Object.keys(procDiff.modified).length) uvOv.animations.procedural = procDiff.modified;
-    if (procDiff.deleted.length) uvOv.animations.deletedProcedural = procDiff.deleted;
-  }
-  if (Object.keys(uvOv).length) overrides.unitsVisuals = uvOv;
-
-  // 2. unitStats overrides
-  const us = bundle.unitStats;
-  const bus = BASELINE_UNIT_STATS;
-  const usOv = {};
-  const statsDiff = computeMapDiff(us.units, bus.units);
-  if (Object.keys(statsDiff.modified).length) usOv.units = statsDiff.modified;
-  if (statsDiff.deleted.length) usOv.deletedUnits = statsDiff.deleted;
-  if (Array.isArray(us._deletedUnits) && us._deletedUnits.length) {
-    usOv._deletedUnits = deepClone(us._deletedUnits);
-  }
-  if (!stableEqual(us.formationRules, bus.formationRules)) {
-    usOv.formationRules = deepClone(us.formationRules);
-  }
-  if (Array.isArray(us.customPlaceholderIcons) && us.customPlaceholderIcons.length) {
-    usOv.customPlaceholderIcons = deepClone(us.customPlaceholderIcons);
-  }
-  if (Object.keys(usOv).length) overrides.unitStats = usOv;
-
-  // 3. buildings overrides
-  const bld = bundle.buildings;
-  const bbld = BASELINE_BUILDINGS;
-  const bOv = {};
-  const bDiff = computeMapDiff(bld.buildings, bbld.buildings);
-  if (Object.keys(bDiff.modified).length) bOv.buildings = bDiff.modified;
-  if (bDiff.deleted.length) bOv.deletedBuildings = bDiff.deleted;
-  if (!stableEqual(bld.economy, bbld.economy)) bOv.economy = deepClone(bld.economy);
-  if (!stableEqual(bld.buildingCategories || [], bbld.buildingCategories || [])) bOv.buildingCategories = deepClone(bld.buildingCategories || []);
-  if (!stableEqual(bld.upgrades || [], bbld.upgrades || [])) bOv.upgrades = deepClone(bld.upgrades || []);
-  if (!stableEqual(bld.buildTraits || [], bbld.buildTraits || [])) bOv.buildTraits = deepClone(bld.buildTraits || []);
-  if (Object.keys(bOv).length) overrides.buildings = bOv;
-
-  // 4. buildingVisuals overrides
-  const bv = bundle.buildingVisuals;
-  const bbv = BASELINE_BUILDING_VISUALS;
-  const bvKfDiff = computeMapDiff(bv.animations?.keyframes, bbv.animations?.keyframes);
-  const bvProcDiff = computeMapDiff(bv.animations?.procedural, bbv.animations?.procedural);
-  if (
-    Object.keys(bvKfDiff.modified).length ||
-    bvKfDiff.deleted.length ||
-    Object.keys(bvProcDiff.modified).length ||
-    bvProcDiff.deleted.length
-  ) {
-    overrides.buildingVisuals = { animations: {} };
-    if (Object.keys(bvKfDiff.modified).length) overrides.buildingVisuals.animations.keyframes = bvKfDiff.modified;
-    if (bvKfDiff.deleted.length) overrides.buildingVisuals.animations.deletedKeyframes = bvKfDiff.deleted;
-    if (Object.keys(bvProcDiff.modified).length) overrides.buildingVisuals.animations.procedural = bvProcDiff.modified;
-    if (bvProcDiff.deleted.length) overrides.buildingVisuals.animations.deletedProcedural = bvProcDiff.deleted;
-  }
-
-  // 5. buildingSkins overrides
-  const compactedSkins = compactBuildingSkins(bundle.buildingSkins);
-  if (!stableEqual(compactedSkins, BASELINE_BUILDING_SKINS)) {
-    overrides.buildingSkins = compactedSkins;
-  }
-
-  // 6. heroes overrides
-  const h = bundle.heroes;
-  const bh = BASELINE_HEROES;
-  const hOv = {};
-  const hDiff = computeMapDiff(h.heroes, bh.heroes);
-  if (Object.keys(hDiff.modified).length) hOv.heroes = hDiff.modified;
-  if (hDiff.deleted.length) hOv.deletedHeroes = hDiff.deleted;
-  const hpDiff = computeMapDiff(h.prefabs, bh.prefabs);
-  if (Object.keys(hpDiff.modified).length) hOv.prefabs = hpDiff.modified;
-  if (hpDiff.deleted.length) hOv.deletedPrefabs = hpDiff.deleted;
-  const hKfDiff = computeMapDiff(h.animations?.keyframes, bh.animations?.keyframes);
-  const hProcDiff = computeMapDiff(h.animations?.procedural, bh.animations?.procedural);
-  if (
-    Object.keys(hKfDiff.modified).length ||
-    hKfDiff.deleted.length ||
-    Object.keys(hProcDiff.modified).length ||
-    hProcDiff.deleted.length
-  ) {
-    hOv.animations = {};
-    if (Object.keys(hKfDiff.modified).length) hOv.animations.keyframes = hKfDiff.modified;
-    if (hKfDiff.deleted.length) hOv.animations.deletedKeyframes = hKfDiff.deleted;
-    if (Object.keys(hProcDiff.modified).length) hOv.animations.procedural = hProcDiff.modified;
-    if (hProcDiff.deleted.length) hOv.animations.deletedProcedural = hProcDiff.deleted;
-  }
-  if (!stableEqual(h.spellTrees, bh.spellTrees)) hOv.spellTrees = deepClone(h.spellTrees);
-  if (!stableEqual(h.hybridSpells, bh.hybridSpells)) hOv.hybridSpells = deepClone(h.hybridSpells);
-  if (Object.keys(hOv).length) overrides.heroes = hOv;
-
-  // 7. weaponTypes overrides
-  const wt = bundle.weaponTypes;
-  const bwt = BASELINE_WEAPON_TYPES;
-  if (wt && !stableEqual(wt, bwt)) {
-    const wtOv = {};
-    const wtDiff = computeMapDiff(wt.types, bwt.types);
-    if (Object.keys(wtDiff.modified).length) wtOv.types = wtDiff.modified;
-    if (wtDiff.deleted.length) wtOv.deletedTypes = wtDiff.deleted;
-    if (!stableEqual(wt.aliases, bwt.aliases)) wtOv.aliases = deepClone(wt.aliases);
-    if (!stableEqual(wt.rules, bwt.rules)) wtOv.rules = deepClone(wt.rules);
-    if (!stableEqual(wt.fallbacks, bwt.fallbacks)) wtOv.fallbacks = deepClone(wt.fallbacks);
-    if (!stableEqual(wt.capabilities, bwt.capabilities)) wtOv.capabilities = deepClone(wt.capabilities);
-    if (Object.keys(wtOv).length) overrides.weaponTypes = wtOv;
-  }
-
-  // 8. linearStructures overrides
-  const ls = bundle.linearStructures;
-  const bls = BASELINE_LINEAR_STRUCTURES;
-  if (ls && !stableEqual(ls, bls)) {
-    const lsOv = {};
-    const lsDiff = computeMapDiff(ls.types, bls.types);
-    if (Object.keys(lsDiff.modified).length) lsOv.types = lsDiff.modified;
-    if (lsDiff.deleted.length) lsOv.deletedTypes = lsDiff.deleted;
-    if (ls.version !== bls.version) lsOv.version = ls.version;
-    if (Object.keys(lsOv).length) overrides.linearStructures = lsOv;
-  }
-
-  return {
-    v: 1,
-    fileVersions: { ...FILE_VERSIONS },
-    managedHashes: computeManagedHashes(BASELINE_UNITS_VISUALS),
-    savedAt: Date.now(),
-    overrides
-  };
-}
-
-function hydrateBundleFromOverrides(pack) {
-  const bundle = {
-    unitsVisuals: deepClone(BASELINE_UNITS_VISUALS),
-    unitStats: deepClone(BASELINE_UNIT_STATS),
-    buildings: deepClone(BASELINE_BUILDINGS),
-    buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
-    buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
-    heroes: deepClone(BASELINE_HEROES),
-    weaponTypes: deepClone(BASELINE_WEAPON_TYPES),
-    linearStructures: deepClone(BASELINE_LINEAR_STRUCTURES)
-  };
-  const ov = pack?.overrides;
-  if (!ov || typeof ov !== 'object') return bundle;
-
-  // 1. unitsVisuals
-  const uvOv = ov.unitsVisuals;
-  if (uvOv) {
-    for (const delId of uvOv.deletedUnits || []) delete bundle.unitsVisuals.units[delId];
-    for (const [uid, udef] of Object.entries(uvOv.units || {})) {
-      const cloned = deepClone(udef);
-      const sharedBaseId = uvOv.sharedHierarchies?.[uid];
-      if (!cloned.hierarchy && sharedBaseId && bundle.unitsVisuals.units[sharedBaseId]?.hierarchy) {
-        cloned.hierarchy = deepClone(bundle.unitsVisuals.units[sharedBaseId].hierarchy);
-      }
-      bundle.unitsVisuals.units[uid] = cloned;
-    }
-    for (const delPid of uvOv.deletedPrefabs || []) delete bundle.unitsVisuals.prefabs[delPid];
-    for (const [pid, pdef] of Object.entries(uvOv.prefabs || {})) {
-      bundle.unitsVisuals.prefabs[pid] = deepClone(pdef);
-    }
-    for (const delFid of uvOv.deletedFactions || []) delete bundle.unitsVisuals.factions[delFid];
-    for (const [fid, fdef] of Object.entries(uvOv.factions || {})) {
-      bundle.unitsVisuals.factions[fid] = deepClone(fdef);
-    }
-    if (uvOv.teamPalettes) bundle.unitsVisuals.teamPalettes = deepClone(uvOv.teamPalettes);
-    if (uvOv.arrowConfig) bundle.unitsVisuals.arrowConfig = deepClone(uvOv.arrowConfig);
-    if (uvOv.actionRules) bundle.unitsVisuals.actionRules = deepClone(uvOv.actionRules);
-    if (uvOv.animations) {
-      for (const dk of uvOv.animations.deletedKeyframes || []) delete bundle.unitsVisuals.animations.keyframes[dk];
-      for (const [k, v] of Object.entries(uvOv.animations.keyframes || {})) {
-        bundle.unitsVisuals.animations.keyframes[k] = deepClone(v);
-      }
-      for (const dp of uvOv.animations.deletedProcedural || []) delete bundle.unitsVisuals.animations.procedural[dp];
-      for (const [k, v] of Object.entries(uvOv.animations.procedural || {})) {
-        bundle.unitsVisuals.animations.procedural[k] = deepClone(v);
-      }
-    }
-  }
-
-  // 2. unitStats
-  const usOv = ov.unitStats;
-  if (usOv) {
-    for (const delId of usOv.deletedUnits || []) delete bundle.unitStats.units[delId];
-    if (Array.isArray(usOv._deletedUnits)) bundle.unitStats._deletedUnits = deepClone(usOv._deletedUnits);
-    for (const [uid, sdef] of Object.entries(usOv.units || {})) {
-      bundle.unitStats.units[uid] = { ...(bundle.unitStats.units[uid] || {}), ...deepClone(sdef) };
-    }
-    if (usOv.formationRules) bundle.unitStats.formationRules = deepClone(usOv.formationRules);
-    if (Array.isArray(usOv.customPlaceholderIcons)) {
-      bundle.unitStats.customPlaceholderIcons = deepClone(usOv.customPlaceholderIcons);
-    }
-  }
-
-  // 3. buildings
-  const bOv = ov.buildings;
-  if (bOv) {
-    const legacySharedWt = bOv.sharedBuildingWatchtower || null;
-    for (const delId of bOv.deletedBuildings || []) delete bundle.buildings.buildings[delId];
-    for (const [bid, bdef] of Object.entries(bOv.buildings || {})) {
-      const migrated = migrateLegacyBuildingOverride(
-        { ...(bundle.buildings.buildings[bid] || {}), ...deepClone(bdef) },
-        bdef,
-        legacySharedWt
-      );
-      bundle.buildings.buildings[bid] = migrated;
-    }
-    if (bOv.economy) bundle.buildings.economy = deepClone(bOv.economy);
-    if (Array.isArray(bOv.buildingCategories)) bundle.buildings.buildingCategories = deepClone(bOv.buildingCategories);
-    if (Array.isArray(bOv.upgrades)) bundle.buildings.upgrades = deepClone(bOv.upgrades);
-    if (Array.isArray(bOv.buildTraits)) bundle.buildings.buildTraits = deepClone(bOv.buildTraits);
-  }
-  cleanLegacyBuildingFields(bundle.buildings);
-
-  // 4. buildingVisuals
-  const bvOv = ov.buildingVisuals;
-  if (bvOv?.animations) {
-    for (const dk of bvOv.animations.deletedKeyframes || []) delete bundle.buildingVisuals.animations.keyframes[dk];
-    for (const [k, v] of Object.entries(bvOv.animations.keyframes || {})) {
-      bundle.buildingVisuals.animations.keyframes[k] = deepClone(v);
-    }
-    for (const dp of bvOv.animations.deletedProcedural || []) delete bundle.buildingVisuals.animations.procedural[dp];
-    for (const [k, v] of Object.entries(bvOv.animations.procedural || {})) {
-      bundle.buildingVisuals.animations.procedural[k] = deepClone(v);
-    }
-  }
-
-  // 5. buildingSkins
-  if (ov.buildingSkins && typeof ov.buildingSkins === 'object') {
-    bundle.buildingSkins = deepClone(ov.buildingSkins);
-  }
-
-  // 6. heroes
-  const hOv = ov.heroes;
-  if (hOv) {
-    for (const delId of hOv.deletedHeroes || []) delete bundle.heroes.heroes[delId];
-    for (const [hid, hdef] of Object.entries(hOv.heroes || {})) {
-      bundle.heroes.heroes[hid] = { ...(bundle.heroes.heroes[hid] || {}), ...deepClone(hdef) };
-    }
-    for (const delPid of hOv.deletedPrefabs || []) delete bundle.heroes.prefabs[delPid];
-    for (const [pid, pdef] of Object.entries(hOv.prefabs || {})) {
-      bundle.heroes.prefabs[pid] = deepClone(pdef);
-    }
-    if (hOv.animations) {
-      for (const dk of hOv.animations.deletedKeyframes || []) delete bundle.heroes.animations.keyframes[dk];
-      for (const [k, v] of Object.entries(hOv.animations.keyframes || {})) {
-        bundle.heroes.animations.keyframes[k] = deepClone(v);
-      }
-      for (const dp of hOv.animations.deletedProcedural || []) delete bundle.heroes.animations.procedural[dp];
-      for (const [k, v] of Object.entries(hOv.animations.procedural || {})) {
-        bundle.heroes.animations.procedural[k] = deepClone(v);
-      }
-    }
-    if (hOv.spellTrees) bundle.heroes.spellTrees = deepClone(hOv.spellTrees);
-    if (hOv.hybridSpells) bundle.heroes.hybridSpells = deepClone(hOv.hybridSpells);
-  }
-
-  // 7. weaponTypes
-  const wtOv = ov.weaponTypes;
-  if (wtOv && typeof wtOv === 'object') {
-    for (const delId of wtOv.deletedTypes || []) delete bundle.weaponTypes.types[delId];
-    for (const [tid, tdef] of Object.entries(wtOv.types || {})) {
-      bundle.weaponTypes.types[tid] = deepClone(tdef);
-    }
-    if (wtOv.aliases) bundle.weaponTypes.aliases = deepClone(wtOv.aliases);
-    if (wtOv.rules) bundle.weaponTypes.rules = deepClone(wtOv.rules);
-    if (wtOv.fallbacks) bundle.weaponTypes.fallbacks = deepClone(wtOv.fallbacks);
-    if (wtOv.capabilities) bundle.weaponTypes.capabilities = deepClone(wtOv.capabilities);
-  }
-
-  // 8. linearStructures
-  const lsOv = ov.linearStructures;
-  if (lsOv && typeof lsOv === 'object') {
-    for (const delId of lsOv.deletedTypes || []) delete bundle.linearStructures.types[delId];
-    for (const [lid, ldef] of Object.entries(lsOv.types || {})) {
-      bundle.linearStructures.types[lid] = deepClone(ldef);
-    }
-    if (lsOv.version !== undefined) bundle.linearStructures.version = lsOv.version;
-  }
-
-  return bundle;
-}
-
-// ------------------------------------------------------------------ Legacy Storage Migration (from the 6+ legacy keys)
-
-function loadFromLegacyStorageKeys() {
-  const storage = globalThis.localStorage;
-  if (!storage) return null;
-
-  let anyFound = false;
-  const notes = [];
-  const bundle = {
-    unitsVisuals: deepClone(BASELINE_UNITS_VISUALS),
-    unitStats: deepClone(BASELINE_UNIT_STATS),
-    buildings: deepClone(BASELINE_BUILDINGS),
-    buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
-    buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
-    heroes: deepClone(BASELINE_HEROES),
-    weaponTypes: deepClone(BASELINE_WEAPON_TYPES),
-    linearStructures: deepClone(BASELINE_LINEAR_STRUCTURES)
-  };
-
-  // A. Studio draft (`kings_lands_studio_draft_v3` or legacy `kings_lands_studio_draft`)
-  try {
-    const rawV3 = storage.getItem(LEGACY_STORAGE_KEYS.STUDIO_DRAFT_V3);
-    const rawV1 = !rawV3 ? storage.getItem(LEGACY_STORAGE_KEYS.STUDIO_DRAFT_V1) : null;
-    if (rawV3) {
-      const pack = JSON.parse(rawV3);
-      const draft = pack?.data || pack;
-      if (draft && draft.units && draft.animations) {
-        anyFound = true;
-        if (Array.isArray(pack?.omittedUnits)) {
-          for (const uid of pack.omittedUnits) {
-            if (!draft.units[uid] && BASELINE_UNITS_VISUALS.units?.[uid]) {
-              draft.units[uid] = deepClone(BASELINE_UNITS_VISUALS.units[uid]);
-            }
-          }
-        }
-        if (pack?.sharedHierarchies && typeof pack.sharedHierarchies === 'object') {
-          for (const [uid, baseId] of Object.entries(pack.sharedHierarchies)) {
-            if (draft.units[uid] && !draft.units[uid].hierarchy && BASELINE_UNITS_VISUALS.units?.[baseId]?.hierarchy) {
-              draft.units[uid].hierarchy = deepClone(BASELINE_UNITS_VISUALS.units[baseId].hierarchy);
-            }
-          }
-        }
-        const mNotes = migrateDraftData(draft, BASELINE_UNITS_VISUALS, pack?.managedHashes || null);
-        if (mNotes.length) notes.push(...mNotes);
-
-        // Merge baseline missing items cleanly while keeping author overrides
-        for (const [k, v] of Object.entries(BASELINE_UNITS_VISUALS.factions || {})) {
-          if (!(k in (draft.factions || {}))) (draft.factions = draft.factions || {})[k] = deepClone(v);
-        }
-        for (const [k, v] of Object.entries(BASELINE_UNITS_VISUALS.teamPalettes || {})) {
-          if (!(k in (draft.teamPalettes || {}))) (draft.teamPalettes = draft.teamPalettes || {})[k] = deepClone(v);
-        }
-        for (const [k, v] of Object.entries(BASELINE_UNITS_VISUALS.prefabs || {})) {
-          if (!(k in (draft.prefabs || {}))) (draft.prefabs = draft.prefabs || {})[k] = deepClone(v);
-        }
-        for (const [k, v] of Object.entries(BASELINE_UNITS_VISUALS.units || {})) {
-          if (!(k in draft.units)) draft.units[k] = deepClone(v);
-        }
-        for (const [k, v] of Object.entries(BASELINE_UNITS_VISUALS.animations?.keyframes || {})) {
-          if (!(k in (draft.animations?.keyframes || {}))) {
-            (draft.animations.keyframes = draft.animations.keyframes || {})[k] = deepClone(v);
-          }
-        }
-        for (const [k, v] of Object.entries(BASELINE_UNITS_VISUALS.animations?.procedural || {})) {
-          if (!(k in (draft.animations?.procedural || {}))) {
-            (draft.animations.procedural = draft.animations.procedural || {})[k] = deepClone(v);
-          }
-        }
-        try { sanitizeUnitsData(draft); } catch (_) {}
-        bundle.unitsVisuals = draft;
-      }
-    } else if (rawV1) {
-      const draft = JSON.parse(rawV1);
-      if (draft && draft.units && draft.animations) {
-        anyFound = true;
-        migrateDraftData(draft, BASELINE_UNITS_VISUALS, null);
-        for (const [k, v] of Object.entries(BASELINE_UNITS_VISUALS.units || {})) {
-          if (!(k in draft.units)) draft.units[k] = deepClone(v);
-        }
-        try { sanitizeUnitsData(draft); } catch (_) {}
-        bundle.unitsVisuals = draft;
-      }
-    }
-  } catch (e) {
-    console.warn('[DataRegistry] Failed migrating legacy Studio draft:', e);
-  }
-
-  // B. unitStats (`kings_lands_unit_stats_v2`)
-  try {
-    const rawU = storage.getItem(LEGACY_STORAGE_KEYS.UNIT_STATS);
-    if (rawU) {
-      const parsedU = JSON.parse(rawU);
-      if (parsedU && typeof parsedU.units === 'object') {
-        anyFound = true;
-        for (const delId of parsedU._deletedUnits || []) {
-          delete bundle.unitStats.units[delId];
-        }
-        for (const [uid, uDef] of Object.entries(parsedU.units)) {
-          bundle.unitStats.units[uid] = { ...(bundle.unitStats.units[uid] || {}), ...uDef };
-        }
-        if (parsedU.formationRules) {
-          bundle.unitStats.formationRules = { ...bundle.unitStats.formationRules, ...parsedU.formationRules };
-        }
-        if (Array.isArray(parsedU.customPlaceholderIcons)) {
-          bundle.unitStats.customPlaceholderIcons = parsedU.customPlaceholderIcons;
-        }
-        if (Array.isArray(parsedU._deletedUnits)) {
-          bundle.unitStats._deletedUnits = parsedU._deletedUnits;
-        }
-      }
-    }
-  } catch (_) {}
-
-  // C. buildingsData (`kings_lands_buildings_data_v2`)
-  try {
-    const rawB = storage.getItem(LEGACY_STORAGE_KEYS.BUILDINGS_DATA);
-    if (rawB) {
-      const parsedB = JSON.parse(rawB);
-      if (parsedB && typeof parsedB === 'object') {
-        anyFound = true;
-        const legacySharedWt = parsedB.sharedBuildingWatchtower || null;
-        if (parsedB.economy) {
-          bundle.buildings.economy = { ...bundle.buildings.economy, ...parsedB.economy };
-        }
-        if (typeof parsedB.buildings === 'object') {
-          for (const [bid, bDef] of Object.entries(parsedB.buildings)) {
-            bundle.buildings.buildings[bid] = migrateLegacyBuildingOverride(
-              { ...(bundle.buildings.buildings[bid] || {}), ...bDef },
-              bDef,
-              legacySharedWt
-            );
-          }
-        }
-        cleanLegacyBuildingFields(bundle.buildings);
-      }
-    }
-  } catch (_) {}
-
-  // D. buildingVisuals (`kings_lands_building_visuals_v2`)
-  try {
-    const rawBv = storage.getItem(LEGACY_STORAGE_KEYS.BUILDING_VISUALS);
-    if (rawBv) {
-      const parsedBv = JSON.parse(rawBv);
-      if (parsedBv?.animations?.keyframes) {
-        anyFound = true;
-        bundle.buildingVisuals.animations.keyframes = {
-          ...(bundle.buildingVisuals.animations?.keyframes || {}),
-          ...parsedBv.animations.keyframes
-        };
-      }
-    }
-  } catch (_) {}
-
-  // E. buildingSkins (`kings_lands_building_skins_v1`)
-  try {
-    const rawBs = storage.getItem(LEGACY_STORAGE_KEYS.BUILDING_SKINS);
-    if (rawBs) {
-      const parsedBs = JSON.parse(rawBs);
-      if (parsedBs && typeof parsedBs === 'object') {
-        anyFound = true;
-        bundle.buildingSkins = parsedBs;
-      }
-    }
-  } catch (_) {}
-
-  // F. heroes (`kings_lands_heroes_data_v10`)
-  try {
-    const rawH = storage.getItem(LEGACY_STORAGE_KEYS.HEROES_DATA);
-    if (rawH) {
-      const pack = JSON.parse(rawH);
-      const data = pack?.data || pack;
-      if (data && typeof data === 'object' && data.heroes) {
-        anyFound = true;
-        const applySavedSpellEdits = (sp, oldSp) => {
-          if (!sp || !oldSp) return;
-          if (typeof oldSp.rangeMeters === 'number' && (oldSp.userModifiedRange || oldSp.userModifiedParams)) {
-            sp.rangeMeters = oldSp.rangeMeters;
-            sp.userModifiedRange = true;
-          }
-          if (typeof oldSp.radiusMeters === 'number' && (oldSp.userModifiedRadius || oldSp.userModifiedParams)) {
-            sp.radiusMeters = oldSp.radiusMeters;
-            sp.userModifiedRadius = true;
-          }
-          if (oldSp.vfxStyle && (oldSp.userModifiedVfx || oldSp.userModifiedParams)) {
-            sp.vfxStyle = oldSp.vfxStyle;
-            sp.userModifiedVfx = true;
-          }
-          if (oldSp.userModifiedParams) {
-            sp.userModifiedParams = true;
-            for (const k of ['cooldownSec', 'castTimeSec', 'maxKnockbackWeight', 'knockbackMeters', 'lineWidthMeters', 'cost', 'description']) {
-              if (oldSp[k] !== undefined) sp[k] = deepClone(oldSp[k]);
-            }
-            if (Array.isArray(oldSp.ranks) && Array.isArray(sp.ranks)) {
-              for (let r = 0; r < sp.ranks.length && r < oldSp.ranks.length; r++) {
-                sp.ranks[r] = { ...sp.ranks[r], ...deepClone(oldSp.ranks[r]) };
-              }
-            }
-          }
-        };
-        const prevTrees = data.spellTrees || {};
-        const prevHybrids = data.hybridSpells || {};
-        data.spellTrees = deepClone(BASELINE_HEROES.spellTrees);
-        for (const [tid, tree] of Object.entries(data.spellTrees)) {
-          const oldTree = prevTrees[tid];
-          if (!oldTree?.spells) continue;
-          for (const [sid, sp] of Object.entries(tree.spells || {})) applySavedSpellEdits(sp, oldTree.spells[sid]);
-        }
-        data.hybridSpells = deepClone(BASELINE_HEROES.hybridSpells || {});
-        for (const [sid, sp] of Object.entries(data.hybridSpells)) applySavedSpellEdits(sp, prevHybrids[sid]);
-
-        if (!data.prefabs) data.prefabs = {};
-        for (const [pid, pdef] of Object.entries(BASELINE_HEROES.prefabs || {})) {
-          if (!(pid in data.prefabs)) data.prefabs[pid] = deepClone(pdef);
-        }
-        if (!data.animations) data.animations = { keyframes: {}, procedural: {} };
-        if (!data.animations.keyframes) data.animations.keyframes = {};
-        if (!data.animations.procedural) data.animations.procedural = {};
-        for (const [k, v] of Object.entries(BASELINE_HEROES.animations?.keyframes || {})) {
-          if (!data.animations.keyframes[k] || !data.animations.keyframes[k].userModifiedInStudio) {
-            data.animations.keyframes[k] = deepClone(v);
-          }
-        }
-        for (const [k, v] of Object.entries(BASELINE_HEROES.animations?.procedural || {})) {
-          if (!data.animations.procedural[k]) data.animations.procedural[k] = deepClone(v);
-        }
-        for (const [hid, hdef] of Object.entries(BASELINE_HEROES.heroes || {})) {
-          if (!data.heroes[hid]) {
-            data.heroes[hid] = deepClone(hdef);
-          } else {
-            data.heroes[hid].isBuiltIn = true;
-            sanitizeHeroParameters(data.heroes[hid]);
-          }
-        }
-        bundle.heroes = data;
-      }
-    }
-  } catch (_) {}
-
-  if (!anyFound) return null;
-  return { bundle, notes };
-}
-
-function clearLegacyKeys() {
-  const storage = globalThis.localStorage;
-  if (!storage) return;
-  for (const key of Object.values(LEGACY_STORAGE_KEYS)) {
-    try {
-      storage.removeItem(key);
-    } catch (_) {}
-  }
-}
-
-// ------------------------------------------------------------------ Registry Core State & Operations
+const BUNDLE_SECTIONS = [
+  'unitsVisuals',
+  'unitStats',
+  'buildings',
+  'buildingVisuals',
+  'buildingSkins',
+  'heroes',
+  'weaponTypes',
+  'linearStructures'
+];
 
 let _version = 1;
 let _bundle = null;
 let _loadingBundle = null;
 let _notice = '';
+let _unsavedBackup = null;
 let _lastValidation = null;
 let _lastChanged = ['*'];
-let _persistStatus = { ok: true, error: null, at: 0 };
+let _persistStatus = { ok: true, saving: false, readOnly: false, hasBackup: false, error: null, at: 0 };
 const _subscribers = new Set();
+const _persistListeners = new Set();
 let _simSnapshotCache = null;
+
+let _endpointConfig = { url: DEV_DATA_ENDPOINT, fetchImpl: null, enabled: null };
+let _pendingSections = null;
+let _persistChain = Promise.resolve();
+let _endpointProbed = false;
+
+function isProdBuild() {
+  try {
+    return Boolean(typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.PROD);
+  } catch (_) {
+    return false;
+  }
+}
+
+function isBrowserHttpContext() {
+  try {
+    return typeof globalThis.window !== 'undefined' && /^https?:/i.test(String(globalThis.window.location?.protocol || ''));
+  } catch (_) {
+    return false;
+  }
+}
+
+function shouldWriteToEndpoint() {
+  if (_endpointConfig.enabled === true) return true;
+  if (_endpointConfig.enabled === false) return false;
+  if (isProdBuild()) return false;
+  return isBrowserHttpContext();
+}
+
+function getFetchFn() {
+  if (typeof _endpointConfig.fetchImpl === 'function') return _endpointConfig.fetchImpl;
+  return typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null;
+}
+
+function cleanupLegacyDraftStorage() {
+  const storage = globalThis.localStorage;
+  if (!storage) return;
+  for (const key of Object.values(LEGACY_STORAGE_KEYS)) {
+    try {
+      if (storage.getItem(key) !== null) storage.removeItem(key);
+    } catch (_) {}
+  }
+}
+
+function createFreshBaselineBundle() {
+  return {
+    unitsVisuals: deepClone(BASELINE_UNITS_VISUALS),
+    unitStats: deepClone(BASELINE_UNIT_STATS),
+    buildings: deepClone(BASELINE_BUILDINGS),
+    buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
+    buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
+    heroes: deepClone(BASELINE_HEROES),
+    weaponTypes: deepClone(BASELINE_WEAPON_TYPES),
+    linearStructures: deepClone(BASELINE_LINEAR_STRUCTURES)
+  };
+}
+
+function computeChangedSections(prevBundle, nextBundle) {
+  const out = {};
+  for (const sec of BUNDLE_SECTIONS) {
+    if (!prevBundle || !stableEqual(prevBundle[sec], nextBundle[sec])) {
+      out[sec] = deepClone(nextBundle[sec]);
+    }
+  }
+  return out;
+}
 
 function stripGlbBlobsFromBuildingOverrides(buildingsMap) {
   if (!buildingsMap || typeof buildingsMap !== 'object') return;
@@ -1258,34 +600,176 @@ function hydrateGlbRefsInBundle(bundle) {
   }
 }
 
-function persistOverridesToStorage(bundle) {
+function prepareBackupPayload(bundle) {
+  const diffSections = computeChangedSections(BASELINE_BUNDLE, bundle);
+  if (diffSections.buildings?.buildings) {
+    stripGlbBlobsFromBuildingOverrides(diffSections.buildings.buildings);
+  }
+  if (!Object.keys(diffSections).length) return null;
+  return {
+    v: 1,
+    fileVersions: { ...FILE_VERSIONS },
+    savedAt: Date.now(),
+    sections: diffSections
+  };
+}
+
+function writeCrashBackupToStorage(bundle) {
   const storage = globalThis.localStorage;
-  if (!storage) return { ok: true, bytes: 0 };
-  const payload = buildOverridesPayload(bundle);
-  if (payload?.overrides?.buildings?.buildings) {
-    stripGlbBlobsFromBuildingOverrides(payload.overrides.buildings.buildings);
+  if (!storage) return { ok: false, error: 'localStorage unavailable' };
+  const payload = prepareBackupPayload(bundle);
+  if (!payload) {
+    try { storage.removeItem(CRASH_BACKUP_STORAGE_KEY); } catch (_) {}
+    _unsavedBackup = null;
+    return { ok: true, cleared: true };
   }
-  if (!Object.keys(payload.overrides || {}).length) {
-    try {
-      storage.removeItem(DRAFT_STORAGE_KEY);
-    } catch (_) {}
-    return { ok: true, bytes: 0 };
-  }
-  let json = '';
   try {
-    json = JSON.stringify(payload);
-    storage.setItem(DRAFT_STORAGE_KEY, json);
-    return { ok: true, bytes: json.length };
-  } catch (error) {
-    // Leftover pre-registry keys (old Studio drafts can be several MB) are the usual reason for a full quota: drop them and retry once.
-    try {
-      clearLegacyKeys();
-      storage.setItem(DRAFT_STORAGE_KEY, json);
-      return { ok: true, bytes: json.length };
-    } catch (error2) {
-      return { ok: false, error: String(error2?.name || error2 || 'QuotaExceededError') };
-    }
+    storage.setItem(CRASH_BACKUP_STORAGE_KEY, JSON.stringify(payload));
+    _unsavedBackup = payload;
+    _notice = 'unsaved local changes';
+    return { ok: true, payload };
+  } catch (err) {
+    return { ok: false, error: String(err?.name || err || 'QuotaExceededError') };
   }
+}
+
+function clearCrashBackupStorage() {
+  const storage = globalThis.localStorage;
+  try {
+    storage?.removeItem(CRASH_BACKUP_STORAGE_KEY);
+  } catch (_) {}
+  _unsavedBackup = null;
+  if (_notice === 'unsaved local changes') _notice = '';
+}
+
+function readCrashBackupDiffersFromBundle(bundle) {
+  const storage = globalThis.localStorage;
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(CRASH_BACKUP_STORAGE_KEY);
+    if (!raw) return null;
+    const pack = JSON.parse(raw);
+    if (!pack || pack.v !== 1 || !pack.sections || typeof pack.sections !== 'object') {
+      storage.removeItem(CRASH_BACKUP_STORAGE_KEY);
+      return null;
+    }
+    let differs = false;
+    for (const [sec, val] of Object.entries(pack.sections)) {
+      if (!BUNDLE_SECTIONS.includes(sec)) continue;
+      if (!stableEqual(bundle[sec], val)) {
+        differs = true;
+        break;
+      }
+    }
+    if (!differs) {
+      storage.removeItem(CRASH_BACKUP_STORAGE_KEY);
+      return null;
+    }
+    return pack;
+  } catch (_) {
+    try { storage.removeItem(CRASH_BACKUP_STORAGE_KEY); } catch (_) {}
+    return null;
+  }
+}
+
+function emitPersistStatus() {
+  const status = { ..._persistStatus };
+  for (const cb of _persistListeners) {
+    try {
+      cb(status);
+    } catch (_) {}
+  }
+  if (typeof globalThis.window?.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+    try {
+      globalThis.window.dispatchEvent(new CustomEvent('kings_lands_registry_persist_status', { detail: status }));
+    } catch (_) {}
+  }
+}
+
+function scheduleSectionWrite(changedSections) {
+  const keys = Object.keys(changedSections || {});
+  if (!keys.length) return;
+  _pendingSections = _pendingSections ? { ..._pendingSections, ...changedSections } : { ...changedSections };
+  _persistStatus = { ..._persistStatus, saving: true };
+  emitPersistStatus();
+
+  _persistChain = _persistChain.then(async () => {
+    const batch = _pendingSections;
+    _pendingSections = null;
+    if (!batch || !Object.keys(batch).length) {
+      _persistStatus = { ..._persistStatus, saving: false };
+      emitPersistStatus();
+      return { ok: true };
+    }
+    const fetchFn = getFetchFn();
+    if (!fetchFn) {
+      _persistStatus = {
+        ok: false,
+        saving: false,
+        readOnly: true,
+        hasBackup: Boolean(_unsavedBackup),
+        error: 'read-only: cannot save',
+        at: Date.now()
+      };
+      emitPersistStatus();
+      return { ok: false, readOnly: true };
+    }
+    try {
+      const res = await fetchFn(_endpointConfig.url || DEV_DATA_ENDPOINT, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sections: batch })
+      });
+      if (res && res.ok) {
+        if (!_pendingSections) {
+          clearCrashBackupStorage();
+        }
+        _persistStatus = {
+          ok: true,
+          saving: Boolean(_pendingSections),
+          readOnly: false,
+          hasBackup: Boolean(_unsavedBackup),
+          error: null,
+          at: Date.now()
+        };
+        emitPersistStatus();
+        return { ok: true };
+      }
+      const status = res?.status || 0;
+      if (status === 404 || status === 405 || status === 403) {
+        _persistStatus = {
+          ok: false,
+          saving: false,
+          readOnly: true,
+          hasBackup: Boolean(_unsavedBackup),
+          error: 'read-only: cannot save',
+          at: Date.now()
+        };
+        emitPersistStatus();
+        return { ok: false, readOnly: true };
+      }
+      let errText = `HTTP ${status || 'error'}`;
+      try {
+        const body = await res?.json?.();
+        if (body?.error) errText = body.error;
+      } catch (_) {}
+      throw new Error(errText);
+    } catch (err) {
+      const msg = err?.message || String(err || 'Save failed');
+      const backupRes = writeCrashBackupToStorage(_bundle);
+      _persistStatus = {
+        ok: false,
+        saving: false,
+        readOnly: false,
+        hasBackup: Boolean(_unsavedBackup || backupRes.ok),
+        error: msg,
+        at: Date.now()
+      };
+      emitPersistStatus();
+      notifyPersistFailure(msg);
+      return { ok: false, error: msg };
+    }
+  });
 }
 
 function notifySubscribers(reason = 'update') {
@@ -1316,59 +800,9 @@ function notifySubscribers(reason = 'update') {
 
 function loadInitialBundle() {
   _notice = '';
-  const storage = globalThis.localStorage;
-  let bundle = null;
-  let needsSave = false;
+  cleanupLegacyDraftStorage();
 
-  // 1. Try unified overrides draft first
-  try {
-    const raw = storage?.getItem(DRAFT_STORAGE_KEY);
-    if (raw) {
-      const pack = JSON.parse(raw);
-      if (pack && pack.v === 1 && pack.overrides && typeof pack.overrides === 'object') {
-        bundle = hydrateBundleFromOverrides(pack);
-        if (
-          JSON.stringify(pack.fileVersions) !== JSON.stringify(FILE_VERSIONS) ||
-          JSON.stringify(pack.managedHashes) !== JSON.stringify(computeManagedHashes(BASELINE_UNITS_VISUALS))
-        ) {
-          needsSave = true;
-          _notice = 'Shipped files updated — overrides merged cleanly';
-        }
-      }
-    }
-  } catch (e) {
-    console.warn('[DataRegistry] Corrupt unified draft ignored, falling back to baselines:', e);
-    try {
-      storage?.removeItem(DRAFT_STORAGE_KEY);
-    } catch (_) {}
-    _notice = 'Draft was corrupted – defaults loaded';
-  }
-
-  // 2. If no unified draft, migrate from any legacy keys without losing user edits
-  if (!bundle) {
-    const migrated = loadFromLegacyStorageKeys();
-    if (migrated) {
-      bundle = migrated.bundle;
-      needsSave = true;
-      if (migrated.notes?.length) {
-        _notice = `Migrated legacy drafts (${migrated.notes.join(', ')})`;
-      }
-    }
-  }
-
-  // 3. Otherwise fresh clone of immutable shipped baselines
-  if (!bundle) {
-    bundle = {
-      unitsVisuals: deepClone(BASELINE_UNITS_VISUALS),
-      unitStats: deepClone(BASELINE_UNIT_STATS),
-      buildings: deepClone(BASELINE_BUILDINGS),
-      buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
-      buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
-      heroes: deepClone(BASELINE_HEROES),
-      weaponTypes: deepClone(BASELINE_WEAPON_TYPES),
-      linearStructures: deepClone(BASELINE_LINEAR_STRUCTURES)
-    };
-  }
+  const bundle = createFreshBaselineBundle();
 
   _loadingBundle = bundle;
   try {
@@ -1380,9 +814,26 @@ function loadInitialBundle() {
     _loadingBundle = null;
   }
 
-  if (needsSave && _lastValidation.ok) {
-    persistOverridesToStorage(_bundle);
-    clearLegacyKeys();
+  _unsavedBackup = readCrashBackupDiffersFromBundle(_bundle);
+  if (_unsavedBackup) {
+    _notice = 'unsaved local changes';
+  }
+
+  const readOnlyInit = isProdBuild() || _endpointConfig.enabled === false;
+  _persistStatus = {
+    ok: !readOnlyInit,
+    saving: false,
+    readOnly: readOnlyInit,
+    hasBackup: Boolean(_unsavedBackup),
+    error: readOnlyInit ? 'read-only: cannot save' : null,
+    at: Date.now()
+  };
+
+  if (!readOnlyInit && isBrowserHttpContext() && !_endpointProbed && _endpointConfig.enabled === null) {
+    _endpointProbed = true;
+    queueMicrotask(() => {
+      dataRegistry.checkEndpointWritable().catch(() => {});
+    });
   }
 }
 
@@ -1414,27 +865,47 @@ function commitBundle(candidateBundle, { reason = 'save', persist = true, valida
     return { ok: true, version: _version, report, unchanged: true, persisted: true };
   }
 
-  let persisted = true;
-  let persistError = null;
-  if (persist) {
-    const storageRes = persistOverridesToStorage(candidateBundle);
-    if (!storageRes.ok) {
-      // Never make the edit vanish: keep it in memory (every lab sees it) but tell the user loudly that it is not stored.
-      persisted = false;
-      persistError = storageRes.error;
-    } else {
-      clearLegacyKeys();
-    }
-    _persistStatus = { ok: persisted, error: persistError, at: Date.now() };
-  }
+  const changedSections = persist ? computeChangedSections(_bundle, candidateBundle) : {};
+  const canWrite = persist && shouldWriteToEndpoint();
+  const readOnlyNow = persist && (isProdBuild() || _endpointConfig.enabled === false);
 
   _bundle = candidateBundle;
   _lastValidation = report;
   _version += 1;
   _lastChanged = changed;
+
+  let persisted = true;
+  let persistError = null;
+  if (persist) {
+    if (canWrite) {
+      scheduleSectionWrite(changedSections);
+    } else if (readOnlyNow) {
+      persisted = false;
+      persistError = 'read-only: cannot save';
+      _persistStatus = {
+        ok: false,
+        saving: false,
+        readOnly: true,
+        hasBackup: Boolean(_unsavedBackup),
+        error: persistError,
+        at: Date.now()
+      };
+      emitPersistStatus();
+    } else {
+      // Non-HTTP unit tests without an endpoint hook: keep in-memory state cleanly synced
+      _persistStatus = { ok: true, saving: false, readOnly: false, hasBackup: Boolean(_unsavedBackup), error: null, at: Date.now() };
+    }
+  }
+
   notifySubscribers(reason);
-  if (!persisted) notifyPersistFailure(persistError);
-  return { ok: true, version: _version, report, changed, persisted, ...(persistError ? { warning: `Not saved to browser storage (${persistError}). Export JSON to keep this work.` } : {}) };
+  return {
+    ok: true,
+    version: _version,
+    report,
+    changed,
+    persisted,
+    ...(readOnlyNow ? { readOnly: true, warning: 'Read-only build: changes kept in memory only.' } : {})
+  };
 }
 
 const ENTRY_MAPS = [
@@ -1471,7 +942,7 @@ function computeChanged(a, b) {
 
 function notifyPersistFailure(error) {
   try {
-    console.warn('[DataRegistry] Could not write to localStorage (' + error + '). Changes are kept in memory only.');
+    console.warn('[DataRegistry] Could not write to dev data endpoint (' + error + '). Crash backup saved locally.');
     if (typeof globalThis.window?.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
       globalThis.window.dispatchEvent(new CustomEvent('kings_lands_registry_persist_failed', { detail: { error } }));
     }
@@ -1802,6 +1273,22 @@ export const dataRegistry = {
       if (u?.race !== id) continue;
       if (isBaseUnitEntry(uid, u)) bases.push(uid); else if (!u.isBuildingEntity && !u.isHero) units.push(uid);
     }
+    const heroes = Object.entries(b.heroes.heroes || {}).filter(([, h]) => h?.race === id).map(([hid]) => hid);
+    const gear = Object.entries(b.unitsVisuals.prefabs || {}).filter(([, p]) => p?.race === id).map(([pid]) => pid);
+    const buildingIds = [];
+    const partialBuildingIds = [];
+    for (const [bid, bd] of Object.entries(b.buildings.buildings || {})) {
+      if (bd?.race !== id) continue;
+      if (bd.partialOnly) partialBuildingIds.push(bid);
+      else buildingIds.push(bid);
+    }
+    const files = {
+      units: `races/${id}/units.json`,
+      gear: `races/${id}/gear.json`,
+      animations: `races/${id}/animations.json`,
+      buildings: `races/${id}/buildings.json`,
+      ...(heroes.length ? { heroes: `races/${id}/heroes.json` } : {})
+    };
     return deepClone({
       id,
       name: f.displayName || id,
@@ -1810,9 +1297,12 @@ export const dataRegistry = {
       baseOnly: BASE_ONLY_RACE_IDS.includes(id),
       bases,
       units,
-      heroes: Object.entries(b.heroes.heroes || {}).filter(([, h]) => h?.race === id).map(([hid]) => hid),
-      gear: Object.entries(b.unitsVisuals.prefabs || {}).filter(([, p]) => p?.race === id).map(([pid]) => pid),
-      buildings: 'shared'
+      heroes,
+      gear,
+      buildings: files.buildings,
+      buildingIds,
+      partialBuildingIds,
+      files
     });
   },
   getUnitsForRace(id) {
@@ -1823,14 +1313,28 @@ export const dataRegistry = {
     return { visuals: pick(b.unitsVisuals.units, race.units), stats: pick(b.unitStats.units, Object.keys(b.unitStats.units || {}).filter((k) => b.unitStats.units[k]?.race === id)) };
   },
   getBasesForRace(id) { return this.getBases(id); },
-  getGearForRace(id) {
-    return deepClone(Object.fromEntries(Object.entries(ensureLoaded().unitsVisuals.prefabs || {}).filter(([, p]) => p?.race === id)));
+  getGearForRace(id, { includeShared = false } = {}) {
+    return deepClone(Object.fromEntries(Object.entries(ensureLoaded().unitsVisuals.prefabs || {}).filter(([, p]) => {
+      if (!p) return false;
+      if (p.race === id) return true;
+      return includeShared && (!p.race || p.race === 'shared');
+    })));
   },
   getHeroesForRace(id) {
     return deepClone(Object.fromEntries(Object.entries(ensureLoaded().heroes.heroes || {}).filter(([, h]) => h?.race === id)));
   },
-  /** Buildings are shared by every race today (no `race` on a building); a future per-race building list plugs in here. */
-  getBuildingsForRace(_id) { return this.getBuildings().buildings; },
+  getBuildingsForRace(id, { includeShared = false } = {}) {
+    const blds = ensureLoaded().buildings.buildings || {};
+    if (!id) return deepClone(blds);
+    const out = {};
+    for (const [bid, bDef] of Object.entries(blds)) {
+      if (!bDef) continue;
+      if (bDef.race === id || (includeShared && (!bDef.race || bDef.race === 'shared'))) {
+        out[bid] = deepClone(bDef);
+      }
+    }
+    return out;
+  },
   getBase(id) {
     if (!id) return null;
     const resolved = resolveBaseCharId(id, id);
@@ -2269,9 +1773,87 @@ export const dataRegistry = {
     ensureLoaded();
     return _version;
   },
-  /** { ok, error, at } of the last write to localStorage (ok:false = the data lives in memory only). */
+  /** { ok, saving, readOnly, hasBackup, error, at } of the last write to the dev data endpoint. */
   getPersistStatus() {
+    ensureLoaded();
     return { ..._persistStatus };
+  },
+  onPersistStatusChange(cb) {
+    if (typeof cb === 'function') _persistListeners.add(cb);
+    return () => _persistListeners.delete(cb);
+  },
+  setDevEndpointConfig({ enabled = null, url = DEV_DATA_ENDPOINT, fetchImpl = null } = {}) {
+    _endpointConfig = { enabled, url, fetchImpl };
+    _endpointProbed = false;
+    if (enabled === false || isProdBuild()) {
+      _persistStatus = { ok: false, saving: false, readOnly: true, hasBackup: Boolean(_unsavedBackup), error: 'read-only: cannot save', at: Date.now() };
+      emitPersistStatus();
+    } else if (enabled === true) {
+      _persistStatus = { ok: true, saving: false, readOnly: false, hasBackup: Boolean(_unsavedBackup), error: null, at: Date.now() };
+      emitPersistStatus();
+    }
+  },
+  async flushPersist() {
+    await _persistChain;
+    return { ..._persistStatus };
+  },
+  async checkEndpointWritable() {
+    ensureLoaded();
+    if (isProdBuild() || _endpointConfig.enabled === false) {
+      _persistStatus = { ok: false, saving: false, readOnly: true, hasBackup: Boolean(_unsavedBackup), error: 'read-only: cannot save', at: Date.now() };
+      emitPersistStatus();
+      return { ok: false, readOnly: true };
+    }
+    const fetchFn = getFetchFn();
+    if (!fetchFn) {
+      _persistStatus = { ok: false, saving: false, readOnly: true, hasBackup: Boolean(_unsavedBackup), error: 'read-only: cannot save', at: Date.now() };
+      emitPersistStatus();
+      return { ok: false, readOnly: true };
+    }
+    try {
+      const res = await fetchFn(_endpointConfig.url || DEV_DATA_ENDPOINT, { method: 'HEAD' });
+      const writable = Boolean(res && res.ok);
+      _persistStatus = {
+        ..._persistStatus,
+        ok: writable,
+        readOnly: !writable,
+        error: writable ? null : 'read-only: cannot save',
+        at: Date.now()
+      };
+      emitPersistStatus();
+      return { ok: writable, readOnly: !writable };
+    } catch (_) {
+      return { ok: false, readOnly: false };
+    }
+  },
+  getUnsavedBackup() {
+    ensureLoaded();
+    return _unsavedBackup ? deepClone(_unsavedBackup) : null;
+  },
+  restoreUnsavedBackup() {
+    ensureLoaded();
+    if (!_unsavedBackup?.sections) return { ok: false, error: 'No crash backup present' };
+    const next = deepClone(_bundle);
+    for (const [sec, val] of Object.entries(_unsavedBackup.sections)) {
+      if (BUNDLE_SECTIONS.includes(sec) && val && typeof val === 'object') {
+        next[sec] = deepClone(val);
+      }
+    }
+    const res = commitBundle(next, { reason: 'restoreUnsavedBackup', persist: true });
+    if (res.ok) {
+      clearCrashBackupStorage();
+      _persistStatus = { ..._persistStatus, hasBackup: false };
+      emitPersistStatus();
+    }
+    return res;
+  },
+  discardUnsavedBackup() {
+    ensureLoaded();
+    clearCrashBackupStorage();
+    _persistStatus = { ..._persistStatus, hasBackup: false };
+    emitPersistStatus();
+    notifySubscribers('discardUnsavedBackup');
+    return { ok: true };
   },
   /** Cheap facts for bug reports: localStorage keys + sizes, version, validation, persist status. */
   diagnostics() {
@@ -2427,27 +2009,17 @@ export const dataRegistry = {
   },
 
   resetToDefaults() {
-    try {
-      globalThis.localStorage?.removeItem(DRAFT_STORAGE_KEY);
-    } catch (_) {}
-    clearLegacyKeys();
-    const fresh = {
-      unitsVisuals: deepClone(BASELINE_UNITS_VISUALS),
-      unitStats: deepClone(BASELINE_UNIT_STATS),
-      buildings: deepClone(BASELINE_BUILDINGS),
-      buildingVisuals: deepClone(BASELINE_BUILDING_VISUALS),
-      buildingSkins: deepClone(BASELINE_BUILDING_SKINS),
-      heroes: deepClone(BASELINE_HEROES),
-      weaponTypes: deepClone(BASELINE_WEAPON_TYPES),
-      linearStructures: deepClone(BASELINE_LINEAR_STRUCTURES)
-    };
+    cleanupLegacyDraftStorage();
+    clearCrashBackupStorage();
+    const fresh = createFreshBaselineBundle();
     _notice = 'Defaults restored';
     return commitBundle(fresh, { reason: 'resetToDefaults', persist: false, syncFromStats: true });
   },
 
-  /** Re-reads localStorage into memory (useful in tests after populating legacy keys). */
+  /** Re-reads shipped baseline files into memory (runs one-time draft cleanup and checks crash backup). */
   reloadFromStorage() {
     _bundle = null;
+    _pendingSections = null;
     loadInitialBundle();
     _version += 1;
     notifySubscribers('reloadFromStorage');

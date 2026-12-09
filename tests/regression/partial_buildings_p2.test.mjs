@@ -18,25 +18,27 @@ import { renderAddonsRightInspectorHtml } from '../../src/tools/units_buildings/
 const PARTIAL_SEGMENTS = ['fence_segment', 'wall_segment', 'bridge_segment'];
 const PARTIAL_BUILDINGS = ['wall_gate', 'wall_tower'];
 
-test('P2 migration: partial-only buildings moved out of buildings.json into linearStructures.json and projected at runtime', () => {
+test('P2 single-copy partial buildings: stored once in buildings.json with partialOnly: true and referenced cleanly by linearStructures.json', () => {
   const bldDisk = JSON.parse(fs.readFileSync(path.resolve('src/data/shared/buildings.json'), 'utf8'));
   const lsDisk = JSON.parse(fs.readFileSync(path.resolve('src/data/shared/linearStructures.json'), 'utf8'));
 
   for (const id of [...PARTIAL_SEGMENTS, ...PARTIAL_BUILDINGS]) {
-    assert.equal(bldDisk.buildings[id], undefined, `${id} must NOT remain in shared/buildings.json`);
+    assert.ok(bldDisk.buildings[id], `${id} must exist ONCE in shared/buildings.json`);
+    assert.equal(bldDisk.buildings[id].partialOnly, true, `${id} must carry partialOnly: true`);
   }
   assert.ok(bldDisk.buildings.watchtower, 'watchtower stays in general buildings.json');
   assert.ok(bldDisk.buildings.guard_tower, 'guard_tower stays in general buildings.json');
 
   for (const id of PARTIAL_BUILDINGS) {
     assert.equal(lsDisk.types[id]?.kind, 'building', `${id} must exist in linearStructures.json with kind="building"`);
+    assert.equal(lsDisk.types[id]?.buildingDef, undefined, `${id} must NOT duplicate buildingDef in linearStructures.json`);
   }
   for (const lid of ['fence', 'walkable_wall', 'stone_bridge']) {
     assert.equal(lsDisk.types[lid]?.kind, 'segment', `${lid} must have kind="segment"`);
-    assert.ok(lsDisk.types[lid]?.segmentBuildingDef, `${lid} must embed segmentBuildingDef`);
+    assert.equal(lsDisk.types[lid]?.segmentBuildingDef, undefined, `${lid} must NOT duplicate segmentBuildingDef in linearStructures.json`);
   }
 
-  // Runtime contract with P1: dataRegistry.getBuildings().buildings still resolves all of them with partialOnly: true
+  // Runtime contract: dataRegistry.getBuildings().buildings resolves all of them with partialOnly: true
   const runtimeBlds = dataRegistry.getBuildings().buildings;
   for (const id of [...PARTIAL_SEGMENTS, ...PARTIAL_BUILDINGS]) {
     assert.ok(runtimeBlds[id], `runtime buildings must resolve ${id}`);

@@ -6,6 +6,7 @@
  * (called "Partial Buildings" in the lab). Tooltips (`data-tip`) only, 100% English.
  */
 
+import { dataRegistry } from '../../data/dataRegistry.js';
 import { renderBuildingRightInspectorHtml } from './buildingsTabRenderer.js';
 import {
   PARTIAL_BUILDING_KINDS,
@@ -32,46 +33,67 @@ function modeIcon(st) {
   return '🚧';
 }
 
-export function renderLinearStructuresLeftListHtml(stateManager, selectedId, deleteError = '') {
-  const typesMap = stateManager.linearStructuresData?.types || {};
-  const typesList = Object.values(typesMap).filter(Boolean);
-  const selectedType = typesMap[selectedId] || typesList[0] || null;
-  const activeId = selectedType?.id || '';
-  const totalCount = typesList.length;
+export function linearStructureMatchesRace(st, buildingsMap = {}, raceId = null) {
+  if (!st) return false;
+  if (!raceId) return true;
+  const pieceId = st.kind === 'building' ? st.id : st.segmentBuildingId;
+  const r = st.race || buildingsMap?.[pieceId]?.race || null;
+  return !r || r === 'shared' || r === raceId;
+}
 
-  const rows = typesList
-    .map((st) => {
-      const active = st.id === activeId;
-      const isBldKind = st.kind === 'building';
-      const layerNote = isBldKind ? 'building' : `${st.mode} · ${st.walkable ? st.walkable.layer : 'no-walk'}`;
-      return `
-        <div
-          class="w-full flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition ${
-            active
-              ? 'border-amber-400 bg-amber-500/20 text-amber-200 font-black shadow'
-              : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800 text-slate-200 font-semibold'
-          }"
-        >
-          <button
-            type="button"
-            data-select-linear-structure="${esc(st.id)}"
-            class="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
-          >
-            <span class="text-sm shrink-0">${modeIcon(st)}</span>
-            <div class="flex-1 min-w-0">
-              <div class="text-xs truncate">${esc(st.label || st.id)}</div>
-              <div class="text-[10px] text-slate-400 mono truncate">${esc(layerNote)}</div>
+export function renderLinearStructuresLeftListHtml(stateManager, selectedId, deleteError = '', { raceId = null } = {}) {
+  const typesMap = stateManager.linearStructuresData?.types || {};
+  const bMap = stateManager.buildingsData?.buildings || {};
+  const allTypes = Object.values(typesMap).filter(Boolean);
+  const typesList = allTypes.filter((st) => linearStructureMatchesRace(st, bMap, raceId));
+  const selectedType = (selectedId && typesMap[selectedId] && linearStructureMatchesRace(typesMap[selectedId], bMap, raceId) ? typesMap[selectedId] : typesList[0]) || null;
+  const activeId = selectedType?.id || '';
+  const totalCount = allTypes.length;
+
+  const rows = typesList.length
+    ? typesList
+        .map((st) => {
+          const active = st.id === activeId;
+          const isBldKind = st.kind === 'building';
+          const layerNote = isBldKind ? 'building' : `${st.mode} · ${st.walkable ? st.walkable.layer : 'no-walk'}`;
+          const pieceId = isBldKind ? st.id : st.segmentBuildingId;
+          const stRace = st.race || bMap?.[pieceId]?.race || null;
+          const isShared = !stRace || stRace === 'shared';
+          const badgeHtml = isShared
+            ? '<span class="shrink-0 rounded border border-sky-500/40 bg-sky-500/15 px-1 py-0.5 text-[9px] font-bold text-sky-300">Shared</span>'
+            : `<span class="shrink-0 rounded border border-amber-500/40 bg-amber-500/15 px-1 py-0.5 text-[9px] font-bold text-amber-300">${esc(stRace)}</span>`;
+          return `
+            <div
+              class="w-full flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-left transition ${
+                active
+                  ? 'border-amber-400 bg-amber-500/20 text-amber-200 font-black shadow'
+                  : 'border-slate-800 bg-slate-900/70 hover:bg-slate-800 text-slate-200 font-semibold'
+              }"
+            >
+              <button
+                type="button"
+                data-select-linear-structure="${esc(st.id)}"
+                class="flex-1 min-w-0 flex items-center gap-2 text-left cursor-pointer"
+              >
+                <span class="text-sm shrink-0">${modeIcon(st)}</span>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-1 min-w-0">
+                    <span class="text-xs truncate">${esc(st.label || st.id)}</span>
+                    ${badgeHtml}
+                  </div>
+                  <div class="text-[10px] text-slate-400 mono truncate">${esc(layerNote)}</div>
+                </div>
+              </button>
+              ${
+                totalCount > 1
+                  ? `<button type="button" data-delete-linear-structure="${esc(st.id)}" aria-label="Delete ${esc(st.label || st.id)}" title="Delete ${esc(st.label || st.id)}" class="rounded-md bg-rose-950/80 hover:bg-rose-800 border border-rose-500/40 px-1.5 py-1 text-[10px] font-bold text-rose-200 cursor-pointer shrink-0 transition">🗑</button>`
+                  : ''
+              }
             </div>
-          </button>
-          ${
-            totalCount > 1
-              ? `<button type="button" data-delete-linear-structure="${esc(st.id)}" aria-label="Delete ${esc(st.label || st.id)}" title="Delete ${esc(st.label || st.id)}" class="rounded-md bg-rose-950/80 hover:bg-rose-800 border border-rose-500/40 px-1.5 py-1 text-[10px] font-bold text-rose-200 cursor-pointer shrink-0 transition">🗑</button>`
-              : ''
-          }
-        </div>
-      `;
-    })
-    .join('');
+          `;
+        })
+        .join('')
+    : `<div class="rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-4 text-center text-xs text-slate-400">No partial buildings for this race yet.</div>`;
 
   return `
     <div class="flex flex-col gap-1.5 flex-1 overflow-y-auto pr-0.5">
@@ -109,26 +131,34 @@ export function renderLinearStructuresLeftListHtml(stateManager, selectedId, del
   `;
 }
 
-export function renderLinearStructuresRightInspectorHtml(stateManager, selectedId, tagTargetBuildingId = null) {
+export function renderLinearStructuresRightInspectorHtml(stateManager, selectedId, tagTargetBuildingId = null, { raceId = null } = {}) {
   const typesMap = stateManager.linearStructuresData?.types || {};
-  const st = typesMap[selectedId] || Object.values(typesMap)[0];
+  const bMap = stateManager.buildingsData?.buildings || {};
+  const picked = selectedId && typesMap[selectedId] && linearStructureMatchesRace(typesMap[selectedId], bMap, raceId)
+    ? typesMap[selectedId]
+    : null;
+  const st = picked || Object.values(typesMap).find((t) => linearStructureMatchesRace(t, bMap, raceId)) || null;
   if (!st) {
-    return `<div class="p-4 text-xs text-slate-400">Select or create a partial building.</div>`;
+    return `<div class="p-4 text-xs text-slate-400">${raceId ? 'No partial buildings for this race yet. Click + New Partial Building to create one.' : 'Select or create a partial building.'}</div>`;
   }
 
-  const bMap = stateManager.buildingsData?.buildings || {};
   const anchors = st.anchors || { maxSpan: 25 };
   const walkable = st.walkable || null;
   const baseIds = listBaseBuildingIds(st.id, bMap);
   const effectiveMaxLen = st.maxLength ?? anchors.maxSpan ?? 25;
-  
+
   const isBuildingKind = st.kind === 'building';
+  const bodyBuildingId = isBuildingKind ? st.id : st.segmentBuildingId;
   const categories = Array.isArray(stateManager.buildingsData?.buildingCategories) ? stateManager.buildingsData.buildingCategories : [];
-  const curCat = st.category || st.buildingDef?.category || bMap[st.segmentBuildingId || st.id]?.category || '';
+  const curCat = st.category || bMap[bodyBuildingId]?.category || '';
   const isInfDepth = st.maxCrossDepth === null || st.maxCrossDepth === undefined;
+  const stRace = st.race || bMap[bodyBuildingId]?.race || null;
+  const ownerValue = stRace && stRace !== 'shared' ? stRace : 'shared';
+  const raceOptId = ownerValue !== 'shared' ? ownerValue : (raceId || 'human');
+  const raceOptLabel = dataRegistry.getRaceCard(raceOptId)?.name || raceOptId;
 
   const kindHeaderHtml = `
-      <!-- Partial Building Kind & Category -->
+      <!-- Partial Building Kind, Category & Ownership -->
       <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-black text-amber-300">Partial Building</span>
@@ -139,19 +169,27 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
             }).join('')}
           </div>
         </div>
-        <label class="flex flex-col gap-0.5" data-tip="Category label for grouping in menus (does not affect gameplay).">
-          <span class="text-[10px] font-semibold text-slate-400">Category</span>
-          <select data-ls-category class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
-            <option value="" ${!curCat ? 'selected' : ''}>Uncategorized</option>
-            ${categories.map((c) => `<option value="${esc(c.id)}" ${curCat === c.id ? 'selected' : ''}>${esc(c.name || c.id)}</option>`).join('')}
-          </select>
-        </label>
+        <div class="grid grid-cols-2 gap-2">
+          <label class="flex flex-col gap-0.5" data-tip="Category label for grouping in menus (does not affect gameplay).">
+            <span class="text-[10px] font-semibold text-slate-400">Category</span>
+            <select data-ls-category class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
+              <option value="" ${!curCat ? 'selected' : ''}>Uncategorized</option>
+              ${categories.map((c) => `<option value="${esc(c.id)}" ${curCat === c.id ? 'selected' : ''}>${esc(c.name || c.id)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="flex flex-col gap-0.5" data-tip="Choose whether this partial building belongs only to this race or is shared across all races.">
+            <span class="text-[10px] font-semibold text-slate-400">Ownership</span>
+            <select data-ls-race-select class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-sky-200">
+              <option value="${esc(raceOptId)}" ${ownerValue !== 'shared' ? 'selected' : ''}>${esc(raceOptLabel)} only</option>
+              <option value="shared" ${ownerValue === 'shared' ? 'selected' : ''}>Shared (all races)</option>
+            </select>
+          </label>
+        </div>
       </div>`;
 
   // Segments and buildings share the same full building parameters; a segment adds its own stretch rules below.
-  const bodyBuildingId = isBuildingKind ? st.id : st.segmentBuildingId;
   const fullParamsHtml = bMap[bodyBuildingId]
-    ? renderBuildingRightInspectorHtml(stateManager, bodyBuildingId, 1, { isPartialContext: true })
+    ? renderBuildingRightInspectorHtml(stateManager, bodyBuildingId, 1, { isPartialContext: true, raceId })
     : '';
 
   if (isBuildingKind) {

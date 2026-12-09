@@ -10,36 +10,41 @@ import f7 from './bases/nefrolai_base.json';
 import f8 from './bases/takdik_base.json';
 import f9 from './races/almasir.json';
 import f10 from './races/almasir/animations.json';
-import f11 from './races/almasir/gear.json';
-import f12 from './races/almasir/units.json';
-import f13 from './races/human.json';
-import f14 from './races/human/animations.json';
-import f15 from './races/human/gear.json';
-import f16 from './races/human/heroes.json';
-import f17 from './races/human/units.json';
-import f18 from './races/katiler.json';
-import f19 from './races/katiler/animations.json';
-import f20 from './races/katiler/gear.json';
-import f21 from './races/katiler/units.json';
-import f22 from './races/nefrolai.json';
-import f23 from './races/nefrolai/animations.json';
-import f24 from './races/nefrolai/gear.json';
-import f25 from './races/nefrolai/units.json';
-import f26 from './races/takdik.json';
-import f27 from './races/takdik/animations.json';
-import f28 from './races/takdik/gear.json';
-import f29 from './races/takdik/units.json';
-import f30 from './shared/animations.json';
-import f31 from './shared/buildingVisuals.json';
-import f32 from './shared/buildings.json';
-import f33 from './shared/engineConfig.json';
-import f34 from './shared/gear.json';
-import f35 from './shared/heroesMeta.json';
-import f36 from './shared/linearStructures.json';
-import f37 from './shared/order.json';
-import f38 from './shared/unitStatsMeta.json';
-import f39 from './shared/unitsMeta.json';
-import f40 from './shared/weaponTypes.json';
+import f11 from './races/almasir/buildings.json';
+import f12 from './races/almasir/gear.json';
+import f13 from './races/almasir/units.json';
+import f14 from './races/human.json';
+import f15 from './races/human/animations.json';
+import f16 from './races/human/buildings.json';
+import f17 from './races/human/gear.json';
+import f18 from './races/human/heroes.json';
+import f19 from './races/human/units.json';
+import f20 from './races/katiler.json';
+import f21 from './races/katiler/animations.json';
+import f22 from './races/katiler/buildings.json';
+import f23 from './races/katiler/gear.json';
+import f24 from './races/katiler/units.json';
+import f25 from './races/nefrolai.json';
+import f26 from './races/nefrolai/animations.json';
+import f27 from './races/nefrolai/buildings.json';
+import f28 from './races/nefrolai/gear.json';
+import f29 from './races/nefrolai/units.json';
+import f30 from './races/takdik.json';
+import f31 from './races/takdik/animations.json';
+import f32 from './races/takdik/buildings.json';
+import f33 from './races/takdik/gear.json';
+import f34 from './races/takdik/units.json';
+import f35 from './shared/animations.json';
+import f36 from './shared/buildingVisuals.json';
+import f37 from './shared/buildings.json';
+import f38 from './shared/engineConfig.json';
+import f39 from './shared/gear.json';
+import f40 from './shared/heroesMeta.json';
+import f41 from './shared/linearStructures.json';
+import f42 from './shared/order.json';
+import f43 from './shared/unitStatsMeta.json';
+import f44 from './shared/unitsMeta.json';
+import f45 from './shared/weaponTypes.json';
 
 export const DATA_FILES = {
   'bases/almasir_base.json': f0,
@@ -53,34 +58,39 @@ export const DATA_FILES = {
   'bases/takdik_base.json': f8,
   'races/almasir.json': f9,
   'races/almasir/animations.json': f10,
-  'races/almasir/gear.json': f11,
-  'races/almasir/units.json': f12,
-  'races/human.json': f13,
-  'races/human/animations.json': f14,
-  'races/human/gear.json': f15,
-  'races/human/heroes.json': f16,
-  'races/human/units.json': f17,
-  'races/katiler.json': f18,
-  'races/katiler/animations.json': f19,
-  'races/katiler/gear.json': f20,
-  'races/katiler/units.json': f21,
-  'races/nefrolai.json': f22,
-  'races/nefrolai/animations.json': f23,
-  'races/nefrolai/gear.json': f24,
-  'races/nefrolai/units.json': f25,
-  'races/takdik.json': f26,
-  'races/takdik/animations.json': f27,
-  'races/takdik/gear.json': f28,
-  'races/takdik/units.json': f29,
-  'shared/animations.json': f30,
-  'shared/buildingVisuals.json': f31,
-  'shared/buildings.json': f32,
-  'shared/engineConfig.json': f33,
-  'shared/gear.json': f34,
-  'shared/heroesMeta.json': f35,
-  'shared/linearStructures.json': f36,
-  'shared/order.json': f37,
-  'shared/unitStatsMeta.json': f38,
-  'shared/unitsMeta.json': f39,
-  'shared/weaponTypes.json': f40,
+  'races/almasir/buildings.json': f11,
+  'races/almasir/gear.json': f12,
+  'races/almasir/units.json': f13,
+  'races/human.json': f14,
+  'races/human/animations.json': f15,
+  'races/human/buildings.json': f16,
+  'races/human/gear.json': f17,
+  'races/human/heroes.json': f18,
+  'races/human/units.json': f19,
+  'races/katiler.json': f20,
+  'races/katiler/animations.json': f21,
+  'races/katiler/buildings.json': f22,
+  'races/katiler/gear.json': f23,
+  'races/katiler/units.json': f24,
+  'races/nefrolai.json': f25,
+  'races/nefrolai/animations.json': f26,
+  'races/nefrolai/buildings.json': f27,
+  'races/nefrolai/gear.json': f28,
+  'races/nefrolai/units.json': f29,
+  'races/takdik.json': f30,
+  'races/takdik/animations.json': f31,
+  'races/takdik/buildings.json': f32,
+  'races/takdik/gear.json': f33,
+  'races/takdik/units.json': f34,
+  'shared/animations.json': f35,
+  'shared/buildingVisuals.json': f36,
+  'shared/buildings.json': f37,
+  'shared/engineConfig.json': f38,
+  'shared/gear.json': f39,
+  'shared/heroesMeta.json': f40,
+  'shared/linearStructures.json': f41,
+  'shared/order.json': f42,
+  'shared/unitStatsMeta.json': f43,
+  'shared/unitsMeta.json': f44,
+  'shared/weaponTypes.json': f45,
 };

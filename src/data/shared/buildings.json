@@ -179,10 +179,7 @@
       "maxLevel": 3,
       "trainSpeedBonusPctPerLevel": 15,
       "hpPerLevelBonus": 400,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [
         {
           "id": "worker",
@@ -237,21 +234,9 @@
           "name": "Fire point",
           "parent": null,
           "enabled": true,
-          "pos": [
-            0,
-            11,
-            0
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [0,11,0],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 1,
           "maxLevel": null,
           "range": 38,
@@ -301,10 +286,7 @@
       "hpPerLevelBonus": 250,
       "baseUpgradeCostCoins": 260,
       "xpPerLevel": 600,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [
         {
           "id": "gatherer",
@@ -345,21 +327,9 @@
           "name": "Watchtower",
           "parent": null,
           "enabled": true,
-          "pos": [
-            2.8000000000000003,
-            0,
-            -2.6
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [2.8000000000000003,0,-2.6],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 3,
           "maxLevel": null,
           "model": {
@@ -373,21 +343,9 @@
           "name": "Fire point",
           "parent": null,
           "enabled": true,
-          "pos": [
-            0.8,
-            7.5,
-            -0.6
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [0.8,7.5,-0.6],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 3,
           "maxLevel": null,
           "range": 28,
@@ -422,10 +380,7 @@
       "maxLevel": 3,
       "trainSpeedBonusPctPerLevel": 0,
       "hpPerLevelBonus": 200,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [],
       "arrowProtectionPermille": 700,
       "meleeProtectionPermille": 350,
@@ -455,10 +410,7 @@
       "hpPerLevelBonus": 250,
       "baseUpgradeCostCoins": 380,
       "xpPerLevel": 700,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [
         {
           "id": "swordsman",
@@ -500,21 +452,9 @@
           "name": "Watchtower",
           "parent": null,
           "enabled": true,
-          "pos": [
-            3.3600000000000003,
-            0,
-            -3.12
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [3.3600000000000003,0,-3.12],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 3,
           "maxLevel": null,
           "model": {
@@ -528,21 +468,9 @@
           "name": "Fire point",
           "parent": null,
           "enabled": true,
-          "pos": [
-            0.9,
-            8,
-            -0.8
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [0.9,8,-0.8],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 3,
           "maxLevel": null,
           "range": 28,
@@ -579,10 +507,7 @@
       "hpPerLevelBonus": 250,
       "baseUpgradeCostCoins": 350,
       "xpPerLevel": 700,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [
         {
           "id": "archer",
@@ -624,21 +549,9 @@
           "name": "Watchtower",
           "parent": null,
           "enabled": true,
-          "pos": [
-            3.3600000000000003,
-            0,
-            -3.12
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [3.3600000000000003,0,-3.12],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 3,
           "maxLevel": null,
           "model": {
@@ -652,21 +565,9 @@
           "name": "Fire point",
           "parent": null,
           "enabled": true,
-          "pos": [
-            0.9,
-            8,
-            -0.8
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [0.9,8,-0.8],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 3,
           "maxLevel": null,
           "range": 28,
@@ -703,10 +604,7 @@
       "hpPerLevelBonus": 250,
       "baseUpgradeCostCoins": 450,
       "xpPerLevel": 750,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [
         {
           "id": "light_cavalry",
@@ -748,21 +646,9 @@
           "name": "Watchtower",
           "parent": null,
           "enabled": true,
-          "pos": [
-            4.48,
-            0,
-            -4.16
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [4.48,0,-4.16],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 3,
           "maxLevel": null,
           "model": {
@@ -776,21 +662,9 @@
           "name": "Fire point",
           "parent": null,
           "enabled": true,
-          "pos": [
-            1.1,
-            8.2,
-            -1
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [1.1,8.2,-1],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 3,
           "maxLevel": null,
           "range": 28,
@@ -827,10 +701,7 @@
       "hpPerLevelBonus": 250,
       "baseUpgradeCostCoins": 520,
       "xpPerLevel": 800,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [
         {
           "id": "ballista",
@@ -887,21 +758,9 @@
           "name": "Watchtower",
           "parent": null,
           "enabled": true,
-          "pos": [
-            3.9200000000000004,
-            0,
-            -3.64
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [3.9200000000000004,0,-3.64],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 3,
           "maxLevel": null,
           "model": {
@@ -915,21 +774,9 @@
           "name": "Fire point",
           "parent": null,
           "enabled": true,
-          "pos": [
-            1,
-            8.2,
-            -0.9
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [1,8.2,-0.9],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 3,
           "maxLevel": null,
           "range": 28,
@@ -966,10 +813,7 @@
       "hpPerLevelBonus": 250,
       "baseUpgradeCostCoins": 340,
       "xpPerLevel": 650,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [
         {
           "id": "forged_blades",
@@ -1037,21 +881,9 @@
           "name": "Watchtower",
           "parent": null,
           "enabled": true,
-          "pos": [
-            2.8000000000000003,
-            0,
-            -2.6
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [2.8000000000000003,0,-2.6],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 3,
           "maxLevel": null,
           "model": {
@@ -1065,21 +897,9 @@
           "name": "Fire point",
           "parent": null,
           "enabled": true,
-          "pos": [
-            0.8,
-            7.6,
-            -0.7
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [0.8,7.6,-0.7],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 3,
           "maxLevel": null,
           "range": 28,
@@ -1114,10 +934,7 @@
       "maxLevel": 1,
       "trainSpeedBonusPctPerLevel": 0,
       "maxGarrison": 2,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [],
       "arrowProtectionPermille": 700,
       "meleeProtectionPermille": 350,
@@ -1128,21 +945,9 @@
           "name": "Fire point",
           "parent": null,
           "enabled": true,
-          "pos": [
-            0,
-            8.2,
-            0.3
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [0,8.2,0.3],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 1,
           "maxLevel": null,
           "range": 28,
@@ -1182,10 +987,7 @@
       "trainSpeedBonusPctPerLevel": 0,
       "mountedBallistaUnitId": "ballista",
       "maxGarrison": 0,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [],
       "arrowProtectionPermille": 700,
       "meleeProtectionPermille": 350,
@@ -1196,21 +998,9 @@
           "name": "Fire point",
           "parent": null,
           "enabled": true,
-          "pos": [
-            0,
-            8.5,
-            0.65
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [0,8.5,0.65],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 1,
           "maxLevel": null,
           "range": 36,
@@ -1245,10 +1035,7 @@
       "maxLevel": 1,
       "trainSpeedBonusPctPerLevel": 0,
       "xpPerLevel": 500,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [],
       "arrowProtectionPermille": 700,
       "meleeProtectionPermille": 350,
@@ -1286,10 +1073,7 @@
       "maxLevel": 1,
       "trainSpeedBonusPctPerLevel": 0,
       "xpPerLevel": 500,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [],
       "arrowProtectionPermille": 700,
       "meleeProtectionPermille": 350,
@@ -1328,10 +1112,7 @@
       "maxLevel": 1,
       "trainSpeedBonusPctPerLevel": 0,
       "maxGarrison": 1,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [],
       "arrowProtectionPermille": 700,
       "meleeProtectionPermille": 350,
@@ -1342,21 +1123,9 @@
           "name": "Fire point",
           "parent": null,
           "enabled": true,
-          "pos": [
-            0,
-            6.8,
-            0.3
-          ],
-          "rot": [
-            0,
-            0,
-            0
-          ],
-          "scale": [
-            1,
-            1,
-            1
-          ],
+          "pos": [0,6.8,0.3],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
           "minLevel": 1,
           "maxLevel": null,
           "range": 24,
@@ -1398,23 +1167,14 @@
       "canAutoLevel": false,
       "maxLevel": 1,
       "trainSpeedBonusPctPerLevel": 0,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [],
       "arrowProtectionPermille": 750,
       "meleeProtectionPermille": 450,
       "accessPoints": [
         {
-          "ground": [
-            0,
-            5
-          ],
-          "top": [
-            0,
-            0
-          ],
+          "ground": [0,5],
+          "top": [0,0],
           "layer": "wallTop"
         }
       ],
@@ -1448,10 +1208,7 @@
       "canAutoLevel": false,
       "maxLevel": 1,
       "trainSpeedBonusPctPerLevel": 0,
-      "damageStages": [
-        70,
-        35
-      ],
+      "damageStages": [70,35],
       "options": [],
       "arrowProtectionPermille": 750,
       "meleeProtectionPermille": 450,
@@ -1461,6 +1218,177 @@
       "buildRequirements": [
         "builder"
       ]
+    },
+    "fence_segment": {
+      "id": "fence_segment",
+      "name": "Fence Segment",
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 15,
+        "wood": 25,
+        "stone": 0,
+        "iron": 0
+      },
+      "description": "Timber palisade fence piece.",
+      "footprintRadiusMeters": 2.4,
+      "footprintLength": 5,
+      "footprintWidth": 1.4,
+      "buildTimeTicks": 260,
+      "maxHp": 320,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 500,
+      "meleeProtectionPermille": 250,
+      "partialOnly": true
+    },
+    "wall_segment": {
+      "id": "wall_segment",
+      "name": "Stone Wall Segment",
+      "walkableTop": true,
+      "topHeightMeters": 4.2,
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 30,
+        "wood": 0,
+        "stone": 45,
+        "iron": 0
+      },
+      "description": "Walkable stone battlement segment with slot conversion support.",
+      "footprintRadiusMeters": 2.5,
+      "footprintLength": 5,
+      "footprintWidth": 2.4,
+      "buildTimeTicks": 380,
+      "maxHp": 950,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 800,
+      "meleeProtectionPermille": 500,
+      "slots": {
+        "shape": "onSpan",
+        "allowed": [
+          {
+            "buildingId": "guard_tower"
+          },
+          {
+            "buildingId": "ballista_tower"
+          },
+          {
+            "buildingId": "wall_gate",
+            "occupiesSegments": 2
+          }
+        ]
+      },
+      "partialBases": [
+        "fence",
+        "walkable_wall"
+      ],
+      "partialOnly": true
+    },
+    "bridge_segment": {
+      "id": "bridge_segment",
+      "name": "Bridge Deck",
+      "walkableDeck": true,
+      "deckHeightMeters": 1.6,
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 120,
+        "wood": 40,
+        "stone": 140,
+        "iron": 0
+      },
+      "description": "Stretchable stone bridge span across rivers and water.",
+      "footprintRadiusMeters": 3.5,
+      "footprintLength": 10,
+      "footprintWidth": 7,
+      "buildTimeTicks": 650,
+      "maxHp": 1150,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 750,
+      "meleeProtectionPermille": 450,
+      "partialOnly": true
+    },
+    "wall_gate": {
+      "id": "wall_gate",
+      "name": "Wall Gatehouse",
+      "passable": true,
+      "isGate": true,
+      "walkableTop": true,
+      "topHeightMeters": 4.2,
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 120,
+        "wood": 60,
+        "stone": 110,
+        "iron": 40
+      },
+      "description": "Reinforced passable stone archway spanning two wall segments.",
+      "footprintRadiusMeters": 5,
+      "footprintLength": 10,
+      "footprintWidth": 3.4,
+      "buildTimeTicks": 750,
+      "maxHp": 1350,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 800,
+      "meleeProtectionPermille": 500,
+      "partialOnly": true
+    },
+    "wall_tower": {
+      "id": "wall_tower",
+      "name": "Wall Tower",
+      "walkableTop": true,
+      "topHeightMeters": 4.2,
+      "isResourceDropoff": false,
+      "cost": {
+        "coins": 110,
+        "wood": 0,
+        "stone": 120,
+        "iron": 0
+      },
+      "description": "Stone bastion tower anchoring walkable wall spans.",
+      "footprintRadiusMeters": 3.5,
+      "footprintLength": 7,
+      "footprintWidth": 7,
+      "buildTimeTicks": 800,
+      "maxHp": 1200,
+      "passiveCoinsPerSec": 0,
+      "popCapBonus": 0,
+      "canAutoLevel": false,
+      "maxLevel": 1,
+      "trainSpeedBonusPctPerLevel": 0,
+      "damageStages": [70,35],
+      "options": [],
+      "arrowProtectionPermille": 750,
+      "meleeProtectionPermille": 450,
+      "partialBases": [
+        "fence",
+        "walkable_wall"
+      ],
+      "buildRequirements": [
+        "builder"
+      ],
+      "partialOnly": true
     }
   },
   "buildTraits": [
