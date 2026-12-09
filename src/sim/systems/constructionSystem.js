@@ -6,6 +6,7 @@ import {
   getBuildingSlots,
   getCircleSlots,
   getSlotDef,
+  getPartialBaseMinLevel,
   getAllowedSlotEntry,
   resolveSlotSkinId,
   resolveSlotPositionFx
@@ -674,6 +675,9 @@ export class ConstructionSystem {
     if (!canBeBaseOf(startDef, typeId)) {
       return { valid: false, reason: `${startBld.name} cannot be a base for ${structDef.label || typeId}` };
     }
+    if ((startBld.level || 1) < getPartialBaseMinLevel(startDef, typeId)) {
+      return { valid: false, reason: `${startBld.name} must be level ${getPartialBaseMinLevel(startDef, typeId)} to start ${structDef.label || typeId}` };
+    }
     if (requiresBuiltAnchors(structDef) && !startBld.isCompleted) {
       return { valid: false, reason: `Both ${structDef.label || typeId} ends must be fully built first` };
     }
@@ -683,6 +687,9 @@ export class ConstructionSystem {
       const endDef = this.buildingDefs?.[endBld.type];
       if (!canBeBaseOf(endDef, typeId)) {
         return { valid: false, reason: `${endBld.name} cannot be a base for ${structDef.label || typeId}` };
+      }
+      if ((endBld.level || 1) < getPartialBaseMinLevel(endDef, typeId)) {
+        return { valid: false, reason: `${endBld.name} must be level ${getPartialBaseMinLevel(endDef, typeId)} to end ${structDef.label || typeId}` };
       }
       if (requiresBuiltAnchors(structDef) && !endBld.isCompleted) {
         return { valid: false, reason: `Both ${structDef.label || typeId} ends must be fully built first` };
@@ -1509,9 +1516,10 @@ export class ConstructionSystem {
   /**
    * Replaces a finished base building with a partial building of kind 'building' (e.g. a watchtower turned into
    * a variant). The partial id must be listed in the base's `partialBases`; the partial's building def may demand
-   * a minimum base level (`minBaseLevel`). Like slot replacement, the old building is removed with ZERO refund,
-   * after every check and the payment succeeded. Bases that anchor a linear span are refused (their span would
-   * lose an anchor).
+   * a minimum base level (`partialBaseLevels` on the base). Like slot replacement, the old building is removed with ZERO refund,
+   * after every check and the payment succeeded. Everything that depended on the old building is handed over to
+   * the new one (the span it anchors, the slot it occupies, the add-ons built on its slots), so nothing is
+   * special-cased per structure type.
    */
   replaceBuilding({
     team = 1,
@@ -1526,22 +1534,28 @@ export class ConstructionSystem {
     const t = team | 0;
     const host = this.buildings.get(hostBuildingId | 0);
     if (!this._isBuildingActive(host) || !host.isCompleted || host.team !== t) return null;
-    if (host.spanMeta) return null;
-
     const hostDef = this.buildingDefs?.[host.type];
     const structDef = this.linearStructureDefs?.[partialId];
     const targetDef = this.buildingDefs?.[partialId];
     if (!hostDef || !structDef || structDef.kind !== 'building' || !targetDef) return null;
     if (!canBeBaseOf(hostDef, partialId)) return null;
-    if ((host.level || 1) < Math.max(1, targetDef.minBaseLevel | 0 || 1)) return null;
+    if ((host.level || 1) < getPartialBaseMinLevel(hostDef, partialId)) return null;
 
     if (!bypassRequirements && unmetRequirements(targetDef, this.buildings.values(), t, this.buildingDefs).length > 0) return null;
     if (!instantComplete && !this.economySystem.canAfford(t, targetDef.cost, 'building')) return null;
     if (!instantComplete && !this.economySystem.spendResources(t, targetDef.cost, 'building')) return null;
 
+    const oldId = host.id | 0;
     const pos = { xFx: host.xFx, zFx: host.zFx, facingDir: host.facingDir };
+    const spanMeta = host.spanMeta ? { ...host.spanMeta } : null;
+    const slotMeta = host.slotMeta ? { ...host.slotMeta } : null;
+    const hadAddOns = [];
+    for (let i = 0; i < this.sortedBuildingIds.length; i++) {
+      const other = this.buildings.get(this.sortedBuildingIds[i]);
+      if (other?.slotMeta && (other.slotMeta.hostBuildingId | 0) === oldId) hadAddOns.push(other);
+    }
     this._destroyReplacedSlotOccupant(host, gameState);
-    return this.createBuilding({
+    const nb = this.createBuilding({
       type: partialId,
       team: t,
       ...pos,
@@ -1549,8 +1563,27 @@ export class ConstructionSystem {
       queueBuild,
       instantComplete,
       bypassValidation: true,
+      spanMeta,
+      slotMeta,
       gameState
     });
+    if (!nb) return null;
+    // Hand over dependants: span slots that pointed at the old building, and add-ons built on its slots.
+    for (const span of this.linearSpans.values()) {
+      for (let i = 0; i < span.slots.length; i++) {
+        if ((span.slots[i].entityBuildingId | 0) === oldId) {
+          span.slots[i].entityBuildingId = nb.id;
+          span.slots[i].buildingId = partialId;
+        }
+      }
+    }
+    for (let i = 0; i < hadAddOns.length; i++) {
+      const slotId = hadAddOns[i].slotMeta?.slotId;
+      if (hadAddOns[i].isDestroyed || !getSlotDef(this.buildingDefs?.[partialId], slotId)) continue;
+      hadAddOns[i].slotMeta.hostBuildingId = nb.id;
+    }
+    if (spanMeta) this._onStructureTopologyChanged(gameState);
+    return nb;
   }
 
   _clearBuildingReferences(b, gameState) {

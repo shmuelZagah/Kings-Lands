@@ -122,7 +122,6 @@ export function renderBuildingsLeftListHtml(stateManager, selectedBuildingId) {
                 <span class="text-xs truncate">${b.name || b.id}</span>
 
               </div>
-              <div class="text-[10px] text-slate-400 mono truncate">${b.id}</div>
             </div>
             <span class="text-sm shrink-0">${icons[b.id] || '🏛️'}</span>
           </button>

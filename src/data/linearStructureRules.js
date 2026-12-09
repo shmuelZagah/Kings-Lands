@@ -142,7 +142,15 @@ export function normalizeLinearStructureType(raw, fallbackId = '') {
     const mcd = Number(raw.maxCrossDepth);
     if (Number.isFinite(mcd) && mcd > 0) maxCrossDepth = Math.round(mcd * 100) / 100;
   }
-  const walkableNorm = raw.walkable ? normalizeWalkableConfig(raw.walkable) : null;
+  // What a unit stands on is a property of the piece BUILDING (`walkableTop` wall top / `walkableDeck` bridge deck,
+  // edited in Add-ons → Walkable Surface, available to every building). The structure's walkable.layer is derived
+  // from it, so there is one source of truth; only the span-level extras (free entry, mass, depth) live here.
+  const pieceDef = raw.segmentBuildingDef && typeof raw.segmentBuildingDef === 'object' ? raw.segmentBuildingDef : null;
+  let walkableNorm = raw.walkable ? normalizeWalkableConfig(raw.walkable) : null;
+  if (pieceDef) {
+    const layer = pieceDef.walkableTop ? 'wallTop' : pieceDef.walkableDeck ? 'ground' : null;
+    walkableNorm = layer ? normalizeWalkableConfig({ ...(raw.walkable || {}), layer }) : null;
+  }
   const out = {
     id,
     label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : id,

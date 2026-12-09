@@ -2277,6 +2277,9 @@ export class UnitsBuildingsLabApp {
         fpSt.selectedFirePointId = np.id;
       } else if (key === 'garrison' && !(bDef.maxGarrison > 0)) {
         bDef.maxGarrison = 2;
+      } else if (key === 'walkable' && !(bDef.walkableTop || bDef.walkableDeck)) {
+        bDef.walkableTop = true;
+        bDef.topHeightMeters = Number(bDef.topHeightMeters) || 4.2;
       } else if (key === 'accessPoints' && !(bDef.accessPoints?.length > 0)) {
         bDef.accessPoints = normalizeAccessPoints([{ ground: [0, 5], top: [0, 0], layer: 'wallTop' }]);
       }
@@ -2301,15 +2304,42 @@ export class UnitsBuildingsLabApp {
             for (const q of bDef.parts) if (q.parent && !bDef.parts.some((x) => x.id === q.parent)) q.parent = null;
           }
           fpSt.selectedFirePointId = null;
-        } else if (key === 'partialBases') {
-          delete bDef.partialBases;
+        } else if (key === 'partialSegments' || key === 'replaceVariants') {
+          const kind = key === 'partialSegments' ? 'segment' : 'building';
+          const types = this.stateManager.linearStructuresData?.types || {};
+          const keep = normalizeIdList(bDef.partialBases).filter((id) => (types[id]?.kind || 'segment') !== kind);
+          for (const id of Object.keys(bDef.partialBaseLevels || {})) if (!keep.includes(id)) delete bDef.partialBaseLevels[id];
+          if (keep.length) bDef.partialBases = keep; else delete bDef.partialBases;
         } else if (key === 'garrison') {
           bDef.maxGarrison = 0;
         } else if (key === 'envAbilities') {
           delete bDef.abilities;
           delete bDef.abilityRadiusMeters;
+        } else if (key === 'walkable') {
+          delete bDef.walkableTop;
+          delete bDef.walkableDeck;
+          delete bDef.topHeightMeters;
         } else if (key === 'accessPoints') {
           delete bDef.accessPoints;
+        }
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-addon-walkable]').forEach((el) => {
+      el.addEventListener('change', () => {
+        const bDef = getBDef();
+        if (!bDef) return;
+        if (el.getAttribute('data-addon-walkable') === 'type') {
+          const deck = el.value === 'deck';
+          bDef.walkableDeck = deck || undefined;
+          bDef.walkableTop = !deck || undefined;
+          if (deck) delete bDef.topHeightMeters; else bDef.topHeightMeters = Number(bDef.topHeightMeters) || 4.2;
+          if (!bDef.walkableDeck) delete bDef.walkableDeck;
+          if (!bDef.walkableTop) delete bDef.walkableTop;
+        } else {
+          bDef.topHeightMeters = Math.max(0.5, Math.min(30, Number(el.value) || 4.2));
         }
         this.stateManager.saveAll();
         this._renderWorkspace({ preserveCamera: true });
@@ -2336,25 +2366,37 @@ export class UnitsBuildingsLabApp {
       });
     });
 
-    bindChipPickers(rightEl, {
-      'bld-base': {
-        add: (id) => {
-          const bDef = getBDef();
-          if (!bDef) return;
-          bDef.partialBases = Array.from(new Set([...normalizeIdList(bDef.partialBases), id]));
-          this.stateManager.saveAll();
-          this._renderWorkspace({ preserveCamera: true });
-        },
-        remove: (id) => {
-          const bDef = getBDef();
-          if (!bDef) return;
-          const next = normalizeIdList(bDef.partialBases).filter((x) => x !== id);
-          if (next.length) bDef.partialBases = next;
-          else delete bDef.partialBases;
-          this.stateManager.saveAll();
-          this._renderWorkspace({ preserveCamera: true });
-        }
+    const partialBaseHandlers = {
+      add: (id) => {
+        const bDef = getBDef();
+        if (!bDef) return;
+        bDef.partialBases = Array.from(new Set([...normalizeIdList(bDef.partialBases), id]));
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      },
+      remove: (id) => {
+        const bDef = getBDef();
+        if (!bDef) return;
+        const next = normalizeIdList(bDef.partialBases).filter((x) => x !== id);
+        if (next.length) bDef.partialBases = next;
+        else delete bDef.partialBases;
+        if (bDef.partialBaseLevels) delete bDef.partialBaseLevels[id];
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
       }
+    };
+    bindChipPickers(rightEl, { 'bld-base-seg': partialBaseHandlers, 'bld-base-var': partialBaseHandlers });
+    rightEl?.querySelectorAll('[data-partial-base-level]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const bDef = getBDef();
+        if (!bDef) return;
+        const id = inp.getAttribute('data-partial-base-level');
+        const v = Math.max(1, Math.min(10, Math.round(Number(inp.value) || 1)));
+        const lv = { ...(bDef.partialBaseLevels || {}) };
+        if (v > 1) lv[id] = v; else delete lv[id];
+        if (Object.keys(lv).length) bDef.partialBaseLevels = lv; else delete bDef.partialBaseLevels;
+        this.stateManager.saveAll();
+      });
     });
 
     bindFirePointsEvents(rightEl, {
@@ -2519,32 +2561,6 @@ export class UnitsBuildingsLabApp {
       });
     });
 
-    rightEl?.querySelector('#ub-ls-walkable-toggle')?.addEventListener('change', (e) => {
-      const st = getSt();
-      if (!st) return;
-      if (e.target.checked) {
-        st.walkable = st.walkable || {
-          layer: 'wallTop',
-          overridesBlockers: [],
-          freeEntryAtEnds: false
-        };
-      } else {
-        st.walkable = null;
-      }
-      this.stateManager.saveAll();
-      this._renderWorkspace({ preserveCamera: true });
-    });
-
-    rightEl?.querySelectorAll('[data-ls-walkable-select]').forEach((sel) => {
-      sel.addEventListener('change', () => {
-        const st = getSt();
-        if (!st?.walkable) return;
-        st.walkable[sel.getAttribute('data-ls-walkable-select')] = sel.value;
-        this.stateManager.saveAll();
-        this._renderWorkspace({ preserveCamera: true });
-      });
-    });
-
     rightEl?.querySelectorAll('[data-ls-walkable-bool]').forEach((chk) => {
       chk.addEventListener('change', () => {
         const st = getSt();
@@ -2553,19 +2569,6 @@ export class UnitsBuildingsLabApp {
         this.stateManager.saveAll();
         this._renderWorkspace({ preserveCamera: true });
       });
-    });
-
-    // Building-kind partial: the base building must be at least this level before it can be replaced by this one.
-    rightEl?.querySelector('#ub-ls-min-base-level')?.addEventListener('change', (e) => {
-      const st = getSt();
-      const bDef = st && this.stateManager.buildingsData?.buildings?.[st.id];
-      if (!st || !bDef) return;
-      const v = Math.max(1, Math.min(10, Math.round(Number(e.target.value) || 1)));
-      for (const d of [bDef, st.buildingDef]) {
-        if (!d) continue;
-        if (v > 1) d.minBaseLevel = v; else delete d.minBaseLevel;
-      }
-      this.stateManager.saveAll();
     });
 
     rightEl?.querySelectorAll('[data-ls-opt-num]').forEach((inp) => {

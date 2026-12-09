@@ -59,10 +59,8 @@ test('replace building: a building-kind partial replaces its base (listed in par
   resetAll();
   const b = dataRegistry.getBuildings();
   b.buildings.guard_tower.partialBases = [...(b.buildings.guard_tower.partialBases || []), 'wall_tower'];
+  b.buildings.guard_tower.partialBaseLevels = { wall_tower: 2 };
   assert.equal(dataRegistry.saveBuildings(b).ok, true);
-  const ls = dataRegistry.getLinearStructures();
-  ls.types.wall_tower.buildingDef.minBaseLevel = 2;
-  assert.equal(dataRegistry.saveLinearStructures(ls).ok, true);
 
   const gs = new GameState({ ...engineConfig, simSnapshot: dataRegistry.getSimSnapshot() });
   fillTeamResources(gs, 1);
@@ -80,4 +78,26 @@ test('replace building: a building-kind partial replaces its base (listed in par
   assert.equal(has('guard_tower'), false, 'base is gone');
   assert.equal(nb.type, 'wall_tower');
   assert.equal(nb.xFx, 2000 * FX_ONE);
+});
+
+test('replace building: a span anchored on the replaced building stays up and is re-anchored to the new building', () => {
+  resetAll();
+  const b = dataRegistry.getBuildings();
+  b.buildings.guard_tower.partialBases = [...(b.buildings.guard_tower.partialBases || []), 'wall_tower'];
+  assert.equal(dataRegistry.saveBuildings(b).ok, true);
+  const gs = new GameState({ ...engineConfig, simSnapshot: dataRegistry.getSimSnapshot() });
+  fillTeamResources(gs, 1);
+  const cs = gs.constructionSystem;
+  const a = cs.createBuilding({ type: 'guard_tower', team: 1, xFx: 2000 * FX_ONE, zFx: 1800 * FX_ONE, instantComplete: true, gameState: gs });
+  const c = cs.createBuilding({ type: 'guard_tower', team: 1, xFx: 2020 * FX_ONE, zFx: 1800 * FX_ONE, instantComplete: true, gameState: gs });
+  const res = cs.placeLinearStructure({
+    typeId: 'fence', team: 1, startXFx: a.xFx, startZFx: a.zFx, endXFx: c.xFx, endZFx: c.zFx,
+    startAnchorBuildingId: a.id, endAnchorBuildingId: c.id, instantComplete: true, gameState: gs
+  });
+  assert.equal(res.ok, true, res.reason);
+  const nb = cs.replaceBuilding({ team: 1, hostBuildingId: a.id, partialId: 'wall_tower', instantComplete: true, gameState: gs });
+  assert.ok(nb, 'replaced');
+  assert.equal(res.span.collapsed, false, 'span did not collapse');
+  assert.ok(res.span.slots.some((s) => (s.entityBuildingId | 0) === nb.id), 'span now anchors on the new building');
+  assert.equal(res.span.slots.some((s) => (s.entityBuildingId | 0) === a.id), false, 'no slot points at the removed building');
 });

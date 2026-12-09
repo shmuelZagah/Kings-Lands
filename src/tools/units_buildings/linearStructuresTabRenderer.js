@@ -12,7 +12,6 @@ import {
   LINEAR_STRUCTURE_MODES,
   LINEAR_HP_SCOPES,
   COLLAPSE_WHEN_MODES,
-  WALKABLE_LAYERS,
   listBaseBuildingIds
 } from '../../data/linearStructureRules.js';
 
@@ -140,10 +139,6 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
             }).join('')}
           </div>
         </div>
-        ${isBuildingKind ? `<label class="flex items-center justify-between gap-2" data-tip="This building REPLACES the building it is built from (listed in that building's Add-ons → Partial Buildings). The base must be at least this level first (1 = any level).">
-          <span class="text-[10px] font-semibold text-slate-400">Min base level to upgrade into this</span>
-          <input type="number" min="1" max="10" step="1" id="ub-ls-min-base-level" value="${Math.max(1, (st.buildingDef?.minBaseLevel | 0) || 1)}" class="w-20 rounded bg-slate-950 border border-slate-700 focus:border-amber-400 px-2 py-1 text-[11px] font-bold text-slate-100 mono outline-none" />
-        </label>` : ''}
         <label class="flex flex-col gap-0.5" data-tip="Category label for grouping in menus (does not affect gameplay).">
           <span class="text-[10px] font-semibold text-slate-400">Category</span>
           <select data-ls-category class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
@@ -243,22 +238,13 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
       <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex flex-col gap-2">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-black text-teal-300">Walkable Surface</span>
-          <label class="flex items-center gap-1.5 cursor-pointer" data-tip="Enable units walking on top of this structure layer.">
-            <input type="checkbox" id="ub-ls-walkable-toggle" ${walkable ? 'checked' : ''} class="accent-teal-400" />
-            <span class="text-[11px] font-bold text-slate-200">Enabled</span>
-          </label>
+          <span class="text-[10px] text-slate-500">The surface itself is set in Add-ons → Walkable Surface</span>
         </div>
         ${
           walkable
             ? `
-              <div class="grid grid-cols-2 gap-2">
-                <label class="flex flex-col gap-0.5" data-tip="ground: surface crosses water/gaps automatically; wallTop: elevated layer reachable via accessPoints.">
-                  <span class="text-[10px] font-semibold text-slate-400">Nav Layer</span>
-                  <select data-ls-walkable-select="layer" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
-                    ${WALKABLE_LAYERS.map((ly) => `<option value="${ly}" ${walkable.layer === ly ? 'selected' : ''}>${ly}</option>`).join('')}
-                  </select>
-                </label>
-                <label class="flex items-center gap-1.5 pt-4 cursor-pointer" data-tip="Allow units to step directly onto/off the ends from ground (true for bridges).">
+              <div class="grid grid-cols-1 gap-2">
+                <label class="flex items-center gap-1.5 cursor-pointer" data-tip="Allow units to step directly onto/off the ends from ground (true for bridges).">
                   <input type="checkbox" data-ls-walkable-bool="freeEntryAtEnds" ${walkable.freeEntryAtEnds ? 'checked' : ''} class="accent-teal-400" />
                   <span class="text-[11px] font-bold text-slate-200">Free Entry At Ends</span>
                 </label>
@@ -282,7 +268,7 @@ export function renderLinearStructuresRightInspectorHtml(stateManager, selectedI
                   : ''
               }
             `
-            : '<span class="text-[10px] text-slate-500">Units cannot walk on top of this structure.</span>'
+            : '<span class="text-[10px] text-slate-500">Units cannot walk on this structure. Turn on Walkable Surface for its building in Add-ons.</span>'
         }
       </div>
 

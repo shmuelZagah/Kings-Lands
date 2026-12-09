@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { getBuildingAbilities, unmetRequirements } from '../../data/buildingRules.js';
-import { getBuildingSlots, getCircleSlots, getPartialBases, resolveSlotPositionMeters } from '../../data/slotRules.js';
+import { getBuildingSlots, getCircleSlots, getPartialBases, getPartialBaseMinLevel, resolveSlotPositionMeters } from '../../data/slotRules.js';
 import { resolveContiguousSpanSegmentWindow, resolvePieceCostAndTime } from '../../data/linearStructureRules.js';
 import { buildingUpgrades, nextUpgradeStep, upgradeIcon, upgradeStepState, UPGRADE_EFFECTS } from '../../data/upgradeRules.js';
 import { CommandTypes } from '../../core/commandBus.js';
@@ -1028,7 +1028,7 @@ export class BuildingRadialMenu {
           // A building-kind partial REPLACES this building (no stretching, no anchors).
           const repDef = this.buildingDefs?.[pid];
           if (!repDef) continue;
-          const needLv = Math.max(1, repDef.minBaseLevel | 0 || 1);
+          const needLv = getPartialBaseMinLevel(def, pid);
           const lockedByLevel = (primaryBld.level || 1) < needLv;
           const repCost = repDef.cost || {};
           items.push({
@@ -1053,14 +1053,16 @@ export class BuildingRadialMenu {
         }
         const segDef = this.buildingDefs?.[st.segmentBuildingId];
         const { cost, buildTimeTicks } = resolvePieceCostAndTime(st, segDef);
-        const canAfford = this._canAffordCost(cost, eco);
+        const needLv = getPartialBaseMinLevel(def, pid);
+        const lockedByLevel = (primaryBld.level || 1) < needLv;
+        const canAfford = !lockedByLevel && this._canAffordCost(cost, eco);
         items.push({
           id: `linear:${pid}`,
           linearTypeId: pid,
           segmentBuildingId: st.segmentBuildingId,
-          name: `Build ${st.label || pid}`,
-          costText: `${this._formatCostText(cost)} • / piece`,
-          costHtml: this._costHtml(cost, eco, false, Math.round(buildTimeTicks / 20)),
+          name: lockedByLevel ? `Build ${st.label || pid} (Lv.${needLv})` : `Build ${st.label || pid}`,
+          costText: lockedByLevel ? `Requires Building Lv.${needLv}` : `${this._formatCostText(cost)} • / piece`,
+          costHtml: lockedByLevel ? null : this._costHtml(cost, eco, false, Math.round(buildTimeTicks / 20)),
           desc: `Stretch ${st.label || pid} straight from this ${def.name || primaryBld.type}. Default anchor: ${def.name || primaryBld.type}.`,
           isLinearBuildBtn: true,
           isUpgrade: false,

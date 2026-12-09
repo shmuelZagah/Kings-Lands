@@ -508,7 +508,16 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
     }
     if (bDef.structurePiece === true) bDef.partialOnly = true;
     delete bDef.structurePiece;
-    if (bDef.workerBuildable === false) delete bDef.workerBuildable;
+    if (bDef.partialBaseLevels && typeof bDef.partialBaseLevels === 'object') {
+      const bases = new Set(normalizeIdList(bDef.partialBases));
+      const lv = {};
+      for (const [pid, v] of Object.entries(bDef.partialBaseLevels)) {
+        const n = Math.round(Number(v));
+        if (bases.has(pid) && Number.isFinite(n) && n > 1) lv[pid] = Math.min(10, n);
+      }
+      if (Object.keys(lv).length) bDef.partialBaseLevels = lv;
+      else delete bDef.partialBaseLevels;
+    } else delete bDef.partialBaseLevels;
     if (bDef.partialOnly === false) delete bDef.partialOnly;
     if (bDef.slots !== undefined) {
       const set = normalizeSlotSet(bDef.slots);

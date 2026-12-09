@@ -114,3 +114,14 @@ test('P2 Lab UI: Buildings tab hides partialOnly, Partial Buildings renders both
   assert.equal(addonsHtml.includes('ub-btn-addon-add-slot'), false, 'top Add Slots button removed');
   assert.ok(addonsHtml.includes('ub-addon-feature-select'), 'features dropdown present');
 });
+
+test('walkable surface is a building property: a segment structure derives its layer from its piece building', () => {
+  const base = { id: 'x', mode: 'stretch', segmentBuildingId: 'x_piece', segmentLength: 5 };
+  const wall = normalizeLinearStructureType({ ...base, walkable: { layer: 'ground' }, segmentBuildingDef: { id: 'x_piece', walkableTop: true } });
+  assert.equal(wall.walkable.layer, 'wallTop', 'walkableTop piece => wallTop layer, whatever the stale layer says');
+  const deck = normalizeLinearStructureType({ ...base, segmentBuildingDef: { id: 'x_piece', walkableDeck: true } });
+  assert.equal(deck.walkable.layer, 'ground', 'walkableDeck piece => ground layer');
+  assert.deepEqual(deck.walkable.overridesBlockers, ['water']);
+  const none = normalizeLinearStructureType({ ...base, walkable: { layer: 'wallTop' }, segmentBuildingDef: { id: 'x_piece' } });
+  assert.equal(none.walkable, null, 'piece building not walkable => structure not walkable');
+});

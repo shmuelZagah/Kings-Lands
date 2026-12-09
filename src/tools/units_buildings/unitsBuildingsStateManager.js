@@ -1045,10 +1045,33 @@ export class UnitsBuildingsStateManager {
     return this.saveAll();
   }
 
+  /**
+   * A partial building's definition is stored twice in the data (the buildings map entry the lab edits, and the
+   * copy embedded in its linear-structure type). The buildings-map entry is the one every lab tab edits, so before a
+   * save it is copied into the embedded slot - otherwise edits made outside the Partial Buildings tab (Add-ons,
+   * Buildings) would be overwritten again by the stale embedded copy.
+   */
+  _syncPartialDefsFromBuildingsMap() {
+    const bMap = this.buildingsData?.buildings;
+    const types = this.linearStructuresData?.types;
+    if (!bMap || !types) return;
+    for (const st of Object.values(types)) {
+      if (!st || typeof st !== 'object') continue;
+      const isBuilding = st.kind === 'building';
+      const pid = isBuilding ? st.id : st.segmentBuildingId;
+      const def = pid ? bMap[pid] : null;
+      if (!def) continue;
+      const copy = JSON.parse(JSON.stringify(def));
+      if (isBuilding) st.buildingDef = copy;
+      else st.segmentBuildingDef = copy;
+    }
+  }
+
   saveAll() {
     if (this._isSavingAll) return { ok: true };
     this._isSavingAll = true;
     try {
+      this._syncPartialDefsFromBuildingsMap();
       const res = dataRegistry.commitWorking({
         unitStats: this.unitStatsData,
         buildings: this.buildingsData,

@@ -69,6 +69,16 @@ export function getPartialBases(def) {
   return normalizeIdList(def?.partialBases);
 }
 
+/**
+ * Minimum level this building must have before it may be the base of partial `partialId`
+ * (`def.partialBaseLevels[partialId]`, default 1). The same rule for segments (stretch from here)
+ * and building variants (replace this building).
+ */
+export function getPartialBaseMinLevel(def, partialId) {
+  const lv = Math.round(Number(def?.partialBaseLevels?.[partialId]));
+  return Number.isFinite(lv) && lv > 1 ? lv : 1;
+}
+
 /** True when `def` declares itself a base for partial building `partialId`. */
 export function canBeBaseOf(def, partialId) {
   if (!partialId) return false;

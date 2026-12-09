@@ -8,7 +8,7 @@
 
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { getOrderedBuildingsList } from './buildingsTabRenderer.js';
-import { normalizeSlotSet } from '../../data/slotRules.js';
+import { normalizeSlotSet, normalizeIdList } from '../../data/slotRules.js';
 import { renderChipPickerHtml } from './chipPicker.js';
 import { renderFirePointsHtml, firePointsOf } from './firePointsPanel.js';
 import { renderGarrisonBlockHtml, renderEnvironmentAbilitiesHtml } from './buildingRulesPanel.js';
@@ -42,7 +42,6 @@ export function renderAddonsLeftListHtml(stateManager, selectedBuildingId) {
         >
           <div class="flex-1 min-w-0">
             <div class="text-xs truncate">${esc(b.name || b.id)}</div>
-            <div class="text-[10px] text-slate-400 mono truncate">${esc(b.id)}</div>
           </div>
           <span class="shrink-0 rounded px-1.5 py-0.5 text-[10px] mono ${
             circleSlots.length > 0
@@ -184,31 +183,47 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
       <div class="rounded-xl border border-slate-800 bg-slate-950/85 p-3 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="text-xs font-black text-amber-300 truncate">${esc(bDef.name || bDef.id)}</div>
-          <div class="text-[10px] text-slate-400 mono truncate">${esc(bDef.id)}</div>
         </div>
       </div>
 
       ${(() => {
         const cats = stateManager.buildingsData?.buildingCategories || [];
         const catName = (cid) => cats.find((c) => c.id === cid)?.name || cid || 'Other';
-        const partials = Object.values(stateManager.linearStructuresData?.types || dataRegistry.getLinearStructures()?.types || {}).map((pt) => ({
+        const allPartials = Object.values(stateManager.linearStructuresData?.types || dataRegistry.getLinearStructures()?.types || {});
+        const toChip = (pt) => ({
           id: pt.id,
           name: pt.label || pt.id,
           group: catName(pt.category || pt.buildingDef?.category || stateManager.buildingsData?.buildings?.[pt.segmentBuildingId || pt.id]?.category)
-        }));
+        });
+        // Two separate abilities, one list in the data (`partialBases`): segments stretch out of this building,
+        // building variants replace it. Each one asks "from which level of THIS building".
+        const segPartials = allPartials.filter((pt) => (pt.kind || 'segment') === 'segment').map(toChip);
+        const varPartials = allPartials.filter((pt) => pt.kind === 'building').map(toChip);
+        const chosenOf = (list) => normalizeIdList(bDef.partialBases).filter((id) => list.some((c) => c.id === id));
+        const levelRows = (list, pickerId) => chosenOf(list).map((id) => `
+          <label class="flex items-center justify-between gap-2" data-tip="This building must be at least this level before it can do this (1 = any level).">
+            <span class="text-[11px] font-bold text-slate-200 truncate">${esc(list.find((c) => c.id === id)?.name || id)}</span>
+            <span class="flex items-center gap-1.5 shrink-0"><span class="text-[10px] font-semibold text-slate-400">From level</span>
+              <input type="number" min="1" max="10" step="1" data-partial-base-level="${esc(id)}" value="${Math.max(1, Math.round(Number(bDef.partialBaseLevels?.[id])) || 1)}"
+                class="w-16 rounded bg-slate-950 border border-slate-700 focus:border-amber-400 px-2 py-1 text-[11px] font-bold text-slate-100 mono outline-none" /></span>
+          </label>`).join('');
         const hasSlots = slots.length > 0;
         const hasFirePoints = firePointsOf(bDef).length > 0 || Boolean(uiState.enabledFeatures?.firePoints);
-        const hasPartialBases = (Array.isArray(bDef.partialBases) && bDef.partialBases.length > 0) || Boolean(uiState.enabledFeatures?.partialBases);
+        const hasPartialSegments = chosenOf(segPartials).length > 0 || Boolean(uiState.enabledFeatures?.partialSegments);
+        const hasReplaceVariants = chosenOf(varPartials).length > 0 || Boolean(uiState.enabledFeatures?.replaceVariants);
         const hasGarrison = canGarrison(bDef) || Boolean(uiState.enabledFeatures?.garrison);
         const hasEnvAbilities = getBuildingAbilities(bDef).length > 0 || Boolean(uiState.enabledFeatures?.envAbilities);
+        const hasWalkable = Boolean(bDef.walkableTop || bDef.walkableDeck) || Boolean(uiState.enabledFeatures?.walkable);
         const hasAccessPoints = (Array.isArray(bDef.accessPoints) && bDef.accessPoints.length > 0) || Boolean(uiState.enabledFeatures?.accessPoints);
 
         const featureDefs = [
-          { key: 'slots', label: 'Add-on Slots (Circle / On-Span)', active: hasSlots },
+          { key: 'slots', label: 'Add-on Slots (buildings attached to this one)', active: hasSlots },
           { key: 'firePoints', label: 'Fire Points (Shooting)', active: hasFirePoints },
-          { key: 'partialBases', label: 'Partial Buildings (Built from here)', active: hasPartialBases },
+          { key: 'partialSegments', label: 'Partial Segments (stretch out of this building)', active: hasPartialSegments },
+          { key: 'replaceVariants', label: 'Can be replaced by (building variants)', active: hasReplaceVariants },
           { key: 'garrison', label: 'Enterable / Garrison', active: hasGarrison },
           { key: 'envAbilities', label: 'Environment Abilities', active: hasEnvAbilities },
+          { key: 'walkable', label: 'Walkable Surface', active: hasWalkable },
           { key: 'accessPoints', label: 'Climb / Access Points', active: hasAccessPoints }
         ];
         const available = featureDefs.filter((f) => !f.active);
@@ -242,9 +257,23 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
           </div>
           ${hasSlots ? cardsHtml : ''}
           ${hasFirePoints ? featureCard('firePoints', 'Fire Points', renderFirePointsHtml(bDef, null, uiState.selectedFirePointId, uiState.fpScope || 'base')) : ''}
-          ${hasPartialBases ? featureCard('partialBases', 'Partial Buildings (Built from here)', renderChipPickerHtml('bld-base', partials, bDef.partialBases, { emptyText: 'None', groupByCategory: true, tip: 'Partial buildings (fence, wall, bridge...) this building can start or end.' })) : ''}
+          ${hasPartialSegments ? featureCard('partialSegments', 'Partial Segments (stretch out of this building)', renderChipPickerHtml('bld-base-seg', segPartials, chosenOf(segPartials), { emptyText: 'None', groupByCategory: true, tip: 'Segments (fence, wall, bridge...) that start or end at this building.' }) + levelRows(segPartials)) : ''}
+          ${hasReplaceVariants ? featureCard('replaceVariants', 'Can be replaced by (building variants)', renderChipPickerHtml('bld-base-var', varPartials, chosenOf(varPartials), { emptyText: 'None', groupByCategory: true, tip: 'This building can be turned into one of these buildings (the old one is replaced; whatever hangs on it moves to the new one).' }) + levelRows(varPartials)) : ''}
           ${hasGarrison ? featureCard('garrison', 'Enterable / Garrison', renderGarrisonBlockHtml(bDef)) : ''}
           ${hasEnvAbilities ? featureCard('envAbilities', 'Environment Abilities', renderEnvironmentAbilitiesHtml(bDef, uiState.rules || {})) : ''}
+          ${hasWalkable ? featureCard('walkable', 'Walkable Surface', `
+            <label class="flex items-center justify-between gap-2" data-tip="Wall top: units walk on top of it (reached through access points). Bridge deck: units cross over it from the ground.">
+              <span class="text-[10px] font-semibold text-slate-400">Surface</span>
+              <select data-addon-walkable="type" class="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100">
+                <option value="wall" ${bDef.walkableDeck ? '' : 'selected'}>Wall top</option>
+                <option value="deck" ${bDef.walkableDeck ? 'selected' : ''}>Bridge deck</option>
+              </select>
+            </label>
+            ${bDef.walkableDeck ? '' : `<label class="flex items-center justify-between gap-2" data-tip="Height of the walkable top above the ground.">
+              <span class="text-[10px] font-semibold text-slate-400">Top height (m)</span>
+              <input type="number" data-addon-walkable="height" value="${Number(bDef.topHeightMeters) || 4.2}" step="0.1" min="0.5" max="30"
+                class="w-20 rounded bg-slate-950 border border-slate-700 focus:border-amber-400 px-2 py-1 text-[11px] font-bold text-slate-100 mono outline-none" />
+            </label>`}`) : ''}
           ${hasAccessPoints ? featureCard('accessPoints', 'Climb / Access Points', `
             <div class="flex items-center gap-2" data-tip="How many places a unit can climb in/out of this building (a wall top, a tower roof). Only the number is set here; where each one sits is placed in the Animation Lab.">
               <span class="text-[10px] font-semibold text-slate-400">Count</span>
