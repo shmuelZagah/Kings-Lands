@@ -425,9 +425,8 @@ export class GameState {
       // A starting worker company (picked by the race's worker rules, e.g. by its builder trait) keeps its own
       // configured squad size even when the unit is not flagged `isWorker` (otherwise it was clamped to 16..30).
       const isWorkerSquad = Boolean(sq.fromWorkerSpec) || isWorkerUnit(sq.unitType, unitStatsUnits);
-      const count = isWorkerSquad
-        ? Math.max(1, (sq.count | 0) || (uStat?.squadSize | 0) || 3)
-        : fxClamp((sq.count | 0) || (uStat?.squadSize | 0) || 16, 16, 30);
+      // Every squad keeps the size configured for its unit; the fallback only applies when none is configured.
+      const count = Math.max(1, (sq.count | 0) || (uStat?.squadSize | 0) || (isWorkerSquad ? 3 : 16));
       const baseSpawnX = ((sq.spawnX | 0) * FX_ONE) | 0;
       const baseSpawnZ = ((sq.spawnZ | 0) * FX_ONE) | 0;
       const speedPerTickFx = ((toFx(sq.speedMetersPerSec || 4.0) / TICKS_PER_SEC) | 0) || 210;

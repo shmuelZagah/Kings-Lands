@@ -390,6 +390,14 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
   const showBuilds = paramGroupSet.has('builds');
   const showAntiCharge = openedFormationsSet.has('spearWall') || openedFormationsSet.has('pikePhalanx');
 
+  // Tools in the unit's hands (any gear set) decide whether the work panel is shown.
+  const heldToolDefs = [baseEq, ...lds.map((l) => l?.equipment || {})]
+    .flatMap((eq) => Object.values(eq || {}))
+    .map((e) => prefabs[e?.prefab])
+    .filter(Boolean);
+  const hasWorkTool = heldToolDefs.some((d) => d.workTool);
+  const heldMiningTypes = [...new Set(heldToolDefs.map((d) => d.miningType).filter(Boolean))];
+  const hasMiningTool = heldMiningTypes.length > 0;
   const wg = uStat.workerGathering || {
     carryCapacity: 45,
     batchYield: 15,
@@ -717,17 +725,18 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
 
       <!-- Worker Resource Gathering & Doorway Entry -->
       ${
-        uStat.isWorker || unitId === 'worker'
+        uStat.isWorker || unitId === 'worker' || hasWorkTool || hasMiningTool
           ? `
         <div class="rounded-xl border border-amber-400/50 bg-amber-500/10 p-2.5 flex flex-col gap-2">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-black text-amber-300">Worker Gathering & Door Entry</span>
+            <span class="text-xs font-black text-amber-300">Work Stats (Build · Mine · Carry)${hasMiningTool ? ` <span class="font-normal text-amber-200/80">tools: ${heldMiningTypes.join(', ')}</span>` : ''}</span>
             <label class="flex items-center gap-1.5 cursor-pointer">
               <input type="checkbox" data-worker-bool="enterDoorOnDropoff" ${wg.enterDoorOnDropoff !== false ? 'checked' : ''} class="accent-amber-400" />
               <span class="text-[10px] font-bold text-amber-200">Enter Door on Drop-off</span>
             </label>
           </div>
           <div class="grid grid-cols-2 gap-2">
+            ${hasWorkTool || uStat.isWorker || unitId === 'worker' ? numInput('workStats.buildRatePercent', 'Build Rate (%)', uStat.workStats?.buildRatePercent ?? 100, 5, 10, 500) : ''}
             ${numInput('workerGathering.carryCapacity', 'Carry Capacity (Max)', wg.carryCapacity ?? 45, 5, 5, 300)}
             ${numInput('workerGathering.batchYield', 'Batch Yield', wg.batchYield ?? 15, 5, 1, 100)}
           </div>

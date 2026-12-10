@@ -2221,6 +2221,8 @@ export class ConstructionSystem {
         const singleSquadComps = arrivedComps.slice(0, 1);
         let arrivedWorkerUnits = 0;
         let totalStaminaPermille = 0;
+        let buildRateSumPercent = 0;
+        const builderStats = simUnitStats()?.units || null;
 
         if (singleSquadComps.length > 0) {
           this._assignCircularPerimeterSlotsToBuilders(b, singleSquadComps, entitiesMap);
@@ -2230,6 +2232,7 @@ export class ConstructionSystem {
             const ent = entitiesMap.get(comp.memberIds[m]);
             if (ent && ent.hp > 0 && !ent.isMoving) {
               arrivedWorkerUnits = (arrivedWorkerUnits + 1) | 0;
+              buildRateSumPercent = (buildRateSumPercent + (Number(builderStats?.[comp.unitType]?.workStats?.buildRatePercent) | 0 || 100)) | 0;
               totalStaminaPermille = (totalStaminaPermille + (comp.staminaPermille ?? 1000)) | 0;
               ent.dir = fxAtan2((b.zFx - ent.z) | 0, (b.xFx - ent.x) | 0);
               ent.desiredFacingDir = ent.dir;
@@ -2256,6 +2259,8 @@ export class ConstructionSystem {
           if (avgStamina < WORKER_FATIGUE_THRESHOLD_PERMILLE) {
             builderContribution = mulDiv(builderContribution, 600, 1000);
           }
+          // Per-unit build rate (percent, default 100) configured in the Units lab.
+          if (buildRateSumPercent > 0) builderContribution = mulDiv(builderContribution, (buildRateSumPercent / arrivedWorkerUnits) | 0, 100);
           workStepPermille = (workStepPermille + builderContribution) | 0;
         }
 

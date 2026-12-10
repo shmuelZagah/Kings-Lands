@@ -455,6 +455,16 @@ export const studioGearGalleryMethods = {
 
   // ---------------------------------------------------------------- view alone + capture
 
+  /** The camera button sits with the other tools: always while a building is in Rig mode, and while an item is viewed alone. */
+  _syncCaptureButton() {
+    const q = (s) => this.rootContainer?.querySelector?.(s);
+    const show = Boolean(this._viewAlone) || (this.editMode === 'rig' && Boolean(this._isBuildingNow?.()));
+    const cap = q('#st-gear-capture');
+    cap?.classList.toggle('hidden', !show);
+    cap?.classList.toggle('flex', show);
+    q('#st-gear-capture-sep')?.classList.toggle('hidden', !show);
+  },
+
   _setViewAloneUi(on) {
     const q = (s) => this.rootContainer?.querySelector?.(s);
     const moveBtn = q('button[data-gizmo="translate"]');
@@ -561,6 +571,14 @@ export const studioGearGalleryMethods = {
     const prevBg = this.scene.background;
     this.scene.background = null;
     this.renderer.setClearColor?.(0x000000, 0);
+    // Only the object itself is photographed: the grid, the blue plate and the other floor decorations are hidden for the shot.
+    const hiddenDeco = [];
+    for (const c of this.studioPedestalGroup?.children || []) {
+      if (c !== this.currentUnitGroup && c.visible) { c.visible = false; hiddenDeco.push(c); }
+    }
+    const bonesOverlay = this._bonesGroup || this._boneOverlay || null;
+    const bonesWereVisible = bonesOverlay ? bonesOverlay.visible : false;
+    if (bonesOverlay) bonesOverlay.visible = false;
     try {
       this.renderer.render(this.scene, this.camera);
       const src = this.renderer.domElement;
@@ -576,6 +594,8 @@ export const studioGearGalleryMethods = {
       return '';
     } finally {
       this.scene.background = prevBg;
+      for (const c of hiddenDeco) c.visible = true;
+      if (bonesOverlay) bonesOverlay.visible = bonesWereVisible;
       if (gizmoRoot) gizmoRoot.visible = hadGizmo;
       if (attached) tc.attach(attached);
     }
@@ -583,7 +603,7 @@ export const studioGearGalleryMethods = {
 
   _captureGearAlone() {
     const v = this._viewAlone;
-    if (!v) return { ok: false };
+    if (!v) return this._captureBuildingSkinPicture();
     const url = this._gearCaptureDataUrl();
     if (!url) { this._toast('Capture failed'); return { ok: false }; }
     let saved;
@@ -598,6 +618,21 @@ export const studioGearGalleryMethods = {
     this._setViewAloneUi(true);
     this._toast(saved ? 'Picture captured' : 'Picture captured but could not be saved');
     return { ok: saved, url };
+  },
+
+  /** Rig mode on a building: the picture of everything shown now becomes the picture of the selected skin. */
+  _captureBuildingSkinPicture() {
+    const bid = this.unitsData?.units?.[this.currentUnitId]?.buildingId || this.currentUnitId;
+    const e = JSON.parse(JSON.stringify(dataRegistry.getBuildingSkin(bid) || {}));
+    const it = e.items?.[e.active];
+    if (!it || it.pictureOnly) { this._toast('Select a skin first (Skins list)'); return { ok: false }; }
+    const url = this._gearCaptureDataUrl();
+    if (!url) { this._toast('Capture failed'); return { ok: false }; }
+    it.thumbnailUrl = url;
+    const ok = dataRegistry.saveBuildingSkin(bid, e)?.ok !== false;
+    this._toast(ok ? 'Picture captured' : 'Picture captured but could not be saved');
+    this._renderGearPanel?.();
+    return { ok, url };
   },
 
   /** Forget a captured picture; the automatic one is made again. */

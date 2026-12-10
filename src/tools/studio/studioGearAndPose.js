@@ -2079,6 +2079,17 @@ export const studioGearAndPoseMethods = {
     const untyped = [...new Set(Object.values(eq).map((e) => e?.prefab).filter((id) => id && this._prefabSlot(prefabs[id]) === "hand" && !prefabs[id]?.weaponType))];
     const untypedHtml = untyped.length ? `<div class="mt-2 rounded border border-amber-500/50 bg-amber-500/10 p-1.5 text-amber-200">No weapon type yet: <b>${untyped.join(", ")}</b>. Pick one:
       ${untyped.map((id) => `<select class="gear-type rounded bg-slate-800 border border-slate-600 px-1 py-0.5 text-slate-100" data-prefab="${id}"><option value="">${id}: choose type…</option>${weaponTypesList(wtData).map((t) => `<option value="${t.id}">${t.label || t.id}</option>`).join("")}</select>`).join(" ")}</div>` : "";
+    const toolIds = [...new Set(Object.values(eq).map((e) => e?.prefab).filter((id) => id && prefabs[id] && this._prefabSlot(prefabs[id]) === "hand"))];
+    const miningTypes = [["wood", "Wood"], ["stone", "Stone"], ["iron", "Iron"], ["coins", "Gold"]];
+    const toolsHtml = toolIds.length ? `<div class="mt-2 border-t border-slate-700/70 pt-2"><div class="mb-1 text-slate-400">Work tool settings</div>${toolIds.map((id) => {
+      const pf = prefabs[id];
+      return `<div class="mb-1 flex flex-wrap items-center gap-2 rounded border border-slate-700 bg-slate-950/50 px-1.5 py-1">
+        <span class="font-semibold text-slate-200">${this._friendlyPrefabLabel?.(id, pf) || id}</span>
+        <label class="flex items-center gap-1 cursor-pointer" title="A tool the unit builds with"><input type="checkbox" class="gear-tool" data-prefab="${id}" data-tool="workTool" ${pf.workTool ? "checked" : ""} /> Work tool</label>
+        <label class="flex items-center gap-1 cursor-pointer" title="A tool the unit mines or chops with"><input type="checkbox" class="gear-tool" data-prefab="${id}" data-tool="miningTool" ${pf.miningType ? "checked" : ""} /> Mining tool</label>
+        ${pf.miningType ? `<select class="gear-tool-type rounded bg-slate-800 border border-slate-600 px-1 py-0.5 text-slate-100" data-prefab="${id}">${miningTypes.map(([v, l]) => `<option value="${v}" ${pf.miningType === v ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}
+      </div>`;
+    }).join("")}</div>` : "";
     const second = lds.find((l) => l.id !== MAIN_LOADOUT);
     const tab = (id, label) => `<button type="button" class="loadout-tab rounded px-2.5 py-1 font-semibold ${id === this.currentLoadout ? "bg-amber-500 text-slate-950" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}" data-loadout="${id}">${label}</button>`;
     const isWizardHero = this.entityCategory === "heroes" && unitDefNow?.heroClass === "wizard";
@@ -2109,7 +2120,7 @@ export const studioGearAndPoseMethods = {
         </div>`
       : "";
     host.innerHTML = rows.length
-      ? `${loadoutBar}<div class="text-slate-400 leading-snug mb-1">לחיצה על שם החלק בוחרת אותו להנפשה בציר הזמן. לחיצה על <b>Fit</b> מכוונת את מיקום האחיזה הקבוע שלו.</div>${html}${arrowWorkshopHtml}${actionsHtml}${untypedHtml}${importedGearListHtml}`
+      ? `${loadoutBar}<div class="text-slate-400 leading-snug mb-1">לחיצה על שם החלק בוחרת אותו להנפשה בציר הזמן. לחיצה על <b>Fit</b> מכוונת את מיקום האחיזה הקבוע שלו.</div>${html}${arrowWorkshopHtml}${actionsHtml}${untypedHtml}${toolsHtml}${importedGearListHtml}`
       : `<div class="text-slate-500">This unit has no parts that can carry items.</div>${importedGearListHtml}`;
     this._renderGearGallery?.();
   },

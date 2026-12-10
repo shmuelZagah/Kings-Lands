@@ -81,18 +81,28 @@ export function resolveBuildingClip(keyframesMap, buildingType, clipBase, level 
   if (!clean) return null;
   const lv = Math.max(1, Number(level) | 0 || 1);
   const own = lv >= 2 ? [`_lv${lv}`] : [];
+  // The Studio names a building clip `<type>_<race>_<clip>` for whatever race the building belongs to (not only human),
+  // so any race segment is accepted for this building.
+  const raceKey = (sfx) => {
+    if (!buildingType) return null;
+    const head = `${buildingType}_`, tail = `_${clean}${sfx}`;
+    for (const k of Object.keys(kf)) {
+      if (k.length > head.length + tail.length && k.startsWith(head) && k.endsWith(tail) && !k.slice(head.length, k.length - tail.length).includes('_')) return k;
+    }
+    return null;
+  };
   const candidates = [];
   for (const sfx of own) {
-    if (buildingType) candidates.push(`${buildingType}_human_${clean}${sfx}`, `${buildingType}_${clean}${sfx}`);
+    if (buildingType) candidates.push(`${buildingType}_human_${clean}${sfx}`, `${buildingType}_${clean}${sfx}`, raceKey(sfx));
     candidates.push(`building_${clean}${sfx}`);
   }
   if (levelOnly) {
-    for (const k of candidates) if (kf[k]) return k;
+    for (const k of candidates) if (k && kf[k]) return k;
     return null;
   }
-  if (buildingType) candidates.push(`${buildingType}_human_${clean}`, `${buildingType}_${clean}`);
+  if (buildingType) candidates.push(`${buildingType}_human_${clean}`, `${buildingType}_${clean}`, raceKey(''));
   candidates.push(`building_${clean}`, clean);
-  for (const k of candidates) if (kf[k]) return k;
+  for (const k of candidates) if (k && kf[k]) return k;
   return null;
 }
 

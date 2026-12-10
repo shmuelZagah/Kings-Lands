@@ -327,7 +327,7 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
           ? realItems[0][0]
           : (sk?.active || 'default');
         const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-        const card = (sid, label, icon, isPlaceholder = false) => {
+        const card = (sid, label, icon, isPlaceholder = false, pic = '') => {
           const on = activeId === sid;
           return `<button type="button" data-bld-skin-pick="${esc(sid)}" class="relative flex flex-col items-center justify-between gap-1 rounded-lg border-2 p-2 text-center cursor-pointer transition ${
             on
@@ -335,7 +335,7 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
               : 'border-slate-700 bg-slate-900/90 hover:border-slate-500'
           }">
             ${on ? `<span data-skin-check="true" class="pointer-events-none absolute top-1 left-1 z-10 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black shadow ring-1 ring-slate-950">✓</span>` : ''}
-            <span class="text-xl leading-none mt-1">${isPlaceholder ? '📦' : icon}</span>
+            ${pic ? `<img src="${esc(pic)}" alt="" class="h-14 w-full object-contain" />` : `<span class="text-xl leading-none mt-1">${isPlaceholder ? '📦' : icon}</span>`}
             <span class="w-full truncate text-[10.5px] font-bold ${on ? 'text-emerald-300' : 'text-slate-200'}">${esc(label)}</span>
           </button>`;
         };
@@ -346,7 +346,7 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
           </div>
           <div class="grid grid-cols-3 gap-1.5">
             ${showDefault ? card('default', 'Default look', isBuiltin ? '🏰' : '⬜', false) : ''}
-            ${items.map(([sid, it]) => card(sid, it.name || sid, '🏠', Boolean(it.isPlaceholderCube))).join('')}
+            ${items.map(([sid, it]) => card(sid, it.name || sid, '🏠', Boolean(it.isPlaceholderCube), it.thumbnailUrl || '')).join('')}
           </div>
           <select data-bld-skin-select class="hidden">
             ${showDefault ? `<option value="default" ${activeId === 'default' ? 'selected' : ''}>Default look</option>` : ''}

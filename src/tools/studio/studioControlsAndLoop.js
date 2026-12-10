@@ -359,6 +359,7 @@ export const studioControlsAndLoopMethods = {
       }
     }
     this._syncScaleUi();
+    this._syncCaptureButton?.();
     const qs = (s) => this.rootContainer.querySelector(s);
     qs('#st-edit-pose').className = mode === 'pose' ? SEG_ON : SEG_OFF;
     qs('#st-edit-rig').className = mode === 'rig' ? RIG_ON : SEG_OFF;
@@ -875,6 +876,20 @@ export const studioControlsAndLoopMethods = {
       const typeSel = e.target.closest('.gear-type');
       if (typeSel) {
         if (typeSel.value) { this._beginEdit('weapon type'); this.unitsData.prefabs[typeSel.dataset.prefab].weaponType = typeSel.value; this.stateManager.scheduleSave(); this._renderGearPanel(); this.timelineEditor?.refreshClipList(); }
+        return;
+      }
+      const toolBox = e.target.closest('.gear-tool');
+      const toolType = e.target.closest('.gear-tool-type');
+      if (toolBox || toolType) {
+        const el = toolBox || toolType;
+        const pf = this.unitsData.prefabs[el.dataset.prefab];
+        if (!pf) return;
+        this._beginEdit('work tool');
+        if (toolType) pf.miningType = toolType.value;
+        else if (el.dataset.tool === 'workTool') { if (el.checked) pf.workTool = true; else delete pf.workTool; }
+        else if (el.checked) pf.miningType = pf.miningType || 'wood'; else delete pf.miningType;
+        this.stateManager.scheduleSave();
+        this._renderGearPanel();
         return;
       }
       const sel = e.target.closest('.gear-sel');

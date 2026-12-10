@@ -1057,6 +1057,7 @@ export class StudioApp {
 
   _spawnStudioUnit() {
     if (this._viewAlone) this._exitViewAlone();
+    queueMicrotask(() => this._syncCaptureButton?.());
     this._restoreColorPreview();
     if (this.currentUnitGroup) {
       this.studioPedestalGroup.remove(this.currentUnitGroup);
