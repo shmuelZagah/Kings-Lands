@@ -727,22 +727,22 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
 
       <!-- Worker Resource Gathering & Doorway Entry -->
       ${
-        uStat.isWorker || unitId === 'worker' || hasWorkTool || hasMiningTool
+        hasWorkTool || hasMiningTool
           ? `
         <div class="rounded-xl border border-amber-400/50 bg-amber-500/10 p-2.5 flex flex-col gap-2">
           <div class="flex items-center justify-between">
             <span class="text-xs font-black text-amber-300">Work Stats (Build · Mine · Carry)${hasMiningTool ? ` <span class="font-normal text-amber-200/80">tools: ${heldMiningTypes.join(', ')}</span>` : ''}</span>
-            <label class="flex items-center gap-1.5 cursor-pointer">
+            ${hasMiningTool ? `<label class="flex items-center gap-1.5 cursor-pointer">
               <input type="checkbox" data-worker-bool="enterDoorOnDropoff" ${wg.enterDoorOnDropoff !== false ? 'checked' : ''} class="accent-amber-400" />
               <span class="text-[10px] font-bold text-amber-200">Enter Door on Drop-off</span>
-            </label>
+            </label>` : ''}
           </div>
           <div class="grid grid-cols-2 gap-2">
-            ${hasWorkTool || uStat.isWorker || unitId === 'worker' ? numInput('workStats.buildRatePercent', 'Build Rate (%)', uStat.workStats?.buildRatePercent ?? 100, 5, 10, 500) : ''}
-            ${numInput('workerGathering.carryCapacity', 'Carry Capacity (Max)', wg.carryCapacity ?? 45, 5, 5, 300)}
-            ${numInput('workerGathering.batchYield', 'Batch Yield', wg.batchYield ?? 15, 5, 1, 100)}
+            ${hasWorkTool ? numInput('workStats.buildRatePercent', 'Build Rate (%)', uStat.workStats?.buildRatePercent ?? 100, 5, 10, 500) : ''}
+            ${hasMiningTool ? numInput('workerGathering.carryCapacity', 'Carry Capacity (Max)', wg.carryCapacity ?? 45, 5, 5, 300) : ''}
+            ${hasMiningTool ? numInput('workerGathering.batchYield', 'Batch Yield', wg.batchYield ?? 15, 5, 1, 100) : ''}
           </div>
-          <div class="text-[10px] font-bold text-amber-200 pt-1">${hasMiningTool ? 'Harvest Time (sec) &amp; Rate / sec (only what the tools can gather):' : 'Harvest Time (sec) &amp; Rate / sec: (no mining tool equipped yet)'}</div>
+          ${hasMiningTool ? `<div class="text-[10px] font-bold text-amber-200 pt-1">Harvest Time (sec) &amp; Rate / sec (only what the tools can gather):</div>
           <div class="grid grid-cols-4 gap-1.5">
             ${[
               ['wood', '🪵 Wood (s)', wg.harvestTimeSecByResource?.wood ?? 3.5],
@@ -750,7 +750,7 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
               ['iron', '⛓️ Iron (s)', wg.harvestTimeSecByResource?.iron ?? 5.5],
               ['coins', '🪙 Gold (s)', wg.harvestTimeSecByResource?.coins ?? 5.0]
             ]
-              .filter(([resKey]) => !hasMiningTool || heldMiningTypes.includes(resKey))
+              .filter(([resKey]) => heldMiningTypes.includes(resKey))
               .map(([resKey, label, secVal]) => {
                 const batch = Number(wg.batchYield ?? 15) || 15;
                 const sec = Math.max(0.5, Number(secVal) || 3.5);
@@ -763,7 +763,7 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
                 `;
               })
               .join('')}
-          </div>
+          </div>` : ''}
         </div>
       `
           : ''

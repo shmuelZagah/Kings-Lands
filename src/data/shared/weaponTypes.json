@@ -479,11 +479,7 @@
       "label": "Work Tools",
       "hands": 1,
       "isRanged": false,
-      "grantsActions": [
-        "worker_build",
-        "worker_chop",
-        "worker_mine"
-      ],
+      "grantsActions": [],
       "opensFormations": [],
       "opensModes": [],
       "parameterGroups": [
@@ -495,10 +491,10 @@
         "gripOffset": [0.02,-0.12,0.02],
         "gripRotation": [3.1416,0,0.12]
       },
-      "isWorkTool": true,
       "miningTypes": [
-        "coins"
-      ]
+        "wood"
+      ],
+      "isWorkTool": true
     },
     "accessories": {
       "id": "accessories",
