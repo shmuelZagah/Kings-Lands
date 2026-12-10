@@ -438,7 +438,8 @@
     "bridge_segment",
     "wall_gate",
     "wall_tower",
-    "new_building_1"
+    "new_building_1",
+    "new_building_2"
   ],
   "linearStructures.types": [
     "fence",

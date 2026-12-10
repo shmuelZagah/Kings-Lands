@@ -124,6 +124,23 @@ export function loadoutsOf(unitDef) {
   return out;
 }
 export const equipmentOf = (unitDef, loadoutId) => (!loadoutId || loadoutId === MAIN_LOADOUT ? (unitDef?.equipment || {}) : (unitDef?.loadouts?.[loadoutId]?.equipment || {}));
+/** What a unit's tools allow, from every gear set: { work: builds, mining: ['wood', ...] } (weapon-group flags `isWorkTool` / `miningTypes`). */
+export function workToolsOf(unitDef, prefabs, dataOrWt = null) {
+  const wt = weaponTypesOfData(dataOrWt);
+  let work = false;
+  const mining = new Set();
+  for (const ld of loadoutsOf(unitDef)) {
+    for (const entry of Object.values(ld.equipment || {})) {
+      if (!entry) continue;
+      const id = (entry.weaponType && resolveWeaponTypeId(entry.weaponType, wt)) || weaponTypeOf(prefabs?.[entry.prefab], wt);
+      const def = id ? wt?.types?.[id] : null;
+      if (!def) continue;
+      if (def.isWorkTool) work = true;
+      for (const r of def.miningTypes || []) mining.add(r);
+    }
+  }
+  return { work, mining: [...mining] };
+}
 /** A unit shaped as if `loadoutId` were its only equipment: lets the single-loadout helpers below work per loadout. */
 export const asLoadout = (unitDef, loadoutId) => ({ ...unitDef, equipment: equipmentOf(unitDef, loadoutId) });
 

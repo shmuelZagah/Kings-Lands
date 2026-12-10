@@ -32,6 +32,7 @@ import {
   weaponTypeOf,
   weaponTypeDefOf,
   resolveWeaponTypeId,
+  workToolsOf,
   weaponTypesList
 } from '../studio/weaponRules.js';
 import {
@@ -390,13 +391,10 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
   const showBuilds = paramGroupSet.has('builds');
   const showAntiCharge = openedFormationsSet.has('spearWall') || openedFormationsSet.has('pikePhalanx');
 
-  // Tools in the unit's hands (any gear set) decide whether the work panel is shown.
-  const heldToolDefs = [baseEq, ...lds.map((l) => l?.equipment || {})]
-    .flatMap((eq) => Object.values(eq || {}))
-    .map((e) => (e?.weaponType ? wtData?.types?.[resolveWeaponTypeId(e.weaponType, wtData)] : null) || wtData?.types?.[weaponTypeOf(prefabs[e?.prefab], wtData)])
-    .filter(Boolean);
-  const hasWorkTool = heldToolDefs.some((d) => d.isWorkTool);
-  const heldMiningTypes = [...new Set(heldToolDefs.map((d) => d.miningType).filter(Boolean))];
+  // The tools in the unit's hands (any gear set) decide what the work panel shows.
+  const toolInfo = workToolsOf(uVis, prefabs, wtData);
+  const hasWorkTool = toolInfo.work;
+  const heldMiningTypes = toolInfo.mining;
   const hasMiningTool = heldMiningTypes.length > 0;
   const wg = uStat.workerGathering || {
     carryCapacity: 45,
@@ -658,6 +656,10 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
             ${numInput('staminaRunDrainPerTick', 'Stamina Drain', uStat.staminaRunDrainPerTick ?? 2, 1, 0, 20)}
             ${numInput('vsBuildingDamage', 'Siege Dmg', uStat.vsBuildingDamage ?? 10, 1, 0, 1000)}
           </div>
+          <label class="mt-2 flex items-center gap-1.5 cursor-pointer" data-tip="The worker of this race: the match starts with its worker companies. Without one, the game falls back to the Human worker.">
+            <input type="checkbox" data-unit-bool="isWorker" ${uStat.isWorker ? 'checked' : ''} class="accent-amber-400" />
+            <span class="text-[11px] font-bold text-slate-300">Worker Unit (starts the match)</span>
+          </label>
           <label class="mt-2 flex items-center gap-1.5 cursor-pointer" data-tip="Marks the unit as a ranged unit. Normally this follows its weapon.">
             <input type="checkbox" data-unit-bool="isRanged" ${uStat.isRanged ? 'checked' : ''} class="accent-amber-400" />
             <span class="text-[11px] font-bold text-slate-300">Ranged Unit</span>
@@ -740,26 +742,7 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
             ${numInput('workerGathering.carryCapacity', 'Carry Capacity (Max)', wg.carryCapacity ?? 45, 5, 5, 300)}
             ${numInput('workerGathering.batchYield', 'Batch Yield', wg.batchYield ?? 15, 5, 1, 100)}
           </div>
-          <div class="text-[10px] font-bold text-amber-200 pt-1">Allowed Resources to Gather:</div>
-          <div class="grid grid-cols-4 gap-1.5">
-            ${[
-              ['wood', '🪵 Wood'],
-              ['stone', '🪨 Stone'],
-              ['iron', '⛓️ Iron'],
-              ['coins', '🪙 Gold']
-            ]
-              .map(([resKey, resLabel]) => {
-                const enabled = wg.allowedResources?.[resKey] !== false;
-                return `
-                  <label class="flex items-center justify-center gap-1 rounded-lg border ${enabled ? 'border-amber-400/70 bg-amber-500/20 text-amber-100' : 'border-slate-700 bg-slate-900/60 text-slate-500'} px-1.5 py-1 text-[10px] font-bold cursor-pointer select-none transition">
-                    <input type="checkbox" data-worker-resource="${resKey}" ${enabled ? 'checked' : ''} class="accent-amber-400" />
-                    <span>${resLabel}</span>
-                  </label>
-                `;
-              })
-              .join('')}
-          </div>
-          <div class="text-[10px] font-bold text-amber-200 pt-1">Harvest Time (sec) &amp; Rate / sec:</div>
+          <div class="text-[10px] font-bold text-amber-200 pt-1">${hasMiningTool ? 'Harvest Time (sec) &amp; Rate / sec (only what the tools can gather):' : 'Harvest Time (sec) &amp; Rate / sec: (no mining tool equipped yet)'}</div>
           <div class="grid grid-cols-4 gap-1.5">
             ${[
               ['wood', '🪵 Wood (s)', wg.harvestTimeSecByResource?.wood ?? 3.5],
@@ -767,6 +750,7 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
               ['iron', '⛓️ Iron (s)', wg.harvestTimeSecByResource?.iron ?? 5.5],
               ['coins', '🪙 Gold (s)', wg.harvestTimeSecByResource?.coins ?? 5.0]
             ]
+              .filter(([resKey]) => !hasMiningTool || heldMiningTypes.includes(resKey))
               .map(([resKey, label, secVal]) => {
                 const batch = Number(wg.batchYield ?? 15) || 15;
                 const sec = Math.max(0.5, Number(secVal) || 3.5);

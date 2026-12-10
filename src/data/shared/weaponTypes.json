@@ -495,7 +495,10 @@
         "gripOffset": [0.02,-0.12,0.02],
         "gripRotation": [3.1416,0,0.12]
       },
-      "isWorkTool": true
+      "isWorkTool": true,
+      "miningTypes": [
+        "coins"
+      ]
     },
     "accessories": {
       "id": "accessories",

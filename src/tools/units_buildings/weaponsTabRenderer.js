@@ -190,11 +190,14 @@ export function renderWeaponsRightInspectorHtml(stateManager, selectedTypeId, pr
             }">${tDef.isWorkTool ? '🔨 Work tool: ON' : '🔨 Work tool: OFF'}</button>
           </div>
           <div class="flex flex-col gap-1">
-            <span class="text-[10px] font-semibold text-slate-400">Mining Tool</span>
-            <select id="ub-wt-mining-select" class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-bold text-slate-100">
-              ${[['', '⛏️ Not a mining tool'], ['wood', '🪵 Wood'], ['stone', '🪨 Stone'], ['iron', '⛓️ Iron'], ['coins', '🪙 Gold']]
-                .map(([v, l]) => `<option value="${v}" ${(tDef.miningType || '') === v ? 'selected' : ''}>${l}</option>`).join('')}
-            </select>
+            <span class="text-[10px] font-semibold text-slate-400">Mining Tool (can gather)</span>
+            <div class="flex flex-wrap gap-1">
+              ${[['wood', '🪵 Wood'], ['stone', '🪨 Stone'], ['iron', '⛓️ Iron'], ['coins', '🪙 Gold']]
+                .map(([v, l]) => {
+                  const on = (tDef.miningTypes || []).includes(v);
+                  return `<button type="button" data-wt-mining="${v}" class="rounded-lg border px-2 py-1 text-[11px] font-extrabold cursor-pointer ${on ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200' : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800'}">${on ? '✔ ' : ''}${l}</button>`;
+                }).join('')}
+            </div>
           </div>
         </div>
       </div>

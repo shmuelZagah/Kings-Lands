@@ -9,7 +9,8 @@
  *   and physically enter through the door (`enterDoorOnDropoff`, briefly stepping inside the doorway while
  *   the building doors swing open) before depositing resources and exiting back out to harvest!
  */
-import { simBuildings, simUnitStats } from '../simConfig.js';
+import { simBuildings, simUnitStats, simUnitsVisuals, simWeaponTypes } from '../simConfig.js';
+import { workToolsOf } from '../../tools/studio/weaponRules.js';
 import {
   FX_ONE,
   ANGLE_MASK,
@@ -63,18 +64,22 @@ export const GathererState = Object.freeze({
   ENTERING_DOOR: 4
 });
 
-function getWorkerGatheringConfig() {
-  const wg = simUnitStats()?.units?.worker?.workerGathering || {};
+function getWorkerGatheringConfig(unitType = null) {
+  const units = simUnitStats()?.units || {};
+  const wg = (unitType && units[unitType]?.workerGathering) || units.worker?.workerGathering || {};
+  // Resources a unit may gather come from its tools; units without any mining tool keep the old allowed list.
+  const tools = unitType ? workToolsOf(simUnitsVisuals()?.units?.[unitType], simUnitsVisuals()?.prefabs, simWeaponTypes()) : { mining: [] };
+  const allowed = (k) => (tools.mining.length ? tools.mining.includes(k) : wg.allowedResources?.[k] !== false);
   return {
     carryCapacity: Math.max(5, (wg.carryCapacity | 0) || 45),
     batchYield: Math.max(1, (wg.batchYield | 0) || 15),
     enterDoorOnDropoff: wg.enterDoorOnDropoff !== false,
     doorInsideStayTicks: Math.max(2, (wg.doorInsideStayTicks | 0) || 8),
     allowedResources: {
-      wood: wg.allowedResources?.wood !== false,
-      stone: wg.allowedResources?.stone !== false,
-      iron: wg.allowedResources?.iron !== false,
-      coins: wg.allowedResources?.coins !== false
+      wood: allowed('wood'),
+      stone: allowed('stone'),
+      iron: allowed('iron'),
+      coins: allowed('coins')
     },
     harvestTimeSecByResource: {
       wood: Number(wg.harvestTimeSecByResource?.wood) || 3.5,
@@ -171,7 +176,7 @@ export const workerGatheringStepperMethods = {
 
   _activateGatherTaskForCompany(comp, gatherSpec, gameState) {
     const cid = comp.id | 0;
-    const wgCfg = getWorkerGatheringConfig();
+    const wgCfg = getWorkerGatheringConfig(comp.unitType);
     const existingTask = this.companyGatherTasks.get(cid);
     const keepCarry =
       existingTask?.resourceType === gatherSpec.resourceType
@@ -297,7 +302,7 @@ export const workerGatheringStepperMethods = {
       nodeZFx
     };
 
-    const wgCfg = getWorkerGatheringConfig();
+    const wgCfg = getWorkerGatheringConfig(gameState.companies?.get(workerCompanyIds[0])?.unitType);
     if (wgCfg.allowedResources[gatherSpec.resourceType] === false) {
       return false;
     }
@@ -546,7 +551,7 @@ export const workerGatheringStepperMethods = {
       return false;
     }
 
-    const wgCfg = getWorkerGatheringConfig();
+    const wgCfg = getWorkerGatheringConfig(comp.unitType);
     const doorPos = this._getBuildingDoorApproachWorldFx(dropoff, gameState, 1.0);
     const doorTriggerFx = 3 * FX_ONE + 512;
 
@@ -662,7 +667,6 @@ export const workerGatheringStepperMethods = {
 
     if (gameState && enums) {
       const { AnimState } = enums;
-      const wgCfg = getWorkerGatheringConfig();
 
       const unitUnitsForStep = simUnitStats()?.units;
       for (const comp of gameState.companies.values()) {
@@ -688,6 +692,7 @@ export const workerGatheringStepperMethods = {
           continue;
         }
 
+        const wgCfg = getWorkerGatheringConfig(comp.unitType);
         task.carryCapacity = wgCfg.carryCapacity;
 
         if (task.state === GathererState.MOVING_TO_NODE) {

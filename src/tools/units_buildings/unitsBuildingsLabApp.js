@@ -2936,12 +2936,17 @@ export class UnitsBuildingsLabApp {
       this.stateManager.saveAll();
       this._renderWorkspace();
     });
-    rightEl?.querySelector('#ub-wt-mining-select')?.addEventListener('change', (e) => {
-      const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
-      if (!tDef) return;
-      if (e.target.value) tDef.miningType = e.target.value; else delete tDef.miningType;
-      this.stateManager.saveAll();
-      this._renderWorkspace();
+    rightEl?.querySelectorAll('[data-wt-mining]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
+        if (!tDef) return;
+        const r = btn.getAttribute('data-wt-mining');
+        const set = new Set(tDef.miningTypes || []);
+        if (set.has(r)) set.delete(r); else set.add(r);
+        if (set.size) tDef.miningTypes = [...set]; else delete tDef.miningTypes;
+        this.stateManager.saveAll();
+        this._renderWorkspace();
+      });
     });
 
     rightEl?.querySelectorAll('[data-wt-toggle-list]').forEach((btn) => {

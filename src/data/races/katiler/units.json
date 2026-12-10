@@ -1094,7 +1094,7 @@
     "new_unit__7": {
       "id": "katiler_base",
       "race": "katiler",
-      "displayName": "New Unit #7",
+      "displayName": "q",
       "type": "procedural_3d",
       "gltfUrl": null,
       "scale": 1.15,
@@ -3751,7 +3751,7 @@
     "new_unit__7": {
       "id": "new_unit__7",
       "unitTypeIndex": 1,
-      "name": "New Unit #7",
+      "name": "q",
       "baseCharId": "katiler_base",
       "race": "katiler",
       "roleType": "infantry",
@@ -3760,8 +3760,8 @@
       "isRanged": false,
       "isSiege": false,
       "isWorker": false,
-      "squadSize": 20,
-      "popCost": 20,
+      "squadSize": 1,
+      "popCost": 1,
       "cost": {
         "coins": 150,
         "wood": 0,
@@ -3814,7 +3814,10 @@
           "allowedModes": []
         }
       },
-      "allowedModes": []
+      "allowedModes": [],
+      "buildTraits": [
+        "builder"
+      ]
     }
   }
 }

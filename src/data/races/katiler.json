@@ -15,7 +15,8 @@
   ],
   "buildings": "races/katiler/buildings.json",
   "buildingIds": [
-    "new_building_1"
+    "new_building_1",
+    "new_building_2"
   ],
   "partialBuildingIds": [],
   "heroes": [],

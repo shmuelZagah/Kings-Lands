@@ -2,13 +2,60 @@
   "buildings": {
     "new_building_1": {
       "id": "new_building_1",
-      "name": "New Building #1",
+      "name": "st",
       "race": "katiler",
       "isCustom": true,
       "buildRequirements": [
         "builder"
       ],
       "isResourceDropoff": false,
+      "cost": {
+        "coins": 100,
+        "wood": 60,
+        "stone": 0,
+        "iron": 0
+      },
+      "description": "",
+      "footprintRadiusMeters": 4,
+      "footprintLength": 8,
+      "footprintWidth": 8,
+      "buildTimeTicks": 900,
+      "maxHp": 650,
+      "canAutoLevel": false,
+      "maxLevel": 3,
+      "trainSpeedBonusPctPerLevel": 0,
+      "hpPerLevelBonus": 200,
+      "damageStages": [70,35],
+      "options": [
+        {
+          "id": "new_unit__7",
+          "name": "q",
+          "kind": "unit",
+          "unitType": "new_unit__7",
+          "unlockLevel": 1,
+          "cost": {
+            "coins": 150,
+            "wood": 0,
+            "stone": 0,
+            "iron": 30
+          },
+          "trainTicks": 120,
+          "xpReward": 40
+        }
+      ],
+      "arrowProtectionPermille": 700,
+      "meleeProtectionPermille": 350,
+      "isHq": true
+    },
+    "new_building_2": {
+      "id": "new_building_2",
+      "name": "New Building #2",
+      "race": "katiler",
+      "isCustom": true,
+      "buildRequirements": [
+        "builder"
+      ],
+      "isResourceDropoff": true,
       "cost": {
         "coins": 100,
         "wood": 60,
