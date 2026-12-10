@@ -26,7 +26,7 @@ import {
   WORKER_FATIGUE_THRESHOLD_PERMILLE
 } from '../formations/company.js';
 import { generateDeterministicTreesFx, generateDeterministicMinesFx } from '../world/worldGen.js';
-import { isCompanyWorker } from '../../data/raceRuntimeRules.js';
+import { isCompanyWorker, dropoffAllowsEntry } from '../../data/raceRuntimeRules.js';
 
 export const ResourceTypes = Object.freeze({
   COINS: 'coins',
@@ -68,10 +68,11 @@ function getWorkerGatheringConfig(unitType = null) {
   const units = simUnitStats()?.units || {};
   const wg = (unitType && units[unitType]?.workerGathering) || units.worker?.workerGathering || {};
   // Resources a unit may gather come from its tools; units without any mining tool keep the old allowed list.
-  const tools = unitType ? workToolsOf(simUnitsVisuals()?.units?.[unitType], simUnitsVisuals()?.prefabs, simWeaponTypes()) : { mining: [] };
+  const tools = unitType ? workToolsOf(simUnitsVisuals()?.units?.[unitType], simUnitsVisuals()?.prefabs, simWeaponTypes()) : { mining: [], carryBonus: 0 };
+  const carryBonus = tools.carryBonus | 0;
   const allowed = (k) => (tools.mining.length ? tools.mining.includes(k) : wg.allowedResources?.[k] !== false);
   return {
-    carryCapacity: Math.max(5, (wg.carryCapacity | 0) || 45),
+    carryCapacity: Math.max(5, (wg.carryCapacity | 0) || 45) + carryBonus,
     batchYield: Math.max(1, (wg.batchYield | 0) || 15),
     enterDoorOnDropoff: wg.enterDoorOnDropoff !== false,
     doorInsideStayTicks: Math.max(2, (wg.doorInsideStayTicks | 0) || 8),
@@ -572,7 +573,7 @@ export const workerGatheringStepperMethods = {
     if (closestToDoorFx <= doorTriggerFx) {
       comp.isWorking = true;
       comp._explicitDoorTicks = ((comp._explicitDoorTicks | 0) + 1) | 0;
-      if (wgCfg.enterDoorOnDropoff && comp._explicitDoorTicks <= wgCfg.doorInsideStayTicks) {
+      if (wgCfg.enterDoorOnDropoff && dropoffAllowsEntry(this.buildingDefs?.[dropoff.type]) && comp._explicitDoorTicks <= wgCfg.doorInsideStayTicks) {
         this._funnelWorkersIntoBuildingDoor(comp, dropoff, gameState);
         return true;
       }
@@ -987,7 +988,7 @@ export const workerGatheringStepperMethods = {
             comp.isWorking = true;
             task.doorStayTicks = ((task.doorStayTicks | 0) + 1) | 0;
 
-            if (wgCfg.enterDoorOnDropoff && task.doorStayTicks <= wgCfg.doorInsideStayTicks) {
+            if (wgCfg.enterDoorOnDropoff && dropoffAllowsEntry(this.buildingDefs?.[dropoff.type]) && task.doorStayTicks <= wgCfg.doorInsideStayTicks) {
               this._funnelWorkersIntoBuildingDoor(comp, dropoff, gameState);
               continue;
             }

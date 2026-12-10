@@ -182,6 +182,18 @@ export function renderWeaponsRightInspectorHtml(stateManager, selectedTypeId, pr
           </div>
         </div>
 
+        <div class="grid grid-cols-2 gap-2" data-tip="Passive items help all the time, even in another gear set. Carry Bonus adds to the carry capacity of the whole company.">
+          <div class="flex flex-col gap-1">
+            <span class="text-[10px] font-semibold text-slate-400">Passive</span>
+            <button type="button" id="ub-wt-passive-toggle" class="flex-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+              tDef.isPassive ? 'border-sky-400 bg-sky-500/20 text-sky-200' : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+            }">${tDef.isPassive ? '🎒 Passive: ON (works in any gear set)' : '🎒 Passive: OFF (only while in use)'}</button>
+          </div>
+          <label class="flex flex-col gap-1">
+            <span class="text-[10px] font-semibold text-slate-400">Carry Bonus</span>
+            <input type="number" id="ub-wt-carry-bonus" min="0" max="300" step="5" value="${Number(tDef.carryBonus) || 0}" class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-bold text-slate-100" />
+          </label>
+        </div>
         <div class="grid grid-cols-2 gap-2" data-tip="Work tools let a unit build; mining tools let it gather the chosen resource. The unit then gets a Work Stats panel in the Units tab.">
           <div class="flex flex-col gap-1">
             <span class="text-[10px] font-semibold text-slate-400">Work Tool</span>

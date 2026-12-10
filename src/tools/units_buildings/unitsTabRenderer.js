@@ -739,7 +739,7 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
           </div>
           <div class="grid grid-cols-2 gap-2">
             ${hasWorkTool ? numInput('workStats.buildRatePercent', 'Build Rate (%)', uStat.workStats?.buildRatePercent ?? 100, 5, 10, 500) : ''}
-            ${hasMiningTool ? numInput('workerGathering.carryCapacity', 'Carry Capacity (Max)', wg.carryCapacity ?? 45, 5, 5, 300) : ''}
+            ${hasMiningTool ? `<div class="flex flex-col gap-0.5">${numInput('workerGathering.carryCapacity', 'Carry Capacity (Max)', wg.carryCapacity ?? 45, 5, 5, 300)}<span class="text-[9px] font-bold text-emerald-300/90 text-center mono" id="ub-carry-total" data-carry-bonus="${toolInfo.carryBonus | 0}">${toolInfo.carryBonus ? `+${toolInfo.carryBonus} from gear = ${(Number(wg.carryCapacity ?? 45) || 45) + toolInfo.carryBonus} total` : 'no gear bonus'}</span></div>` : ''}
             ${hasMiningTool ? numInput('workerGathering.batchYield', 'Batch Yield', wg.batchYield ?? 15, 5, 1, 100) : ''}
           </div>
           ${hasMiningTool ? `<div class="text-[10px] font-bold text-amber-200 pt-1">Harvest Time (sec) &amp; Rate / sec (only what the tools can gather):</div>
@@ -758,7 +758,7 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
                 return `
                   <div class="flex flex-col gap-0.5">
                     ${numInput(`workerGathering.harvestTimeSecByResource.${resKey}`, label, secVal, 0.5, 0.5, 60)}
-                    <span class="text-[9px] text-emerald-300/90 font-bold text-center mono">${rate}/s</span>
+                    <span class="text-[9px] text-emerald-300/90 font-bold text-center mono" data-rate-for="${resKey}">${rate}/s</span>
                   </div>
                 `;
               })

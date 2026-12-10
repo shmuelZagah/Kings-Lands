@@ -54,9 +54,9 @@ function resetAll() {
 function startCounts(stat) {
   resetAll();
   const us = dataRegistry.getUnitStats();
-  us.units.kat_builder = { ...us.units.worker, id: 'kat_builder', name: 'Kat Builder', race: 'katiler', ...stat };
+  us.units.kat_builder = { ...us.units.worker, id: 'kat_builder', name: 'Kat Builder', race: 'testrace', ...stat };
   const uv = dataRegistry.getUnitsVisuals();
-  uv.units.kat_builder = { ...JSON.parse(JSON.stringify(uv.units.worker)), id: 'kat_builder', race: 'katiler' };
+  uv.units.kat_builder = { ...JSON.parse(JSON.stringify(uv.units.worker)), id: 'kat_builder', race: 'testrace' };
   const r0 = dataRegistry.saveUnits({ stats: us, visuals: uv });
   assert.equal(r0.ok, true, JSON.stringify(r0).slice(0, 400));
   const gs = new GameState({
@@ -65,7 +65,7 @@ function startCounts(stat) {
     matchSetup: {
       useMatchSetup: true,
       participants: [
-        { team: 1, x: 2048, z: 1660, facingDir: 256, role: 'player', controller: 'player', race: 'katiler', slotIndex: 0 },
+        { team: 1, x: 2048, z: 1660, facingDir: 256, role: 'player', controller: 'player', race: 'testrace', slotIndex: 0 },
         { team: 2, x: 2048, z: 2420, facingDir: 768, role: 'ai_enemy', controller: 'ai', race: 'human', slotIndex: 1 }
       ]
     }

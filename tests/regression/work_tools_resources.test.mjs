@@ -3,11 +3,22 @@ import assert from 'node:assert/strict';
 import { workToolsOf } from '../../src/tools/studio/weaponRules.js';
 
 test('a unit may gather exactly what its tools can mine, over every gear set', () => {
-  const wt = { types: { pick: { id: 'pick', isWorkTool: true, miningTypes: ['stone', 'iron'] }, axe: { id: 'axe', miningTypes: ['wood'] }, sword: { id: 'sword' } } };
+  const wt = { types: { pick: { id: 'pick', isWorkTool: true, miningTypes: ['stone', 'iron'] }, axe: { id: 'axe', miningTypes: ['wood'], isPassive: true, carryBonus: 20 }, sword: { id: 'sword' }, bag: { id: 'bag', carryBonus: 15 } } };
   const prefabs = { p: { weaponType: 'pick' }, a: { weaponType: 'axe' }, s: { weaponType: 'sword' } };
   const unit = { equipment: { weapon_socket_R: { prefab: 'p' } }, loadouts: { two: { equipment: { weapon_socket_R: { prefab: 'a' } } } } };
   const r = workToolsOf(unit, prefabs, wt);
   assert.equal(r.work, true);
   assert.deepEqual(r.mining.sort(), ['iron', 'stone', 'wood']);
-  assert.deepEqual(workToolsOf({ equipment: { weapon_socket_R: { prefab: 's' } } }, prefabs, wt), { work: false, mining: [] });
+  assert.equal(r.carryBonus, 20);
+  // An active (non-passive) item in a second gear set does not count; the main set always does.
+  const prefabs2 = { ...prefabs, b: { weaponType: 'bag' } };
+  const u2 = { equipment: { weapon_socket_R: { prefab: 'b' } }, loadouts: { two: { equipment: { weapon_socket_R: { prefab: 'b' } } } } };
+  assert.equal(workToolsOf(u2, prefabs2, wt).carryBonus, 15);
+  assert.deepEqual(workToolsOf({ equipment: { weapon_socket_R: { prefab: 's' } } }, prefabs, wt), { work: false, mining: [], carryBonus: 0 });
+});
+
+import { dropoffAllowsEntry } from '../../src/data/raceRuntimeRules.js';
+test('workers enter a drop-off building unless the building says no', () => {
+  assert.equal(dropoffAllowsEntry({}), true);
+  assert.equal(dropoffAllowsEntry({ dropoffAllowsEntry: false }), false);
 });

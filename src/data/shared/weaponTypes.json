@@ -363,7 +363,8 @@
         "socket": "stow_back",
         "gripOffset": [0,0.08,-0.1],
         "gripRotation": [0,3.1416,0]
-      }
+      },
+      "isPassive": true
     },
     "hybrid_melee_throw": {
       "id": "hybrid_melee_throw",

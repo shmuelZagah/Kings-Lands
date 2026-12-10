@@ -124,10 +124,15 @@ export function loadoutsOf(unitDef) {
   return out;
 }
 export const equipmentOf = (unitDef, loadoutId) => (!loadoutId || loadoutId === MAIN_LOADOUT ? (unitDef?.equipment || {}) : (unitDef?.loadouts?.[loadoutId]?.equipment || {}));
-/** What a unit's tools allow, from every gear set: { work: builds, mining: ['wood', ...] } (weapon-group flags `isWorkTool` / `miningTypes`). */
+/**
+ * What a unit's tools give it, from its gear: { work: builds, mining: ['wood', ...], carryBonus }.
+ * Everything in the Main gear set counts; items in the other gear sets count only when their weapon group is Passive
+ * (a passive item helps all the time, an active one only while it is the set in use).
+ */
 export function workToolsOf(unitDef, prefabs, dataOrWt = null) {
   const wt = weaponTypesOfData(dataOrWt);
   let work = false;
+  let carryBonus = 0;
   const mining = new Set();
   for (const ld of loadoutsOf(unitDef)) {
     for (const entry of Object.values(ld.equipment || {})) {
@@ -135,11 +140,13 @@ export function workToolsOf(unitDef, prefabs, dataOrWt = null) {
       const id = (entry.weaponType && resolveWeaponTypeId(entry.weaponType, wt)) || weaponTypeOf(prefabs?.[entry.prefab], wt);
       const def = id ? wt?.types?.[id] : null;
       if (!def) continue;
+      if (ld.id !== MAIN_LOADOUT && !def.isPassive) continue;
       if (def.isWorkTool) work = true;
       for (const r of def.miningTypes || []) mining.add(r);
+      carryBonus += Math.max(0, Number(def.carryBonus) || 0);
     }
   }
-  return { work, mining: [...mining] };
+  return { work, mining: [...mining], carryBonus };
 }
 /** A unit shaped as if `loadoutId` were its only equipment: lets the single-loadout helpers below work per loadout. */
 export const asLoadout = (unitDef, loadoutId) => ({ ...unitDef, equipment: equipmentOf(unitDef, loadoutId) });

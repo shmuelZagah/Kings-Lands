@@ -1943,9 +1943,27 @@ export class UnitsBuildingsLabApp {
         }
         setNestedField(uStat, pathStr, stored);
         this.stateManager.scheduleSave();
+        if (pathStr.startsWith('workerGathering.')) this._refreshWorkStatsCaptions(rightEl, uStat);
         if (pathStr === 'radiusMeters') this._spawnPreview3D?.();
       });
     });
+  }
+
+  /** Keeps the green captions of the Work Stats panel (rate per second, carry total) in step with the numbers being typed. */
+  _refreshWorkStatsCaptions(root, uStat) {
+    const wg = uStat?.workerGathering || {};
+    const defaults = { wood: 3.5, stone: 4.8, iron: 5.5, coins: 5.0 };
+    const batch = Number(wg.batchYield ?? 15) || 15;
+    root?.querySelectorAll('[data-rate-for]').forEach((el) => {
+      const k = el.getAttribute('data-rate-for');
+      const sec = Math.max(0.5, Number(wg.harvestTimeSecByResource?.[k] ?? defaults[k]) || 3.5);
+      el.textContent = `${(batch / sec).toFixed(1)}/s`;
+    });
+    const tot = root?.querySelector('#ub-carry-total');
+    if (tot) {
+      const bonus = Number(tot.getAttribute('data-carry-bonus')) || 0;
+      tot.textContent = bonus ? `+${bonus} from gear = ${(Number(wg.carryCapacity ?? 45) || 45) + bonus} total` : 'no gear bonus';
+    }
   }
 
   /** Square crop of the current 3D building view (grid hidden) as a small PNG for the build-menu icon. */
@@ -2182,6 +2200,7 @@ export class UnitsBuildingsLabApp {
         if (!bDef) return;
         bDef[key] = Boolean(chk.checked);
         this.stateManager.scheduleSave();
+        if (key === 'isResourceDropoff') this._renderWorkspace();
       });
     });
 
@@ -2933,6 +2952,21 @@ export class UnitsBuildingsLabApp {
       const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
       if (!tDef) return;
       if (tDef.isWorkTool) delete tDef.isWorkTool; else tDef.isWorkTool = true;
+      this.stateManager.saveAll();
+      this._renderWorkspace();
+    });
+    rightEl?.querySelector('#ub-wt-passive-toggle')?.addEventListener('click', () => {
+      const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
+      if (!tDef) return;
+      if (tDef.isPassive) delete tDef.isPassive; else tDef.isPassive = true;
+      this.stateManager.saveAll();
+      this._renderWorkspace();
+    });
+    rightEl?.querySelector('#ub-wt-carry-bonus')?.addEventListener('change', (e) => {
+      const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
+      if (!tDef) return;
+      const v = Math.max(0, Math.round(Number(e.target.value) || 0));
+      if (v) tDef.carryBonus = v; else delete tDef.carryBonus;
       this.stateManager.saveAll();
       this._renderWorkspace();
     });

@@ -13883,11 +13883,11 @@
       },
       "workerGathering": {
         "carryCapacity": 45,
-        "batchYield": 15,
+        "batchYield": 2,
         "enterDoorOnDropoff": true,
         "doorInsideStayTicks": 10,
         "harvestTimeSecByResource": {
-          "wood": 2,
+          "wood": 6,
           "stone": 4.8,
           "iron": 5.5,
           "coins": 5

@@ -49,6 +49,7 @@ This document defines the project's mandatory architectural invariants. These ru
 - **Reference Integrity:** Validate cross-references among units, buildings, abilities, factions, animations, and other data-driven definitions where applicable.
 - **Explicit Defaults:** Missing, invalid, or optional configuration values must follow documented defaults and validation rules. Do not silently invent gameplay values.
 - **Safe Failure:** Invalid configuration should produce a clear, actionable diagnostic rather than silently corrupting gameplay state.
+- **The Labs Are The Only Authoring Path (core rule):** Every ability, attribute and rule of a unit, weapon, building or race must be definable in the labs (Units & Buildings lab, Animation lab) and stored as data. No behaviour may exist only in code or hand-edited data. The shipped units, weapons and buildings are nothing more than data that initialises the labs: someone building the game from scratch with only the labs, without a single shipped unit, must be able to recreate exactly the same game. A new mechanic is therefore not finished until the lab can set it; when a feature needs a new rule, the rule gets a lab control first and the simulation reads the data it writes. Periodically verify this by building a new race from scratch using only the labs.
 - **Persisted Data Compatibility:** If a data format used by saves or other persisted state changes, define the necessary versioning or migration behavior before shipping the change.
 
 ## 6. Existing Codebase Integrity & API Contracts

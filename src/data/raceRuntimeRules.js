@@ -20,6 +20,11 @@ export function isWorkerUnit(unitType, unitStatsUnits = null) {
   return Boolean(uStat?.isWorker);
 }
 
+/** A drop-off building that workers walk into (door) to hand in resources; set per building in the Buildings lab (default: yes). */
+export function dropoffAllowsEntry(def) {
+  return def?.dropoffAllowsEntry !== false;
+}
+
 export function isCompanyWorker(comp, unitStatsUnits = null) {
   if (!comp) return false;
   if (comp.unitType === 'worker') return true;
