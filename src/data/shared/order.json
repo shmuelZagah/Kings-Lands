@@ -459,17 +459,7 @@
     "building_damage_stage_1",
     "building_damage_stage_2",
     "building_collapse_destroy",
-    "building_victory_cheer",
-    "build_construct",
-    "idle",
-    "recruit_spawn",
-    "damage_stage_1",
-    "damage_stage_2",
-    "collapse_destroy",
-    "victory_cheer",
-    "new_building_1_katiler_build_construct"
+    "building_victory_cheer"
   ],
-  "buildingVisuals.procedural": [
-    "idle"
-  ]
+  "buildingVisuals.procedural": []
 }

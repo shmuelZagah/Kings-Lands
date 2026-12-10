@@ -181,6 +181,22 @@ export function renderWeaponsRightInspectorHtml(stateManager, selectedTypeId, pr
             </button>
           </div>
         </div>
+
+        <div class="grid grid-cols-2 gap-2" data-tip="Work tools let a unit build; mining tools let it gather the chosen resource. The unit then gets a Work Stats panel in the Units tab.">
+          <div class="flex flex-col gap-1">
+            <span class="text-[10px] font-semibold text-slate-400">Work Tool</span>
+            <button type="button" id="ub-wt-worktool-toggle" class="flex-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition cursor-pointer ${
+              tDef.isWorkTool ? 'border-amber-400 bg-amber-500/20 text-amber-200' : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+            }">${tDef.isWorkTool ? '🔨 Work tool: ON' : '🔨 Work tool: OFF'}</button>
+          </div>
+          <div class="flex flex-col gap-1">
+            <span class="text-[10px] font-semibold text-slate-400">Mining Tool</span>
+            <select id="ub-wt-mining-select" class="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-bold text-slate-100">
+              ${[['', '⛏️ Not a mining tool'], ['wood', '🪵 Wood'], ['stone', '🪨 Stone'], ['iron', '⛓️ Iron'], ['coins', '🪙 Gold']]
+                .map(([v, l]) => `<option value="${v}" ${(tDef.miningType || '') === v ? 'selected' : ''}>${l}</option>`).join('')}
+            </select>
+          </div>
+        </div>
       </div>
 
       <!-- Granted Actions -->

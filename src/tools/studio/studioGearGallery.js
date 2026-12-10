@@ -463,6 +463,10 @@ export const studioGearGalleryMethods = {
     cap?.classList.toggle('hidden', !show);
     cap?.classList.toggle('flex', show);
     q('#st-gear-capture-sep')?.classList.toggle('hidden', !show);
+    if (cap && !cap._captureBound) {
+      cap._captureBound = true;
+      cap.addEventListener('click', () => this._captureGearAlone());
+    }
   },
 
   _setViewAloneUi(on) {
@@ -484,7 +488,6 @@ export const studioGearGalleryMethods = {
       if (cap) cap.title = gearThumbnailSource(this.unitsData?.prefabs, this._viewAlone.id) === 'captured' ? 'Re-capture picture' : 'Capture picture';
     }
     if (!this._galleryControlsBound) {
-      q('#st-gear-capture')?.addEventListener('click', () => this._captureGearAlone());
       q('#st-gear-alone-reset')?.addEventListener('click', () => this._resetGearPicture());
       this._galleryControlsBound = true;
     }

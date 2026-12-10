@@ -736,6 +736,17 @@ export class BuildingModelFactory {
     if (doorLeaves?.doorLeafL) bodyGroup.add(doorLeaves.doorLeafL);
     if (doorLeaves?.doorLeafR) bodyGroup.add(doorLeaves.doorLeafR);
     group.add(bodyGroup);
+    if (isGhost) {
+      // The ghost shows the building exactly as it stands in the game: the Studio rig edits (pelvis + torso) move/scale/rotate the whole body.
+      const rigDef = bld.buildingDefOverride || this._getBuildingsData()?.buildings?.[type] || null;
+      const rP = rigDef?.studioRig?.pelvis, rT = rigDef?.studioRig?.torso;
+      const sP = rP?.scale || [1, 1, 1], sT = rT?.scale || [1, 1, 1];
+      bodyGroup.scale.set((sP[0] ?? 1) * (sT[0] ?? 1), (sP[1] ?? 1) * (sT[1] ?? 1), (sP[2] ?? 1) * (sT[2] ?? 1));
+      const off = (o) => (o?.pos ? [o.pos[0] || 0, (o.pos[1] ?? 0.12) - 0.12, o.pos[2] || 0] : [0, 0, 0]);
+      const oP = off(rP), oT = off(rT);
+      bodyGroup.position.set(oP[0] + oT[0], oP[1] + oT[1], oP[2] + oT[2]);
+      applyObjectQuat(bodyGroup, composeQuat(rP?.rot ? eulerXYZToQuat(rP.rot) : [0, 0, 0, 1], rT?.rot ? eulerXYZToQuat(rT.rot) : [0, 0, 0, 1]));
+    }
     const partsRoot = new THREE.Group();
     partsRoot.name = 'parts_root';
     bodyGroup.add(partsRoot);

@@ -2929,6 +2929,21 @@ export class UnitsBuildingsLabApp {
       this._renderWorkspace();
     });
 
+    rightEl?.querySelector('#ub-wt-worktool-toggle')?.addEventListener('click', () => {
+      const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
+      if (!tDef) return;
+      if (tDef.isWorkTool) delete tDef.isWorkTool; else tDef.isWorkTool = true;
+      this.stateManager.saveAll();
+      this._renderWorkspace();
+    });
+    rightEl?.querySelector('#ub-wt-mining-select')?.addEventListener('change', (e) => {
+      const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
+      if (!tDef) return;
+      if (e.target.value) tDef.miningType = e.target.value; else delete tDef.miningType;
+      this.stateManager.saveAll();
+      this._renderWorkspace();
+    });
+
     rightEl?.querySelectorAll('[data-wt-toggle-list]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const listField = btn.getAttribute('data-wt-toggle-list');

@@ -393,9 +393,9 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
   // Tools in the unit's hands (any gear set) decide whether the work panel is shown.
   const heldToolDefs = [baseEq, ...lds.map((l) => l?.equipment || {})]
     .flatMap((eq) => Object.values(eq || {}))
-    .map((e) => prefabs[e?.prefab])
+    .map((e) => (e?.weaponType ? wtData?.types?.[resolveWeaponTypeId(e.weaponType, wtData)] : null) || wtData?.types?.[weaponTypeOf(prefabs[e?.prefab], wtData)])
     .filter(Boolean);
-  const hasWorkTool = heldToolDefs.some((d) => d.workTool);
+  const hasWorkTool = heldToolDefs.some((d) => d.isWorkTool);
   const heldMiningTypes = [...new Set(heldToolDefs.map((d) => d.miningType).filter(Boolean))];
   const hasMiningTool = heldMiningTypes.length > 0;
   const wg = uStat.workerGathering || {
