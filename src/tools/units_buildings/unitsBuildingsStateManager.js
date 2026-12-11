@@ -11,7 +11,21 @@
 import { dataRegistry, DEFAULT_BASE_CHAR_ID, resolveBaseCharId } from '../../data/dataRegistry.js';
 import { computeCapabilitiesForLoadout } from '../../sim/combatCapabilitiesRegistry.js';
 import { StudioStateManager } from '../studio/studioStateManager.js';
-import { MAIN_LOADOUT, HAND_SOCKETS, heldItems, loadoutsOf, asLoadout, restow, weaponTypeOf, weaponTypeDefOf, resolveWeaponTypeId } from '../studio/weaponRules.js';
+import {
+  MAIN_LOADOUT,
+  HAND_SOCKETS,
+  heldItems,
+  loadoutsOf,
+  asLoadout,
+  restow,
+  weaponTypeOf,
+  weaponTypeDefOf,
+  resolveWeaponTypeId,
+  resolveWeaponFeatures,
+  migrateWeaponTypeDef,
+  setWeaponTypeFeature,
+  syncWeaponTypeDerivedFields
+} from '../studio/weaponRules.js';
 import { getEquipmentCombatBase } from '../studio/clipResolver.js';
 import { downloadBytes } from '../studio/portraitRenderer.js';
 import { listStudioBaseChoices, removeUnitAcrossLabs, isNonCombatBaseOrMountVisual } from '../labSync.js';
@@ -607,7 +621,6 @@ export class UnitsBuildingsStateManager {
       isMounted: Boolean(isMounted),
       isRanged: isRangedUnit,
       isSiege: false,
-      isWorker: false,
       roleType: isMounted ? 'cavalry' : isRangedUnit ? 'ranged' : 'infantry',
       squadSize: isMounted ? 16 : 20,
       popCost: isMounted ? 16 : 20,
@@ -845,7 +858,12 @@ export class UnitsBuildingsStateManager {
     const wtData = this.weaponTypesData || dataRegistry.getWeaponTypesData();
     const effLd = loadoutId || MAIN_LOADOUT;
     let targetEq = uVis.equipment || (uVis.equipment = {});
-    if (effLd !== MAIN_LOADOUT && uVis.loadouts?.[effLd]) {
+    if (effLd !== MAIN_LOADOUT) {
+      if (!uVis.loadouts) uVis.loadouts = {};
+      if (!uVis.loadouts[effLd]) {
+        if (!typeId || typeId === 'none') return true;
+        uVis.loadouts[effLd] = { label: 'Set 2', combatAnim: 'attack_slash', equipment: {} };
+      }
       targetEq =
         uVis.loadouts[effLd].equipment ||
         (uVis.loadouts[effLd].equipment = {});
@@ -1040,7 +1058,7 @@ export class UnitsBuildingsStateManager {
   deleteUnit(unitId) {
     const unitsObj = this.unitStatsData.units || {};
     const uStat = unitsObj[unitId];
-    if (!uStat || uStat.isWorker || unitId === 'worker' || Object.keys(unitsObj).length <= 1) {
+    if (!uStat || Object.keys(unitsObj).length <= 1) {
       return false;
     }
     this._isSavingAll = true;
@@ -1082,6 +1100,12 @@ export class UnitsBuildingsStateManager {
     for (const b of Object.values(bd.buildings || {})) strip(b, 'buildRequirements');
     for (const t of Object.values(this.linearStructuresData?.types || {})) strip(t, 'buildRequirements');
     for (const u of Object.values(this.unitStatsData?.units || {})) strip(u, 'buildTraits');
+    for (const tDef of Object.values(this.weaponTypesData?.types || {})) {
+      if (Array.isArray(tDef?.features?.build?.traits)) {
+        tDef.features.build.traits = tDef.features.build.traits.filter((x) => x !== id);
+        syncWeaponTypeDerivedFields(tDef);
+      }
+    }
     return this.saveAll();
   }
 
@@ -1295,11 +1319,19 @@ export class UnitsBuildingsStateManager {
 
     const cleanHands = Number(hands) === 2 ? 2 : 1;
     const ranged = Boolean(isRanged);
-    typesMap[id] = {
+    typesMap[id] = migrateWeaponTypeDef({
       id,
       label: baseLabel,
       hands: cleanHands,
       isRanged: ranged,
+      features: {
+        melee: !ranged,
+        ranged,
+        block: false,
+        build: false,
+        mine: false,
+        carry: false
+      },
       grantsActions: [ranged ? 'shoot_bow' : 'attack_slash'],
       opensFormations: ranged ? ['skirmishCircle'] : [],
       opensModes: ranged ? ['fireAtWill', 'holdGround'] : ['holdGround'],
@@ -1310,7 +1342,7 @@ export class UnitsBuildingsStateManager {
         gripOffset: [0, 0, 0],
         gripRotation: [0, 0, 0]
       }
-    };
+    });
     this.saveAll();
     return id;
   }
@@ -1344,9 +1376,74 @@ export class UnitsBuildingsStateManager {
     return { ok: true };
   }
 
+  setWeaponTypeFeature(typeId, featureKey, enabled, config = null) {
+    const tDef = this.weaponTypesData?.types?.[typeId];
+    if (!tDef) return false;
+    setWeaponTypeFeature(tDef, featureKey, enabled, config);
+    this.saveAll();
+    return true;
+  }
+
+  setWeaponTypeBuildLabel(typeId, label) {
+    const tDef = this.weaponTypesData?.types?.[typeId];
+    if (!tDef) return false;
+    migrateWeaponTypeDef(tDef);
+    if (!tDef.features.build) return false;
+    tDef.features.build.label = String(label ?? '').trim() || 'Builder';
+    this.scheduleSave();
+    return true;
+  }
+
+  toggleWeaponTypeBuildTrait(typeId, traitId) {
+    const tDef = this.weaponTypesData?.types?.[typeId];
+    if (!tDef || !traitId) return false;
+    migrateWeaponTypeDef(tDef);
+    if (!tDef.features.build) return false;
+    const set = new Set(tDef.features.build.traits || []);
+    if (set.has(traitId)) set.delete(traitId);
+    else set.add(traitId);
+    tDef.features.build.traits = Array.from(set);
+    this.saveAll();
+    return true;
+  }
+
+  toggleWeaponTypeMineResource(typeId, resId) {
+    const tDef = this.weaponTypesData?.types?.[typeId];
+    if (!tDef || !resId) return false;
+    migrateWeaponTypeDef(tDef);
+    const f = resolveWeaponFeatures(tDef);
+    const cur = new Set(f.mine?.resources || []);
+    if (cur.has(resId)) cur.delete(resId);
+    else cur.add(resId);
+    setWeaponTypeFeature(tDef, 'mine', true, { resources: Array.from(cur) });
+    this.saveAll();
+    return true;
+  }
+
+  setWeaponTypeCarry(typeId, { bonus, passive } = {}) {
+    const tDef = this.weaponTypesData?.types?.[typeId];
+    if (!tDef) return false;
+    migrateWeaponTypeDef(tDef);
+    const cur = tDef.features.carry && typeof tDef.features.carry === 'object' ? tDef.features.carry : { enabled: true, bonus: 40, passive: true };
+    const nextBonus = bonus !== undefined ? Math.max(0, Math.round(Number(bonus) || 0)) : cur.bonus;
+    const nextPassive = passive !== undefined ? Boolean(passive) : cur.passive;
+    setWeaponTypeFeature(tDef, 'carry', true, { bonus: nextBonus, passive: nextPassive });
+    this.saveAll();
+    return true;
+  }
+
   toggleWeaponTypeCapability(typeId, listField, itemId) {
     const tDef = this.weaponTypesData?.types?.[typeId];
     if (!tDef || !itemId) return false;
+    if (listField === 'parameterGroups') {
+      const f = resolveWeaponFeatures(tDef);
+      const map = { melee: 'melee', ranged: 'ranged', block: 'block', builds: 'build', mine: 'mine', carry: 'carry' };
+      const fk = map[itemId];
+      if (!fk) return false;
+      setWeaponTypeFeature(tDef, fk, !f[fk]);
+      this.saveAll();
+      return true;
+    }
     if (listField === 'grantsActions') {
       // Actions come from code: only combat / work actions that exist in the catalog can be ticked (never the common ones).
       const act = (this.weaponTypesData?.capabilities?.actions || []).find((a) => a.id === itemId);

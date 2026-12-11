@@ -294,7 +294,7 @@ export const ballisticAndDamageMethods = {
         if ((cand.isHero || cand.unitTypeIdx === 5) && candAllied) continue;
         if (cand.isFlying && !proj.canHitFlying) continue;
 
-        const candProf = gameState.movementSystem.getPhysicsProfile(cand.unitTypeIdx);
+        const candProf = gameState.movementSystem.getPhysicsProfile(cand);
         const effectiveHitRadFx = (baseHitRadiusFx + ((candProf?.radiusFx || 600) >> 1)) | 0;
         const d = fxHypot((cand.x - proj.impactXFx) | 0, (cand.z - proj.impactZFx) | 0);
         if (d <= effectiveHitRadFx && d <= bestDist) {
@@ -309,8 +309,8 @@ export const ballisticAndDamageMethods = {
       if (hitEnt) {
         const shooter = entitiesMap.get(proj.shooterId) || null;
         const shooterComp = companiesMap?.get(proj.shooterCompanyId) || null;
-        const shooterProf = gameState.movementSystem.getPhysicsProfile(shooter?.unitTypeIdx ?? 3);
-        const defProf = gameState.movementSystem.getPhysicsProfile(hitEnt.unitTypeIdx);
+        const shooterProf = gameState.movementSystem.getPhysicsProfile(shooter || { unitTypeIdx: 3 });
+        const defProf = gameState.movementSystem.getPhysicsProfile(hitEnt);
         const defComp = companiesMap?.get(hitEnt.squadIndex) || null;
 
         const blockRes = proj.isBallista

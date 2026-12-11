@@ -29,8 +29,8 @@ import {
 import { FormationTypes } from '../formations/formations.js';
 import { CompanyOrderType } from '../formations/company.js';
 import { CombatSystem } from './combatSystem.js';
-import { isCompanyWorker } from '../../data/raceRuntimeRules.js';
-import { simUnitStats } from '../simConfig.js';
+import { resolveCompanyAbilities } from '../../data/raceRuntimeRules.js';
+import { simUnitStats, simUnitsVisuals, simWeaponTypes } from '../simConfig.js';
 
 const COHESIVE_ANCHOR_LEASH_FX = 24 * FX_ONE;
 
@@ -338,7 +338,16 @@ export class UnitCombatSystem {
       ((comp.targetEnemyCompanyId | 0) >= 0 || (comp.targetEnemyBuildingId | 0) > 0);
 
     const unitUnits = simUnitStats()?.units;
-    if (comp.isWorking || isCompanyWorker(comp, unitUnits)) {
+    const visualsData = simUnitsVisuals();
+    const weaponTypesData = simWeaponTypes();
+    const compAb = resolveCompanyAbilities(comp, unitUnits, visualsData, weaponTypesData);
+    const hasAbilityWeaponData = Boolean(visualsData?.units?.[comp.unitType] || (compAb.weaponTypes && compAb.weaponTypes.length > 0));
+    if (comp.isWorking) {
+      return false;
+    }
+    if (hasAbilityWeaponData) {
+      if (!compAb.canFight) return false;
+    } else if (comp.unitType === 'worker') {
       return false;
     }
 
@@ -712,13 +721,20 @@ export class UnitCombatSystem {
       }
     }
 
+    const enemyAb = enemyComp
+      ? resolveCompanyAbilities(enemyComp, unitUnits, visualsData, weaponTypesData)
+      : null;
     const enemyIsLightOrUnbraced = Boolean(
       enemyComp &&
         !enemyComp.isCavalry &&
         enemyComp.formation !== FormationTypes.SPEAR_WALL &&
         enemyComp.formation !== FormationTypes.PIKE_PHALANX &&
         enemyComp.formation !== FormationTypes.SHIELD_WALL &&
-        (enemyComp.unitType === 'archer' || Boolean(unitUnits?.[enemyComp.unitType]?.isRanged) || isCompanyWorker(enemyComp, unitUnits))
+        (
+          enemyAb?.canRanged ||
+          (enemyAb && !enemyAb.canBlock) ||
+          (!enemyAb?.weaponTypes?.length && !visualsData?.units?.[enemyComp.unitType] && (enemyComp.unitType === 'archer' || Boolean(unitUnits?.[enemyComp.unitType]?.isRanged)))
+        )
     );
     const isPlowingCharge = Boolean(
       prof.isCavalry &&

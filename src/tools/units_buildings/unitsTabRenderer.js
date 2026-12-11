@@ -3,7 +3,6 @@ import {
   renderVisualIconPickerGridHtml,
   BUILT_IN_ICON_KEYS
 } from '../../ui/hud/unitIconsCatalog.js';
-import { renderChipPickerHtml } from './chipPicker.js';
 import { ANIMATION_LAB_NAME } from '../../data/labNames.js';
 import { computeCapabilitiesForLoadout } from '../../sim/combatCapabilitiesRegistry.js';
 import { isNonCombatBaseOrMountVisual } from '../labSync.js';
@@ -32,7 +31,7 @@ import {
   weaponTypeOf,
   weaponTypeDefOf,
   resolveWeaponTypeId,
-  workToolsOf,
+  resolveUnitAbilities,
   weaponTypesList
 } from '../studio/weaponRules.js';
 import {
@@ -204,26 +203,33 @@ export function renderUnitsLeftListHtml(stateManager, selectedUnitId, { raceId =
 
   const selectedUnit = filtered.find((u) => u.id === selectedUnitId) || null;
   const totalCount = Object.keys(units).length;
-  const canDeleteSelected = Boolean(
-    selectedUnit && !selectedUnit.isWorker && selectedUnit.id !== 'worker' && totalCount > 1
-  );
+  const canDeleteSelected = Boolean(selectedUnit && totalCount > 1);
 
   const rows = filtered.length
     ? filtered
         .map((u) => {
           const active = u.id === selectedUnitId;
-          const canDelRow = !u.isWorker && u.id !== 'worker' && totalCount > 1;
+          const canDelRow = totalCount > 1;
           const uRace = u.race || visualsUnits[u.id]?.race || 'human';
           const isShared = uRace === 'shared';
-          const badge = u.isWorker
-            ? '🔨'
-            : u.isSiege
-              ? '🎯'
-              : u.isMounted
-                ? '🐎'
-                : u.isRanged
+          const ab = resolveUnitAbilities(
+            u,
+            visualsUnits[u.id],
+            stateManager.unitsVisualsData,
+            MAIN_LOADOUT,
+            stateManager.weaponTypesData
+          );
+          const badge = u.isSiege
+            ? '🎯'
+            : u.isMounted
+              ? '🐎'
+              : ab.canWork && !ab.canFight
+                ? '🔨'
+                : ab.canRanged
                   ? '🏹'
-                  : '⚔️';
+                  : ab.canWork
+                    ? '⚒️'
+                    : '⚔️';
           const thumbHtml = u.recruitPortraitUrl
             ? `<img src="${u.recruitPortraitUrl}" alt="" class="w-6 h-6 rounded-full object-cover border border-amber-400/60 shrink-0" />`
             : `<span class="text-sm shrink-0">${badge}</span>`;
@@ -377,25 +383,26 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
   const combatModesList = activeLdCaps.modes;
   const activeSetLabel = currentLd.id === MAIN_LOADOUT ? 'Set 1' : 'Set 2';
 
-  const paramGroupSet = new Set();
   const openedFormationsSet = new Set();
   for (const tId of activeLdCaps.weaponTypes || []) {
     const tDef = weaponTypeDefOf(tId, wtData);
-    for (const pg of tDef?.parameterGroups || []) paramGroupSet.add(pg);
     for (const fId of tDef?.opensFormations || []) openedFormationsSet.add(fId);
   }
-  const isRangedSet = Boolean(activeLdCaps.isRangedLoadout);
-  const showRanged = isRangedSet || paramGroupSet.has('ranged');
-  const showMelee = paramGroupSet.has('melee') || (!showRanged && paramGroupSet.size === 0 && !uStat.isSiege);
-  const showBlock = paramGroupSet.has('block');
-  const showBuilds = paramGroupSet.has('builds');
+  const showRanged = Boolean(activeLdCaps.canRanged);
+  const showMelee = Boolean(
+    activeLdCaps.canMelee ||
+      ((activeLdCaps.weaponTypes || []).length === 0 && !showRanged && !uStat.isSiege && !activeLdCaps.canWork && !activeLdCaps.canCarry)
+  );
+  const showBlock = Boolean(activeLdCaps.canBlock);
+  const showBuilds = Boolean(activeLdCaps.canBuild);
+  const showMine = Boolean(activeLdCaps.canMine);
+  const showCarry = Boolean(activeLdCaps.canCarry || activeLdCaps.canMine);
   const showAntiCharge = openedFormationsSet.has('spearWall') || openedFormationsSet.has('pikePhalanx');
 
-  // The tools in the unit's hands (any gear set) decide what the work panel shows.
-  const toolInfo = workToolsOf(uVis, prefabs, wtData);
-  const hasWorkTool = toolInfo.work;
-  const heldMiningTypes = toolInfo.mining;
-  const hasMiningTool = heldMiningTypes.length > 0;
+  const heldMiningTypes = activeLdCaps.miningResources || [];
+  const buildLabels = activeLdCaps.buildLabels || [];
+  const buildTraits = activeLdCaps.buildTraits || [];
+  const carryBonus = activeLdCaps.carryBonus | 0;
   const wg = uStat.workerGathering || {
     carryCapacity: 45,
     batchYield: 15,
@@ -404,8 +411,8 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
     harvestTimeSecByResource: { wood: 3.5, stone: 4.8, iron: 5.5, coins: 5.0 }
   };
 
-  // Every combat unit can be deleted (keep only the builder worker or if only 1 unit remains)
-  const canDelete = !uStat.isWorker && unitId !== 'worker' && Object.keys(unitsMap).length > 1;
+  // Every unit can be deleted except the very last remaining unit
+  const canDelete = Object.keys(unitsMap).length > 1;
 
   return `
     <div class="flex flex-col gap-3 p-3 text-left" dir="ltr">
@@ -656,14 +663,6 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
             ${numInput('staminaRunDrainPerTick', 'Stamina Drain', uStat.staminaRunDrainPerTick ?? 2, 1, 0, 20)}
             ${numInput('vsBuildingDamage', 'Siege Dmg', uStat.vsBuildingDamage ?? 10, 1, 0, 1000)}
           </div>
-          <label class="mt-2 flex items-center gap-1.5 cursor-pointer" data-tip="The worker of this race: the match starts with its worker companies. Without one, the game falls back to the Human worker.">
-            <input type="checkbox" data-unit-bool="isWorker" ${uStat.isWorker ? 'checked' : ''} class="accent-amber-400" />
-            <span class="text-[11px] font-bold text-slate-300">Worker Unit (starts the match)</span>
-          </label>
-          <label class="mt-2 flex items-center gap-1.5 cursor-pointer" data-tip="Marks the unit as a ranged unit. Normally this follows its weapon.">
-            <input type="checkbox" data-unit-bool="isRanged" ${uStat.isRanged ? 'checked' : ''} class="accent-amber-400" />
-            <span class="text-[11px] font-bold text-slate-300">Ranged Unit</span>
-          </label>
         </details>
       `)}
 
@@ -675,15 +674,7 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
         </div>
       `)}
 
-      <!-- Weapon panels follow the active types' parameterGroups -->
-      ${showBuilds
-        ? statSection('Builds', 'amber', renderChipPickerHtml(
-            'unit-trait',
-            (Array.isArray(stateManager.buildingsData?.buildTraits) ? stateManager.buildingsData.buildTraits : []).map((t) => ({ id: t.id, name: t.name || t.id })),
-            uStat.buildTraits,
-            { emptyText: 'Cannot build', tip: 'This unit can build every building whose required traits are all listed here. Empty = cannot build. Traits are created in the Weapons & Tools tab.' }
-          ))
-        : ''}
+      <!-- Feature-driven stat panels: open strictly from the unit's held weapons & passive carry gear -->
       ${showMelee
         ? statSection('Melee Weapon', 'rose', `
         <div class="grid grid-cols-3 gap-2">
@@ -725,49 +716,72 @@ export function renderUnitRightInspectorHtml(stateManager, unitId, activeLoadout
       `)
         : ''}
 
-      <!-- Worker Resource Gathering & Doorway Entry -->
-      ${
-        hasWorkTool || hasMiningTool
-          ? `
-        <div class="rounded-xl border border-amber-400/50 bg-amber-500/10 p-2.5 flex flex-col gap-2">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-black text-amber-300">Work Stats (Build · Mine · Carry)${hasMiningTool ? ` <span class="font-normal text-amber-200/80">tools: ${heldMiningTypes.join(', ')}</span>` : ''}</span>
-            ${hasMiningTool ? `<label class="flex items-center gap-1.5 cursor-pointer">
-              <input type="checkbox" data-worker-bool="enterDoorOnDropoff" ${wg.enterDoorOnDropoff !== false ? 'checked' : ''} class="accent-amber-400" />
-              <span class="text-[10px] font-bold text-amber-200">Enter Door on Drop-off</span>
-            </label>` : ''}
+      ${showBuilds
+        ? statSection('Build', 'amber', `
+        <div class="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1.5">
+          <div class="flex flex-wrap items-center gap-1">
+            <span class="text-[10px] font-bold text-amber-200">${buildLabels.length ? buildLabels.join(', ') : 'Builder'}:</span>
+            ${
+              buildTraits.length
+                ? buildTraits.map((tr) => `<span class="rounded border border-emerald-400/50 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200">${tr}</span>`).join('')
+                : '<span class="text-[10px] text-slate-400">Any unmarked building</span>'
+            }
           </div>
-          <div class="grid grid-cols-2 gap-2">
-            ${hasWorkTool ? numInput('workStats.buildRatePercent', 'Build Rate (%)', uStat.workStats?.buildRatePercent ?? 100, 5, 10, 500) : ''}
-            ${hasMiningTool ? `<div class="flex flex-col gap-0.5">${numInput('workerGathering.carryCapacity', 'Carry Capacity (Max)', wg.carryCapacity ?? 45, 5, 5, 300)}<span class="text-[9px] font-bold text-emerald-300/90 text-center mono" id="ub-carry-total" data-carry-bonus="${toolInfo.carryBonus | 0}">${toolInfo.carryBonus ? `+${toolInfo.carryBonus} from gear = ${(Number(wg.carryCapacity ?? 45) || 45) + toolInfo.carryBonus} total` : 'no gear bonus'}</span></div>` : ''}
-            ${hasMiningTool ? numInput('workerGathering.batchYield', 'Batch Yield', wg.batchYield ?? 15, 5, 1, 100) : ''}
-          </div>
-          ${hasMiningTool ? `<div class="text-[10px] font-bold text-amber-200 pt-1">Harvest Time (sec) &amp; Rate / sec (only what the tools can gather):</div>
-          <div class="grid grid-cols-4 gap-1.5">
-            ${[
-              ['wood', '🪵 Wood (s)', wg.harvestTimeSecByResource?.wood ?? 3.5],
-              ['stone', '🪨 Stone (s)', wg.harvestTimeSecByResource?.stone ?? 4.8],
-              ['iron', '⛓️ Iron (s)', wg.harvestTimeSecByResource?.iron ?? 5.5],
-              ['coins', '🪙 Gold (s)', wg.harvestTimeSecByResource?.coins ?? 5.0]
-            ]
-              .filter(([resKey]) => heldMiningTypes.includes(resKey))
-              .map(([resKey, label, secVal]) => {
-                const batch = Number(wg.batchYield ?? 15) || 15;
-                const sec = Math.max(0.5, Number(secVal) || 3.5);
-                const rate = (batch / sec).toFixed(1);
-                return `
-                  <div class="flex flex-col gap-0.5">
-                    ${numInput(`workerGathering.harvestTimeSecByResource.${resKey}`, label, secVal, 0.5, 0.5, 60)}
-                    <span class="text-[9px] text-emerald-300/90 font-bold text-center mono" data-rate-for="${resKey}">${rate}/s</span>
-                  </div>
-                `;
-              })
-              .join('')}
-          </div>` : ''}
+          <span class="text-[9px] text-slate-400">Traits edited on weapon in Weapons tab</span>
         </div>
-      `
-          : ''
-      }
+        <div class="grid grid-cols-2 gap-2">
+          ${numInput('workStats.buildRatePercent', 'Build Rate (%)', uStat.workStats?.buildRatePercent ?? 100, 5, 10, 500)}
+        </div>
+      `, { hint: buildTraits.join(', ') || 'From weapon' })
+        : ''}
+
+      ${showMine
+        ? statSection('Mine', 'emerald', `
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-bold text-emerald-200">Resources: ${heldMiningTypes.join(', ')}</span>
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" data-worker-bool="enterDoorOnDropoff" ${wg.enterDoorOnDropoff !== false ? 'checked' : ''} class="accent-amber-400" />
+            <span class="text-[10px] font-bold text-amber-200">Enter Door on Drop-off</span>
+          </label>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          ${numInput('workerGathering.batchYield', 'Batch Yield', wg.batchYield ?? 15, 5, 1, 100)}
+        </div>
+        <div class="text-[10px] font-bold text-emerald-200 pt-0.5">Harvest Time (sec) &amp; Rate / sec:</div>
+        <div class="grid grid-cols-4 gap-1.5">
+          ${[
+            ['wood', '🪵 Wood (s)', wg.harvestTimeSecByResource?.wood ?? 3.5],
+            ['stone', '🪨 Stone (s)', wg.harvestTimeSecByResource?.stone ?? 4.8],
+            ['iron', '⛓️ Iron (s)', wg.harvestTimeSecByResource?.iron ?? 5.5],
+            ['coins', '🪙 Gold (s)', wg.harvestTimeSecByResource?.coins ?? 5.0]
+          ]
+            .filter(([resKey]) => heldMiningTypes.includes(resKey))
+            .map(([resKey, label, secVal]) => {
+              const batch = Number(wg.batchYield ?? 15) || 15;
+              const sec = Math.max(0.5, Number(secVal) || 3.5);
+              const rate = (batch / sec).toFixed(1);
+              return `
+                <div class="flex flex-col gap-0.5">
+                  ${numInput(`workerGathering.harvestTimeSecByResource.${resKey}`, label, secVal, 0.5, 0.5, 60)}
+                  <span class="text-[9px] text-emerald-300/90 font-bold text-center mono" data-rate-for="${resKey}">${rate}/s</span>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      `, { hint: heldMiningTypes.join(', ') })
+        : ''}
+
+      ${showCarry
+        ? statSection('Carry', 'sky', `
+        <div class="grid grid-cols-2 gap-2 items-end">
+          ${numInput('workerGathering.carryCapacity', 'Carry Capacity (Max)', wg.carryCapacity ?? 45, 5, 5, 300)}
+          <div class="rounded-lg border border-slate-800 bg-slate-900/70 px-2 py-1.5 text-center">
+            <span class="text-[10px] font-bold text-emerald-300 mono" id="ub-carry-total" data-carry-bonus="${carryBonus}">${carryBonus ? `+${carryBonus} from gear = ${(Number(wg.carryCapacity ?? 45) || 45) + carryBonus} total` : 'no gear bonus'}</span>
+          </div>
+        </div>
+      `, { hint: carryBonus ? `+${carryBonus} gear` : '' })
+        : ''}
     </div>
   `;
 }

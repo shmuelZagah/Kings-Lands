@@ -7,14 +7,15 @@
  * - Initializes all Phase 6 combat/ammo/morale fields on newly spawned and Infirmary-reinforced units.
  */
 
-import { simUnitStats, simBuildings } from '../simConfig.js';
+import { simUnitStats, simUnitsVisuals, simWeaponTypes, simBuildings } from '../simConfig.js';
 import { getUpgrade, nextUpgradeStep } from '../../data/upgradeRules.js';
 import {
-  isWorkerUnit,
-  isCompanyWorker,
+  resolveUnitTypeAbilities,
+  resolveCompanyAbilities,
   isDropoffBuildingDef,
   resolveUnitTypeIdxFromStat
 } from '../../data/raceRuntimeRules.js';
+import { companyCanBuild } from '../builderTraits.js';
 import {
   FX_ONE,
   PERMILLE_ONE,
@@ -98,13 +99,15 @@ export class ProductionAndRallySystem {
       }
     }
 
-    // 3. Check if placed on a Resource Node (for worker-producing buildings)
+    // 3. Check if placed on a Resource Node (for resource-gathering unit buildings)
     const unitUnits = simUnitStats()?.units || null;
+    const visualsData = simUnitsVisuals();
+    const weaponTypesData = simWeaponTypes();
     const bDef = this.cs.buildingDefs?.[b.type];
     const isWorkerBuilding =
       isDropoffBuildingDef(bDef, b.type) ||
       (Array.isArray(bDef?.options) &&
-        bDef.options.some((o) => o && o.kind === 'unit' && isWorkerUnit(o.unitType || o.id, unitUnits)));
+        bDef.options.some((o) => o && o.kind === 'unit' && resolveUnitTypeAbilities(o.unitType || o.id, unitUnits, visualsData, 'any', weaponTypesData).canMine));
     const nearMine = isWorkerBuilding
       ? this.cs.economySystem?.findNearestMine?.(clampedX, clampedZ, 5120)
       : null;
@@ -362,10 +365,11 @@ export class ProductionAndRallySystem {
   }
 
   _findFreeMusterSpotNear(gameState, baseXFx, baseZFx, facingDir, comp) {
-    const isWorkerComp = isCompanyWorker(comp, simUnitStats()?.units);
-    const clearanceFx = isWorkerComp ? 5 * FX_ONE : 10 * FX_ONE;
-    const lateralStepFx = isWorkerComp ? 6 * FX_ONE : 12 * FX_ONE;
-    const depthStepFx = isWorkerComp ? 6 * FX_ONE : 10 * FX_ONE;
+    const compAb = resolveCompanyAbilities(comp, simUnitStats()?.units, simUnitsVisuals(), simWeaponTypes());
+    const isSmallWorkComp = compAb.canWork && !compAb.canFight;
+    const clearanceFx = isSmallWorkComp ? 5 * FX_ONE : 10 * FX_ONE;
+    const lateralStepFx = isSmallWorkComp ? 6 * FX_ONE : 12 * FX_ONE;
+    const depthStepFx = isSmallWorkComp ? 6 * FX_ONE : 10 * FX_ONE;
     const worldMinFx = 20 * FX_ONE;
     const worldMaxFx = (this.cs.navGrid.worldSizeFx - 20 * FX_ONE) | 0;
     const maxSearchRadFx = 52 * FX_ONE;
@@ -547,9 +551,11 @@ export class ProductionAndRallySystem {
     const doorZFx = (building.zFx + doorVec.dzFx) | 0;
     const doorYFx = this.cs.navGrid.sampleHeightAtWorldFx(doorXFx, doorZFx);
 
+    const unitAb = resolveUnitTypeAbilities(unitType, unitUnits, simUnitsVisuals(), 'any', simWeaponTypes());
+    const isPureWorkUnit = unitAb.canWork && !unitAb.canFight;
     const maxHp =
       (uStat?.hp | 0) ||
-      (unitType === 'cavalry' ? 190 : unitType === 'archer' ? 95 : isWorkerUnit(unitType, unitUnits) ? 85 : 135);
+      (unitType === 'cavalry' ? 190 : unitType === 'archer' ? 95 : isPureWorkUnit ? 85 : 135);
     const speedFx = comp.speedFx || (uStat?.speedMetersPerSec ? Math.round((Number(uStat.speedMetersPerSec) * FX_ONE) / 20) | 0 : (unitType === 'cavalry' ? 360 : 215));
 
     const id = gameState.nextEntityId++;
@@ -558,7 +564,9 @@ export class ProductionAndRallySystem {
     const ent = {
       id,
       squadIndex: comp.id,
+      unitType,
       unitTypeIdx,
+      activeLoadoutIdx: comp.activeLoadoutIdx | 0,
       team: comp.team,
       role: 0,
       carryType: 0,
@@ -624,10 +632,11 @@ export class ProductionAndRallySystem {
     const unitType = item.unitType || 'swordsman';
     const uStat = unitUnits[unitType];
     const unitTypeIdx = resolveUnitTypeIdxFromStat(unitType, uStat, UnitTypeIndex);
-    const isWorker = isWorkerUnit(unitType, unitUnits);
+    const unitAb = resolveUnitTypeAbilities(unitType, unitUnits, simUnitsVisuals(), 'any', simWeaponTypes());
+    const isPureWorker = unitAb.canWork && !unitAb.canFight;
     const isSiege = unitType === 'ballista' || Boolean(uStat?.isSiege);
     const isCavalryUnit = unitType === 'cavalry' || Boolean(uStat?.isMounted);
-    const totalUnits = (uStat?.squadSize | 0) || (isWorker || isSiege ? 3 : isCavalryUnit ? 16 : 20);
+    const totalUnits = (uStat?.squadSize | 0) || (isPureWorker || isSiege ? 3 : isCavalryUnit ? 16 : 20);
 
     const doorVec = this.cs._getBuildingDoorVectorFx(
       building,
@@ -770,8 +779,9 @@ export class ProductionAndRallySystem {
           if (ordered) return;
         }
 
+        const rallyBldReqs = this.cs.buildingDefs?.[rallyBld.type]?.buildRequirements;
         if (
-          isCompanyWorker(comp, simUnitStats()?.units) &&
+          companyCanBuild(comp, rallyBldReqs) &&
           (!rallyBld.isCompleted || rallyBld.hp < rallyBld.maxHp)
         ) {
           this.cs.assignWorkerCompaniesToBuilding([comp.id], rallyBld.id, false, gameState);
@@ -833,7 +843,8 @@ export class ProductionAndRallySystem {
       }
     }
 
-    if (isCompanyWorker(comp, simUnitStats()?.units)) {
+    const compAbilities = resolveCompanyAbilities(comp, simUnitStats()?.units, simUnitsVisuals(), simWeaponTypes());
+    if (compAbilities.canMine || compAbilities.canCarry) {
       const startedGathering = this.cs.economySystem.assignWorkerGatheringOrder(
         [comp.id],
         building.rallyXFx,
@@ -889,7 +900,8 @@ export class ProductionAndRallySystem {
 
         const id = gameState.nextEntityId++;
         const doorYFx = this.cs.navGrid.sampleHeightAtWorldFx(stream.doorXFx, stream.doorZFx);
-        const isWorker = isWorkerUnit(stream.unitType, simUnitStats()?.units);
+        const unitAb = resolveUnitTypeAbilities(stream.unitType, simUnitStats()?.units, simUnitsVisuals(), 'any', simWeaponTypes());
+        const isPureWorker = unitAb.canWork && !unitAb.canFight;
         const prof = this.cs.movementSystem.getPhysicsProfile(stream.unitTypeIdx, stream.unitType, comp.activeLoadoutIdx | 0);
 
         const ent = {
@@ -899,7 +911,7 @@ export class ProductionAndRallySystem {
           unitTypeIdx: stream.unitTypeIdx,
           activeLoadoutIdx: comp.activeLoadoutIdx | 0,
           team: building.team,
-          role: !isWorker && unitIdxInCompany === 0 ? 1 : 0,
+          role: !isPureWorker && unitIdxInCompany === 0 ? 1 : 0,
           carryType: 0,
           isGarrisoned: false,
           isBuffed: false,
@@ -995,7 +1007,9 @@ export class ProductionAndRallySystem {
     const uStat = unitUnits?.[unitType];
     if (uStat?.popCost) return uStat.popCost | 0;
     if (item.optionId === 'ballista' || unitType === 'ballista' || uStat?.isSiege) return 3;
-    return isWorkerUnit(unitType, unitUnits) ? 3 : (unitType === 'cavalry' || uStat?.isMounted) ? 16 : 20;
+    const unitAb = resolveUnitTypeAbilities(unitType, unitUnits, simUnitsVisuals(), 'any', simWeaponTypes());
+    const isPureWorker = unitAb.canWork && !unitAb.canFight;
+    return isPureWorker ? 3 : (unitType === 'cavalry' || uStat?.isMounted) ? 16 : 20;
   }
 
   hasPopulationRoomFor(gameState, team, neededPop) {

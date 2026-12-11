@@ -3759,7 +3759,6 @@
       "isMounted": false,
       "isRanged": false,
       "isSiege": false,
-      "isWorker": false,
       "squadSize": 1,
       "popCost": 1,
       "cost": {
@@ -3814,11 +3813,7 @@
           "allowedModes": []
         }
       },
-      "allowedModes": [],
-      "buildTraits": [
-        "builder"
-      ],
-      "toolWorker": true
+      "allowedModes": []
     }
   }
 }

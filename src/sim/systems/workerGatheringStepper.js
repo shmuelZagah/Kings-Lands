@@ -9,8 +9,8 @@
  *   and physically enter through the door (`enterDoorOnDropoff`, briefly stepping inside the doorway while
  *   the building doors swing open) before depositing resources and exiting back out to harvest!
  */
-import { simBuildings, simUnitStats, simUnitsVisuals, simWeaponTypes } from '../simConfig.js';
-import { workToolsOf } from '../../tools/studio/weaponRules.js';
+import { simUnitStats, simUnitsVisuals, simWeaponTypes } from '../simConfig.js';
+import { resolveUnitAbilities } from '../../tools/studio/weaponRules.js';
 import {
   FX_ONE,
   ANGLE_MASK,
@@ -26,7 +26,7 @@ import {
   WORKER_FATIGUE_THRESHOLD_PERMILLE
 } from '../formations/company.js';
 import { generateDeterministicTreesFx, generateDeterministicMinesFx } from '../world/worldGen.js';
-import { isCompanyWorker, dropoffAllowsEntry, dropoffEntryOf } from '../../data/raceRuntimeRules.js';
+import { resolveCompanyAbilities, dropoffAllowsEntry, dropoffEntryOf } from '../../data/raceRuntimeRules.js';
 
 export const ResourceTypes = Object.freeze({
   COINS: 'coins',
@@ -64,18 +64,28 @@ export const GathererState = Object.freeze({
   ENTERING_DOOR: 4
 });
 
-function getWorkerGatheringConfig(unitType = null) {
+function getWorkerGatheringConfig(unitType = null, activeLoadoutIdx = 0) {
   const units = simUnitStats()?.units || {};
-  const wg = (unitType && units[unitType]?.workerGathering) || units.worker?.workerGathering || {};
-  // Resources a unit may gather come from its tools; units without any mining tool keep the old allowed list.
-  const tools = unitType ? workToolsOf(simUnitsVisuals()?.units?.[unitType], simUnitsVisuals()?.prefabs, simWeaponTypes()) : { mining: [], carryBonus: 0 };
-  const carryBonus = tools.carryBonus | 0;
-  const allowed = (k) => (tools.mining.length ? tools.mining.includes(k) : wg.allowedResources?.[k] !== false);
+  const visData = simUnitsVisuals();
+  const wtData = simWeaponTypes();
+  const uStat = unitType ? units[unitType] : null;
+  const uVis = unitType ? visData?.units?.[unitType] : null;
+  const wg = uStat?.workerGathering || units.worker?.workerGathering || {};
+  const ab = resolveUnitAbilities(uStat, uVis, visData, activeLoadoutIdx | 0, wtData);
+  const carryBonus = ab.carryBonus | 0;
+  const hasExplicitWeaponData = Boolean(uVis || ab.weaponTypes.length > 0);
+  const allowed = (k) => (
+    hasExplicitWeaponData
+      ? Boolean(ab.canMine && ab.miningResources.includes(k))
+      : wg.allowedResources?.[k] !== false
+  );
   return {
     carryCapacity: Math.max(5, (wg.carryCapacity | 0) || 45) + carryBonus,
     batchYield: Math.max(1, (wg.batchYield | 0) || 15),
     enterDoorOnDropoff: wg.enterDoorOnDropoff !== false,
     doorInsideStayTicks: Math.max(2, (wg.doorInsideStayTicks | 0) || 8),
+    canMine: hasExplicitWeaponData ? ab.canMine : true,
+    canCarry: ab.canCarry,
     allowedResources: {
       wood: allowed('wood'),
       stone: allowed('stone'),
@@ -177,7 +187,7 @@ export const workerGatheringStepperMethods = {
 
   _activateGatherTaskForCompany(comp, gatherSpec, gameState) {
     const cid = comp.id | 0;
-    const wgCfg = getWorkerGatheringConfig(comp.unitType);
+    const wgCfg = getWorkerGatheringConfig(comp.unitType, comp.activeLoadoutIdx | 0);
     const existingTask = this.companyGatherTasks.get(cid);
     const keepCarry =
       existingTask?.resourceType === gatherSpec.resourceType
@@ -251,10 +261,18 @@ export const workerGatheringStepperMethods = {
       const doorPos = this._getBuildingDoorApproachWorldFx(clickedDropoffBld, gameState, 1.15);
 
       const unitUnits = simUnitStats()?.units;
+      const visualsData = simUnitsVisuals();
+      const weaponTypesData = simWeaponTypes();
       for (let i = 0; i < workerCompanyIds.length; i++) {
         const cid = workerCompanyIds[i] | 0;
         const comp = gameState.companies.get(cid);
-        if (!comp || comp.team !== (team | 0) || !isCompanyWorker(comp, unitUnits)) continue;
+        if (!comp || comp.team !== (team | 0)) continue;
+        const compAb = resolveCompanyAbilities(comp, unitUnits, visualsData, weaponTypesData);
+        const canDropoff =
+          (comp.carriedResourceAmount | 0) > 0 ||
+          compAb.canMine ||
+          compAb.canCarry;
+        if (!canDropoff) continue;
 
         const interruptedPatrol = comp.clearPatrolIfActive?.() || false;
         const effectiveQueue = Boolean(queue) && !interruptedPatrol;
@@ -303,18 +321,14 @@ export const workerGatheringStepperMethods = {
       nodeZFx
     };
 
-    const wgCfg = getWorkerGatheringConfig(gameState.companies?.get(workerCompanyIds[0])?.unitType);
-    if (wgCfg.allowedResources[gatherSpec.resourceType] === false) {
-      return false;
-    }
-
     let assignedAny = false;
 
-    const unitUnitsForGather = simUnitStats()?.units;
     for (let i = 0; i < workerCompanyIds.length; i++) {
       const cid = workerCompanyIds[i] | 0;
       const comp = gameState.companies.get(cid);
-      if (!comp || comp.team !== (team | 0) || !isCompanyWorker(comp, unitUnitsForGather)) continue;
+      if (!comp || comp.team !== (team | 0)) continue;
+      const wgCfg = getWorkerGatheringConfig(comp.unitType, comp.activeLoadoutIdx | 0);
+      if (!wgCfg.allowedResources[gatherSpec.resourceType]) continue;
 
       const interruptedPatrol = comp.clearPatrolIfActive?.() || false;
       const effectiveQueue = Boolean(queue) && !interruptedPatrol;
@@ -583,7 +597,7 @@ export const workerGatheringStepperMethods = {
       return false;
     }
 
-    const wgCfg = getWorkerGatheringConfig(comp.unitType);
+    const wgCfg = getWorkerGatheringConfig(comp.unitType, comp.activeLoadoutIdx | 0);
     const doorPos = this._getBuildingDoorApproachWorldFx(dropoff, gameState, 1.0);
     const doorTriggerFx = 3 * FX_ONE + 512;
 
@@ -706,12 +720,26 @@ export const workerGatheringStepperMethods = {
       const { AnimState } = enums;
 
       const unitUnitsForStep = simUnitStats()?.units;
+      const visualsDataForStep = simUnitsVisuals();
+      const weaponTypesDataForStep = simWeaponTypes();
       for (const comp of gameState.companies.values()) {
-        if (!comp || !isCompanyWorker(comp, unitUnitsForStep)) continue;
+        if (!comp) continue;
+        const compAb = resolveCompanyAbilities(comp, unitUnitsForStep, visualsDataForStep, weaponTypesDataForStep);
+        if (
+          comp.activeDropoffBuildingId <= 0 &&
+          !comp.pendingGatherOrder &&
+          !compAb.canMine &&
+          !compAb.canCarry
+        ) {
+          continue;
+        }
         if (comp.pendingGatherOrder) {
           const spec = comp.pendingGatherOrder;
           comp.pendingGatherOrder = null;
-          this._activateGatherTaskForCompany(comp, spec, gameState);
+          const wgCfgPending = getWorkerGatheringConfig(comp.unitType, comp.activeLoadoutIdx | 0);
+          if (wgCfgPending.allowedResources[spec.resourceType]) {
+            this._activateGatherTaskForCompany(comp, spec, gameState);
+          }
         }
         if (comp.activeDropoffBuildingId > 0) {
           this._stepExplicitDropoffOrder(comp, buildingsMap, currentTick, gameState);
@@ -729,8 +757,18 @@ export const workerGatheringStepperMethods = {
           continue;
         }
 
-        const wgCfg = getWorkerGatheringConfig(comp.unitType);
+        const wgCfg = getWorkerGatheringConfig(comp.unitType, comp.activeLoadoutIdx | 0);
         task.carryCapacity = wgCfg.carryCapacity;
+
+        if (
+          (task.state === GathererState.MOVING_TO_NODE || task.state === GathererState.HARVESTING) &&
+          !wgCfg.allowedResources[task.resourceType]
+        ) {
+          comp.isWorking = false;
+          this.companyGatherTasks.delete(cid);
+          comp.stopInPlace(this.navGrid, gameState.entities);
+          continue;
+        }
 
         if (task.state === GathererState.MOVING_TO_NODE) {
           if (task.resourceType === ResourceTypes.WOOD) {

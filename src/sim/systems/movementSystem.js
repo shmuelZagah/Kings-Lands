@@ -1,6 +1,6 @@
-import { simUnitStats } from '../simConfig.js';
+import { simUnitStats, simUnitsVisuals, simWeaponTypes } from '../simConfig.js';
 import { resolveUnitActiveCapabilities } from '../combatCapabilitiesRegistry.js';
-import { isCompanyWorker, isDropoffBuildingDef } from '../../data/raceRuntimeRules.js';
+import { resolveCompanyAbilities, isDropoffBuildingDef } from '../../data/raceRuntimeRules.js';
 import {
   FX_ONE,
   PERMILLE_ONE,
@@ -253,8 +253,26 @@ export class MovementSystem {
     const key = effKey || base.name;
     const custom = simUnitStats()?.units?.[key];
     if (!custom) return base;
-    const caps = resolveUnitActiveCapabilities(key, effLoadoutIdx, simUnitStats());
-    const isRangedNow = effLoadoutIdx > 0 ? Boolean(caps.isRangedLoadout) : Boolean(custom.isRanged ?? caps.isRangedLoadout ?? base.isRanged);
+    const visualsData = simUnitsVisuals();
+    const weaponTypesData = simWeaponTypes();
+    const caps = resolveUnitActiveCapabilities(key, effLoadoutIdx, simUnitStats(), visualsData, weaponTypesData);
+    const hasWeaponData = Boolean(visualsData?.units?.[key] || (caps.weaponTypes && caps.weaponTypes.length > 0));
+    const canMeleeNow = hasWeaponData
+      ? Boolean(caps.canMelee)
+      : Boolean(Number(custom.meleeDamage) > 0 || !custom.isRanged);
+    const isRangedNow = hasWeaponData
+      ? Boolean(caps.canRanged)
+      : (effLoadoutIdx > 0 ? Boolean(caps.isRangedLoadout) : Boolean(custom.isRanged ?? caps.isRangedLoadout ?? base.isRanged));
+    const canBlockNow = hasWeaponData
+      ? Boolean(caps.canBlock)
+      : Boolean((custom.meleeBlockRating | 0) > 0 || (custom.missileBlockRating | 0) > 0);
+    const meleeDmg = canMeleeNow ? ((custom.meleeDamage | 0) || base.meleeDamage) : 0;
+    const rangedDmg = isRangedNow ? ((custom.rangedDamage || custom.meleeDamage) | 0) || base.damage : 0;
+    const effDmg = isRangedNow ? rangedDmg : meleeDmg;
+    const meleeRangeFx = canMeleeNow ? (Math.round((Number(custom.meleeAttackRangeMeters) || 2.0) * FX_ONE) | 0) : 0;
+    const effRangeFx = isRangedNow
+      ? (Math.round((Number(custom.attackRangeMeters) || 28) * FX_ONE) | 0)
+      : meleeRangeFx;
     return {
       ...base,
       name: custom.id || base.name,
@@ -266,28 +284,31 @@ export class MovementSystem {
       bracingPermille: (custom.bracingPermille | 0) ?? base.bracingPermille,
       antiChargePermille: (custom.antiChargePermille | 0) ?? base.antiChargePermille,
       isCavalry: Boolean(custom.isMounted ?? base.isCavalry),
+      canMelee: canMeleeNow,
+      canRanged: isRangedNow,
+      canBlock: canBlockNow,
       isRanged: isRangedNow,
       isSiege: Boolean(custom.isSiege ?? base.isSiege),
       canHitFlying: Boolean(custom.canHitFlying ?? base.canHitFlying),
-      canCharge: Boolean(custom.canCharge ?? base.canCharge),
+      canCharge: canMeleeNow ? Boolean(custom.canCharge ?? base.canCharge) : false,
       chargeMass: (custom.chargeMass | 0) || base.chargeMass,
-      chargeBonusDamage: (custom.chargeBonusDamage | 0) ?? base.chargeBonusDamage,
-      attackRangeFx: Math.round((Number(isRangedNow ? (custom.attackRangeMeters || 28) : custom.meleeAttackRangeMeters) || 2.0) * FX_ONE) | 0,
-      meleeAttackRangeFx: Math.round((Number(custom.meleeAttackRangeMeters) || 2.0) * FX_ONE) | 0,
+      chargeBonusDamage: canMeleeNow ? ((custom.chargeBonusDamage | 0) ?? base.chargeBonusDamage) : 0,
+      attackRangeFx: effRangeFx,
+      meleeAttackRangeFx: meleeRangeFx,
       scatterRadiusFx: Math.round((Number(custom.scatterRadiusMeters) || 0) * FX_ONE) | 0,
       // Area damage of this unit's shots (units lab: Ranged Weapon). Left undefined = the engine default (siege stones only).
       ...(Number.isFinite(Number(custom.splashRadiusMeters)) ? { splashRadiusFx: Math.round(Number(custom.splashRadiusMeters) * FX_ONE) | 0 } : {}),
       ...(Number.isFinite(Number(custom.splashDamagePercent)) ? { splashPermille: Math.round(Number(custom.splashDamagePercent) * 10) | 0 } : {}),
       accuracy: (custom.accuracy | 0) || base.accuracy,
-      damage: ( (isRangedNow ? (custom.rangedDamage || custom.meleeDamage) : custom.meleeDamage) | 0 ) || base.damage,
-      meleeDamage: (custom.meleeDamage | 0) || base.meleeDamage,
-      vsBuildingDamage: (custom.vsBuildingDamage | 0) || base.vsBuildingDamage,
-      vsBuildingPermille: (custom.vsBuildingPermille | 0) || base.vsBuildingPermille,
+      damage: effDmg,
+      meleeDamage: meleeDmg,
+      vsBuildingDamage: (canMeleeNow || isRangedNow) ? ((custom.vsBuildingDamage | 0) || base.vsBuildingDamage) : 0,
+      vsBuildingPermille: (canMeleeNow || isRangedNow) ? ((custom.vsBuildingPermille | 0) || base.vsBuildingPermille) : 0,
       armor: (custom.armor | 0) ?? base.armor,
       attackRating: (custom.attackRating | 0) || base.attackRating,
-      meleeBlockRating: (custom.meleeBlockRating | 0) ?? base.meleeBlockRating,
-      missileBlockRating: (custom.missileBlockRating | 0) ?? base.missileBlockRating,
-      maxAmmo: (custom.maxAmmo | 0) ?? base.maxAmmo,
+      meleeBlockRating: canBlockNow ? ((custom.meleeBlockRating | 0) ?? base.meleeBlockRating) : 0,
+      missileBlockRating: canBlockNow ? ((custom.missileBlockRating | 0) ?? base.missileBlockRating) : 0,
+      maxAmmo: isRangedNow ? ((custom.maxAmmo | 0) ?? base.maxAmmo) : 0,
       windupTicks: (custom.windupTicks | 0) || base.windupTicks,
       reloadMinTicks: (custom.reloadMinTicks | 0) || base.reloadMinTicks,
       reloadMaxTicks: (custom.reloadMaxTicks | 0) || base.reloadMaxTicks
@@ -766,7 +787,15 @@ export class MovementSystem {
       if (stillLeaving) id = b.id;
       else comp.exitBuildingId = 0;
     }
-    if (id <= 0 && isCompanyWorker(comp, simUnitStats()?.units) && bMap && Array.isArray(cs.sortedBuildingIds)) {
+    const compAbilities = id <= 0
+      ? resolveCompanyAbilities(comp, simUnitStats()?.units, simUnitsVisuals(), simWeaponTypes())
+      : null;
+    if (
+      id <= 0 &&
+      ((comp.carriedResourceAmount | 0) > 0 || compAbilities?.canMine || compAbilities?.canCarry) &&
+      bMap &&
+      Array.isArray(cs.sortedBuildingIds)
+    ) {
       for (let i = 0; i < cs.sortedBuildingIds.length; i++) {
         const b = bMap.get(cs.sortedBuildingIds[i]);
         if (b && b.isCompleted && b.hp > 0 && isDropoffBuildingDef(cs.buildingDefs?.[b.type], b.type) && near(b, 6)) { id = b.id; break; }

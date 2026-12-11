@@ -449,7 +449,7 @@ export class CombatSystem {
     const sz = sourceZFx !== null ? sourceZFx : attacker.z;
     const arcInfo = this.classifyAttackArc(sx, sz, defender);
 
-    if (!arcInfo.canBlock) {
+    if (!arcInfo.canBlock || defenderProf?.canBlock === false) {
       return { blocked: false, arcInfo };
     }
 
@@ -460,6 +460,9 @@ export class CombatSystem {
     let defBlockRating = isMissile
       ? (defender.missileBlockRating ?? defenderProf.missileBlockRating ?? 15)
       : (defender.meleeBlockRating ?? defenderProf.meleeBlockRating ?? 20);
+    if ((defBlockRating | 0) <= 0) {
+      return { blocked: false, arcInfo };
+    }
 
     if (defComp) {
       if ((defComp.staminaPermille | 0) < 300) {

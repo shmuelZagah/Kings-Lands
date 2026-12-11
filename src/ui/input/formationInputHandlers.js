@@ -16,7 +16,7 @@ import { UnitSelectionController } from './unitSelectionController.js';
 import { FormationGhostPreview } from './formationGhostPreview.js';
 import { RtsCursorManager } from '../hud/hudIcons.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
-import { isHqBuildingDef, isWorkerUnit } from '../../data/raceRuntimeRules.js';
+import { isHqBuildingDef, resolveUnitTypeAbilities } from '../../data/raceRuntimeRules.js';
 
 
 export const formationInputHandlerMethods = {
@@ -443,17 +443,23 @@ export const formationInputHandlerMethods = {
 
         const bDefs = dataRegistry.getBuildings()?.buildings || {};
         const uUnits = dataRegistry.getUnitStats()?.units || {};
+        const uVis = dataRegistry.getUnitsVisuals?.() || null;
+        const wtData = dataRegistry.getWeaponTypesData?.() || null;
         if (
           clickedBld.type === 'archery_range' ||
           clickedBld.type === 'blacksmith' ||
-          isHqBuildingDef(bDefs[clickedBld.type], clickedBld.type, uUnits)
+          isHqBuildingDef(bDefs[clickedBld.type], clickedBld.type, uUnits, uVis, wtData)
         ) {
           isMeaningfulFriendlyBuildingClick = descriptors.some((d) => {
             const st = ecoStatesForClick[d.companyId];
-            return d.unitType === 'archer' || Boolean(uUnits[d.unitType]?.isRanged) || Boolean(st && (st.maxAmmo | 0) > 0);
+            return Boolean(st?.canRanged) || Boolean(st && (st.maxAmmo | 0) > 0);
           });
         } else if (clickedBld.type === 'infirmary') {
-          isMeaningfulFriendlyBuildingClick = descriptors.some((d) => !isWorkerUnit(d.unitType, uUnits));
+          isMeaningfulFriendlyBuildingClick = descriptors.some((d) => {
+            const st = ecoStatesForClick[d.companyId];
+            if (st && typeof st.canFight === 'boolean') return st.canFight;
+            return resolveUnitTypeAbilities(d.unitType, uUnits, uVis, st?.activeLoadoutIdx ?? 0, wtData).canFight;
+          });
         } else if (clickedBld.type === 'watchtower') {
           isMeaningfulFriendlyBuildingClick = true;
         }

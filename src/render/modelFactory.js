@@ -1509,10 +1509,10 @@ export class ModelFactory {
       break;
     }
 
-    const isWorkerModel = visualId === 'worker' || Boolean(unitDef?.isWorker);
+    const isPureWorkerModel = visualId === 'worker';
     let bannerGroup = null;
     const bannerMount = socketsMap.banner_back || socketsMap.torso;
-    if (options.isBannerCarrier && !isWorkerModel && bannerMount) {
+    if (options.isBannerCarrier && !isPureWorkerModel && bannerMount) {
       bannerGroup = this.createCompanyBanner(
         unitDef?.bannerStyle || 'royal_standard',
         teamPalette,
@@ -1524,7 +1524,7 @@ export class ModelFactory {
     }
 
     let carryProps = null;
-    if (isWorkerModel && socketsMap.torso) {
+    if (socketsMap.torso && !unitDef?.isHero && !unitDef?.isSiege) {
       carryProps = this._createWorkerCarryProps(socketsMap.torso);
     }
 

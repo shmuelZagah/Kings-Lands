@@ -63,8 +63,14 @@ const SHIPPED_UNIT_ORACLE = {
     isRangedLoadout: false,
     combatBase: 'attack_slash',
     eqClipBase: null,
-    // Intentional change (weapon groups): worker_hammer is in the Work Tools group, which grants these.
-    actions: ['attack_slash', 'die', 'knocked_down', 'take_damage', 'victory_cheer', 'worker_build', 'worker_chop', 'worker_mine']
+    // Intentional change (weapon groups): worker_hammer is in the Work Tools group, which grants these in main.
+    actions: ['attack_slash', 'die', 'knocked_down', 'take_damage', 'victory_cheer', 'worker_build', 'worker_chop', 'worker_mine'],
+    loadoutOverrides: {
+      loadout2: {
+        eqClipBase: null,
+        actions: ['attack_slash', 'die', 'knocked_down', 'take_damage', 'victory_cheer']
+      }
+    }
   },
   swordsman: {
     allowedFormations: ['square', 'shieldWall'],
@@ -177,6 +183,7 @@ test('Stage 1 equivalence: every shipped unit produces identical formations, mod
     assert.ok(uVis, `shipped unit ${uid} exists in visuals`);
 
     for (const ld of loadoutsOf(uVis)) {
+      const ldExp = { ...expected, ...(expected.loadoutOverrides?.[ld.id] || {}) };
       const caps = computeCapabilitiesForLoadout(
         uStat,
         uVis,
@@ -187,19 +194,19 @@ test('Stage 1 equivalence: every shipped unit produces identical formations, mod
       );
       const eligibleF = caps.formations.filter((f) => f.eligible).map((f) => f.id);
       const eligibleM = caps.modes.filter((m) => m.eligible).map((m) => m.id);
-      assert.deepEqual(caps.allowedFormations, expected.allowedFormations, `${uid}:${ld.id} allowedFormations`);
-      assert.deepEqual(eligibleF, expected.eligibleFormations, `${uid}:${ld.id} eligibleFormations`);
-      assert.deepEqual(caps.allowedModes, expected.allowedModes, `${uid}:${ld.id} allowedModes`);
-      assert.deepEqual(eligibleM, expected.eligibleModes, `${uid}:${ld.id} eligibleModes`);
-      assert.equal(caps.isRangedLoadout, expected.isRangedLoadout, `${uid}:${ld.id} isRangedLoadout`);
+      assert.deepEqual(caps.allowedFormations, ldExp.allowedFormations, `${uid}:${ld.id} allowedFormations`);
+      assert.deepEqual(eligibleF, ldExp.eligibleFormations, `${uid}:${ld.id} eligibleFormations`);
+      assert.deepEqual(caps.allowedModes, ldExp.allowedModes, `${uid}:${ld.id} allowedModes`);
+      assert.deepEqual(eligibleM, ldExp.eligibleModes, `${uid}:${ld.id} eligibleModes`);
+      assert.equal(caps.isRangedLoadout, ldExp.isRangedLoadout, `${uid}:${ld.id} isRangedLoadout`);
 
       const eqClipBase = getEquipmentCombatBase(ld.equipment, visuals.prefabs, uid, wtData);
       const combatBase = getCombatBase({ ...uVis, equipment: ld.equipment }, uVis.race || 'human', visuals.prefabs, wtData);
       const granted = grantedActions({ ...visuals, weaponTypes: wtData }, { ...uVis, equipment: ld.equipment }, ACTION_CLIPS, { allLoadouts: false }).actions.slice().sort();
 
-      assert.equal(eqClipBase, expected.eqClipBase, `${uid}:${ld.id} eqClipBase`);
-      assert.equal(combatBase, expected.combatBase, `${uid}:${ld.id} combatBase`);
-      assert.deepEqual(granted, expected.actions, `${uid}:${ld.id} grantedActions`);
+      assert.equal(eqClipBase, ldExp.eqClipBase, `${uid}:${ld.id} eqClipBase`);
+      assert.equal(combatBase, ldExp.combatBase, `${uid}:${ld.id} combatBase`);
+      assert.deepEqual(granted, ldExp.actions, `${uid}:${ld.id} grantedActions`);
     }
   }
 });

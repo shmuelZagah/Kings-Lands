@@ -4,7 +4,8 @@
  */
 
 import { dataRegistry } from '../../data/dataRegistry.js';
-import { isWorkerUnit, isDropoffBuildingDef, isHqBuildingDef } from '../../data/raceRuntimeRules.js';
+import { resolveUnitTypeAbilities, isDropoffBuildingDef, isHqBuildingDef } from '../../data/raceRuntimeRules.js';
+import { canBuildWithTraits } from '../../data/slotRules.js';
 
 function buildSvgCursorUrl(svgBody, hotspotX = 4, hotspotY = 4) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">${svgBody}</svg>`;
@@ -792,26 +793,41 @@ export class RtsCursorManager {
     const clientY = e.clientY;
 
     const hasSelectedUnits = Boolean(selectedCompanyIds && selectedCompanyIds.size > 0);
-    let hasSelectedWorkers = false;
-    let hasSelectedArchers = false;
-    let hasSelectedCombatUnits = false;
+    let anyCanMelee = false;
+    let anyCanRanged = false;
+    let anyCanFight = false;
+    let anyCanBuild = false;
+    let anyCanCarry = false;
+    const builderTraitSets = [];
+    const miningResourcesSet = new Set();
 
     const uUnits = dataRegistry.getUnitStats()?.units || {};
+    const uVis = dataRegistry.getUnitsVisuals?.() || null;
+    const wtData = dataRegistry.getWeaponTypesData?.() || null;
     const bDefs = dataRegistry.getBuildings()?.buildings || {};
+    const ecoStates = this.simBridge?.getEconomyState?.()?.companyStates || {};
     if (hasSelectedUnits && selectionController) {
       const friendlyMap = selectionController.gatherFriendlyCompanies?.();
       if (friendlyMap) {
         for (const cid of selectedCompanyIds) {
           const comp = friendlyMap.get(cid);
           if (!comp) continue;
-          if (isWorkerUnit(comp.unitType, uUnits)) {
-            hasSelectedWorkers = true;
-          } else {
-            hasSelectedCombatUnits = true;
-            if (comp.unitType === "archer" || uUnits[comp.unitType]?.isRanged) {
-              hasSelectedArchers = true;
-            }
+          const st = ecoStates[cid];
+          const ab =
+            st && typeof st.canBuild === 'boolean'
+              ? st
+              : resolveUnitTypeAbilities(comp.unitType, uUnits, uVis, st?.activeLoadoutIdx ?? 0, wtData);
+          if (ab.canMelee) anyCanMelee = true;
+          if (ab.canRanged) anyCanRanged = true;
+          if (ab.canFight) anyCanFight = true;
+          if (ab.canBuild) {
+            anyCanBuild = true;
+            builderTraitSets.push(Array.isArray(ab.buildTraits) ? ab.buildTraits : []);
           }
+          if (ab.canMine && Array.isArray(ab.miningResources)) {
+            for (const r of ab.miningResources) miningResourcesSet.add(r);
+          }
+          if (ab.canCarry) anyCanCarry = true;
         }
       }
     }
@@ -819,23 +835,28 @@ export class RtsCursorManager {
     const hoveredEnemyUnit = this.worldPicker.findEnemyUnitOnScreen(clientX, clientY, 34);
     if (hoveredEnemyUnit) {
       this.hoveredEnemyCompanyId = hoveredEnemyUnit.companyId ?? null;
-      this.setCursor(
-        hasSelectedArchers && !hasSelectedWorkers
-          ? RtsCursorTypes.ATTACK_RANGED
-          : RtsCursorTypes.ATTACK_ENEMY
-      );
+      if (anyCanRanged && !anyCanMelee) {
+        this.setCursor(RtsCursorTypes.ATTACK_RANGED);
+      } else if (anyCanFight) {
+        this.setCursor(RtsCursorTypes.ATTACK_ENEMY);
+      } else {
+        this.setCursor(RtsCursorTypes.DEFAULT);
+      }
       return;
     }
 
     const terrainHit = this.worldPicker.raycastTerrain(e);
 
-    if (hasSelectedWorkers) {
+    if (miningResourcesSet.size > 0) {
       const resNode = this.worldPicker.findResourceNodeAtMouse(e, terrainHit);
       if (resNode) {
-        this.setCursor(
-          resNode.isMine ? RtsCursorTypes.MINE_RESOURCE : RtsCursorTypes.CHOP_WOOD
-        );
-        return;
+        const resType = resNode.isMine ? (resNode.resourceType || 'stone') : 'wood';
+        if (miningResourcesSet.has(resType)) {
+          this.setCursor(
+            resNode.isMine ? RtsCursorTypes.MINE_RESOURCE : RtsCursorTypes.CHOP_WOOD
+          );
+          return;
+        }
       }
     }
 
@@ -846,47 +867,51 @@ export class RtsCursorManager {
 
         const isEnemyBld = this.simBridge?.isEnemyOfPlayer ? this.simBridge.isEnemyOfPlayer(hoveredBld.team) : hoveredBld.team !== 1;
         if (isEnemyBld) {
-          this.setCursor(
-            hasSelectedArchers && !hasSelectedWorkers
-              ? RtsCursorTypes.ATTACK_RANGED
-              : RtsCursorTypes.ATTACK_ENEMY
-          );
+          if (anyCanRanged && !anyCanMelee) {
+            this.setCursor(RtsCursorTypes.ATTACK_RANGED);
+          } else if (anyCanFight) {
+            this.setCursor(RtsCursorTypes.ATTACK_ENEMY);
+          } else {
+            this.setCursor(RtsCursorTypes.DEFAULT);
+          }
           return;
         }
 
-        if (hasSelectedWorkers) {
-          const isUnfinishedOrDamaged =
-            !hoveredBld.isCompleted ||
-            (typeof hoveredBld.maxHp === "number" &&
-              hoveredBld.maxHp > 0 &&
-              hoveredBld.hp < hoveredBld.maxHp);
-          if (isUnfinishedOrDamaged) {
+        const isUnfinishedOrDamaged =
+          !hoveredBld.isCompleted ||
+          (typeof hoveredBld.maxHp === "number" &&
+            hoveredBld.maxHp > 0 &&
+            hoveredBld.hp < hoveredBld.maxHp);
+        if (isUnfinishedOrDamaged && anyCanBuild) {
+          const bReqs = bDefs[hoveredBld.type]?.buildRequirements;
+          const canSelectedBuildTarget = builderTraitSets.some((traits) => canBuildWithTraits(traits, bReqs));
+          if (canSelectedBuildTarget) {
             this.setCursor(RtsCursorTypes.BUILD_REPAIR);
             return;
           }
+        }
 
+        if (hoveredBld.isCompleted) {
           if (
-            hoveredBld.isCompleted &&
+            (miningResourcesSet.size > 0 || anyCanCarry) &&
             isDropoffBuildingDef(bDefs[hoveredBld.type], hoveredBld.type)
           ) {
             this.setCursor(RtsCursorTypes.DROPOFF_RESOURCE);
             return;
           }
 
-          if (hoveredBld.isCompleted && hoveredBld.type === "watchtower") {
+          if (hoveredBld.type === "watchtower" && hasSelectedUnits) {
             this.setCursor(RtsCursorTypes.DROPOFF_RESOURCE);
             return;
           }
-        }
 
-        if (hasSelectedCombatUnits && hoveredBld.isCompleted) {
           if (
-            hoveredBld.type === "infirmary" ||
-            hoveredBld.type === "watchtower" ||
-            (hasSelectedArchers &&
-              (hoveredBld.type === "archery_range" ||
-                hoveredBld.type === "blacksmith" ||
-                isHqBuildingDef(bDefs[hoveredBld.type], hoveredBld.type, uUnits)))
+            anyCanFight &&
+            (hoveredBld.type === "infirmary" ||
+              (anyCanRanged &&
+                (hoveredBld.type === "archery_range" ||
+                  hoveredBld.type === "blacksmith" ||
+                  isHqBuildingDef(bDefs[hoveredBld.type], hoveredBld.type, uUnits, uVis, wtData))))
           ) {
             this.setCursor(RtsCursorTypes.DROPOFF_RESOURCE);
             return;

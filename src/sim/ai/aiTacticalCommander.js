@@ -14,8 +14,8 @@ import { FX_ONE, fxClamp, fxHypot, fxRandomRange } from '../../core/fx.js';
 import { CommandTypes } from '../../core/commandBus.js';
 import { FormationTypes } from '../formations/formations.js';
 import { CompanyOrderType } from '../formations/company.js';
-import { isCompanyWorker } from '../../data/raceRuntimeRules.js';
-import { simUnitStats } from '../simConfig.js';
+import { resolveCompanyAbilities } from '../../data/raceRuntimeRules.js';
+import { simUnitStats, simUnitsVisuals, simWeaponTypes } from '../simConfig.js';
 
 export class AiTacticalCommander {
   constructor(team = 2, perception = null) {
@@ -63,17 +63,20 @@ export class AiTacticalCommander {
   getCombatCompanies(gameState) {
     const list = [];
     const unitUnits = simUnitStats()?.units;
+    const visualsData = simUnitsVisuals();
+    const weaponTypesData = simWeaponTypes();
     for (const comp of gameState.companies.values()) {
       if (
         !comp ||
         comp.team !== this.team ||
-        isCompanyWorker(comp, unitUnits) ||
         comp.garrisonedBuildingId > 0 ||
         comp.isBroken ||
         comp.memberIds.length === 0
       ) {
         continue;
       }
+      const ab = resolveCompanyAbilities(comp, unitUnits, visualsData, weaponTypesData);
+      if (!ab.canFight || comp.isWorking) continue;
       list.push(comp);
     }
     return list;

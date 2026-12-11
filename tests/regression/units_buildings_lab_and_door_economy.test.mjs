@@ -292,9 +292,11 @@ export async function runUnitsBuildingsLabAndDoorTests() {
 
     let sawEnteringDoorState = false;
     let sawBuildingDoorOpen = false;
-    for (let t = 0; t < 1100; t++) {
+    let expectedDeposit = 85;
+    for (let t = 0; t < 2000; t++) {
       gs.stepTick([]);
       const task = gs.economySystem.companyGatherTasks.get(workerComp.id);
+      if (task?.carryCapacity) expectedDeposit = task.carryCapacity;
       if (task?.state === GathererState.ENTERING_DOOR) {
         sawEnteringDoorState = true;
       }
@@ -310,8 +312,8 @@ export async function runUnitsBuildingsLabAndDoorTests() {
     assert.equal(sawBuildingDoorOpen, true, 'Building doorway opened while workers stepped inside to deposit');
     assert.equal(
       gs.economySystem.getTeamLedger(1).wood,
-      startWood + 45,
-      'Workers deposited configured carryCapacity (45 wood) after entering the door'
+      startWood + expectedDeposit,
+      'Workers deposited configured carryCapacity + weapon carry bonus after entering the door'
     );
   }
 

@@ -1,6 +1,7 @@
 import { requiresBuiltAnchors, walkableCrossesGaps } from '../../data/structureAnchorRules.js';
 import { simBuildings, simLinearStructures, simUnitStats } from '../simConfig.js';
 import { resolveRaceHqBuildingType } from '../../data/raceRuntimeRules.js';
+import { companyCanBuild } from '../builderTraits.js';
 import { hasColliders, normalizeColliders } from '../../data/colliders.js';
 import { buildingFootprintsOf } from '../nav/obstacleField.js';
 import { isPartEffectivelyActive, resolvePartPosition } from '../../data/buildingParts.js';
@@ -1680,14 +1681,21 @@ export class ConstructionSystem {
     if (!b || b.isDestroyed || b.hp <= 0) return;
     if (b.isCompleted && b.hp >= b.maxHp) return;
 
-    let chosenCids = workerCompanyIds;
+    const bReqs = this.buildingDefs?.[b.type]?.buildRequirements;
+    const eligibleWorkerIds = (workerCompanyIds || []).filter((id) => {
+      const comp = gameState?.companies?.get(id | 0);
+      return comp && companyCanBuild(comp, bReqs);
+    });
+    if (eligibleWorkerIds.length === 0) return;
+
+    let chosenCids = eligibleWorkerIds;
 
     if (!b.isCompleted) {
       const lockedByCid = this._getLockedBuilderCompanyForBuilding(b.id, gameState?.companies);
-      if (lockedByCid !== null && !workerCompanyIds.includes(lockedByCid)) {
+      if (lockedByCid !== null && !eligibleWorkerIds.includes(lockedByCid)) {
         return;
       }
-      chosenCids = this._pickLeastBusyWorkerCompany(workerCompanyIds);
+      chosenCids = this._pickLeastBusyWorkerCompany(eligibleWorkerIds);
     }
 
     for (let i = 0; i < chosenCids.length; i++) {
@@ -2091,7 +2099,8 @@ export class ConstructionSystem {
           headBld &&
           !headBld.isDestroyed &&
           headBld.hp > 0 &&
-          (!headBld.isCompleted || headBld.hp < headBld.maxHp);
+          (!headBld.isCompleted || headBld.hp < headBld.maxHp) &&
+          companyCanBuild(comp, this.buildingDefs?.[headBld.type]?.buildRequirements);
 
         if (!needsWork) {
           buildQueue.shift();

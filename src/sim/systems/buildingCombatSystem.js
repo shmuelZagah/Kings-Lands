@@ -18,8 +18,8 @@ import { fireStatsAtLevel } from '../../data/buildingParts.js';
 import { getAbility, abilityValue, abilityRadius, garrisonCanShoot, garrisonRangeBonusMeters } from '../../data/buildingRules.js';
 import { FX_ONE, mulDiv, fxHypot, xorshift32, fxRandomRange } from '../../core/fx.js';
 import { tryIgnite } from './ignition.js';
-import { isCompanyWorker, isHqBuildingDef } from '../../data/raceRuntimeRules.js';
-import { simUnitStats } from '../simConfig.js';
+import { resolveCompanyAbilities, isHqBuildingDef } from '../../data/raceRuntimeRules.js';
+import { simUnitStats, simUnitsVisuals, simWeaponTypes } from '../simConfig.js';
 
 
 export class BuildingCombatSystem {
@@ -206,11 +206,22 @@ export class BuildingCombatSystem {
     const entitiesMap = gameState.entities;
     const companiesMap = gameState.companies;
 
+    const uUnits = simUnitStats()?.units;
+    const visData = simUnitsVisuals();
+    const wtData = simWeaponTypes();
+
     for (let g = 0; g < b.garrisonCompanyIds.length; g++) {
       const gComp = companiesMap.get(b.garrisonCompanyIds[g]);
-      if (!gComp || gComp.unitTypeIdx !== UnitTypeIndex.archer) continue;
+      if (!gComp) continue;
+      const gAb = gComp.unitType
+        ? resolveCompanyAbilities(gComp, uUnits, visData, wtData)
+        : null;
+      const canShootFromGarrison = gAb && (visData?.units?.[gComp.unitType] || gAb.weaponTypes?.length)
+        ? Boolean(gAb.canRanged)
+        : gComp.unitTypeIdx === UnitTypeIndex.archer;
+      if (!canShootFromGarrison) continue;
 
-      const prof = this.cs.movementSystem.getPhysicsProfile(gComp.unitTypeIdx);
+      const prof = this.cs.movementSystem.getPhysicsProfile(gComp);
 
       for (let m = 0; m < gComp.memberIds.length; m++) {
         const archerEnt = entitiesMap.get(gComp.memberIds[m]);
@@ -336,14 +347,16 @@ export class BuildingCombatSystem {
 
     // Step B: Reinforce fallen soldiers at 50% single-unit cost once all living members are at 100% HP
     const unitUnits = simUnitStats()?.units;
+    const visualsData = simUnitsVisuals();
+    const weaponTypesData = simWeaponTypes();
     for (const cid of companiesInAura) {
       const comp = companiesMap.get(cid);
-      if (
-        !comp ||
-        isCompanyWorker(comp, unitUnits) ||
-        comp.isBroken ||
-        comp.garrisonedBuildingId > 0
-      ) {
+      if (!comp || comp.isBroken || comp.garrisonedBuildingId > 0) {
+        continue;
+      }
+      const compAb = resolveCompanyAbilities(comp, unitUnits, visualsData, weaponTypesData);
+      const hasWeaponAb = Boolean(visualsData?.units?.[comp.unitType] || compAb.weaponTypes?.length);
+      if (hasWeaponAb ? !compAb.canFight : false) {
         continue;
       }
 

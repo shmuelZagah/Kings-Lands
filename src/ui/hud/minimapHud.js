@@ -15,7 +15,7 @@ import { sampleTerrainHeightFx, getBridgeCentersMeters } from '../../sim/nav/gri
 import { FowState, FOW_GRID_SIZE } from '../../sim/systems/moraleStaminaSystem.js';
 import { buildOrbDecorationsSvg } from './hudIcons.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
-import { isHqBuildingDef, isWorkerUnit } from '../../data/raceRuntimeRules.js';
+import { isHqBuildingDef, resolveUnitTypeAbilities } from '../../data/raceRuntimeRules.js';
 
 const DEFAULT_MINIMAP_ZOOM = 1.0;
 const MIN_MINIMAP_ZOOM = 1.0;
@@ -452,9 +452,16 @@ export class MinimapHud {
     }
 
     const uUnits = dataRegistry.getUnitStats()?.units || {};
+    const visualsData = dataRegistry.getCombinedVisuals();
+    const weaponTypesData = dataRegistry.getWeaponTypesData();
     let combatSquadCount = 0;
     for (const c of friendly.values()) {
-      if (!isWorkerUnit(c.unitType, uUnits) && c.unitCount > 0) {
+      if (c.unitCount <= 0) continue;
+      const canFight =
+        typeof c.canFight === 'boolean'
+          ? c.canFight
+          : resolveUnitTypeAbilities(c.unitType, uUnits, visualsData, c.activeLoadoutIdx | 0, weaponTypesData).canFight;
+      if (canFight) {
         combatSquadCount++;
       }
     }

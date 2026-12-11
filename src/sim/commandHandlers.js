@@ -3,9 +3,9 @@ import { FX_ONE, fxClamp, fxHypot } from '../core/fx.js';
 import { CommandTypes } from '../core/commandBus.js';
 import { FormationTypes } from './formations/formations.js';
 import { CompanyOrderType } from './formations/company.js';
-import { pickBuilders } from './builderTraits.js';
-import { isCompanyWorker } from '../data/raceRuntimeRules.js';
-import { simUnitStats } from './simConfig.js';
+import { pickBuilders, companyCanBuild } from './builderTraits.js';
+import { resolveCompanyAbilities } from '../data/raceRuntimeRules.js';
+import { simUnitStats, simUnitsVisuals, simWeaponTypes } from './simConfig.js';
 
 export function resolveTargetCompanies(gameState, team, companyIds) {
   const selected = [];
@@ -19,6 +19,32 @@ export function resolveTargetCompanies(gameState, team, companyIds) {
   }
   selected.sort((a, b) => a.id - b.id);
   return selected;
+}
+
+function revalidateCompanyWorkAfterWeaponSwap(gameState, comp) {
+  const nextAb = resolveCompanyAbilities(comp, simUnitStats()?.units, simUnitsVisuals(), simWeaponTypes());
+  const gatherTask = gameState.economySystem?.companyGatherTasks?.get(comp.id);
+  if (gatherTask && (!nextAb.canMine || !nextAb.miningResources.includes(gatherTask.resourceType))) {
+    gameState.economySystem.cancelGatheringForCompanies([comp.id], gameState.entities, gameState.companies);
+  }
+  const buildQ = gameState.constructionSystem?.workerBuildQueues?.get(comp.id);
+  if (Array.isArray(buildQ) && buildQ.length > 0) {
+    const filteredQ = buildQ.filter((bid) => {
+      const bld = gameState.constructionSystem.buildings.get(bid);
+      return bld && companyCanBuild(comp, gameState.constructionSystem.buildingDefs?.[bld.type]?.buildRequirements);
+    });
+    if (filteredQ.length === 0) {
+      gameState.constructionSystem.workerBuildQueues.delete(comp.id);
+      comp.isWorking = false;
+      comp.activeBuildTargetId = 0;
+    } else if (filteredQ.length !== buildQ.length) {
+      gameState.constructionSystem.workerBuildQueues.set(comp.id, filteredQ);
+      if (!filteredQ.includes(comp.activeBuildTargetId)) {
+        comp.isWorking = false;
+        comp.activeBuildTargetId = 0;
+      }
+    }
+  }
 }
 
 export function applyHalfDamageCheat(gameState, team = 1, buildingId = null) {
@@ -101,8 +127,15 @@ export function processSimCommands(gameState, commands) {
         // Rout 2 nearby combat companies of Team 1 to demonstrate the Regional Retreat Cascade
         let routed = 0;
         const unitUnits = simUnitStats()?.units;
+        const visualsData = simUnitsVisuals();
+        const weaponTypesData = simWeaponTypes();
         for (const comp of gameState.companies.values()) {
-          if (comp && comp.team === 1 && !isCompanyWorker(comp, unitUnits) && !comp.isBroken) {
+          if (
+            comp &&
+            comp.team === 1 &&
+            !comp.isBroken &&
+            resolveCompanyAbilities(comp, unitUnits, visualsData, weaponTypesData).canFight
+          ) {
             comp.moralePermille = 150;
             gameState.moraleStaminaSystem.triggerCompanyBreak(gameState, comp, false);
             routed++;
@@ -125,8 +158,8 @@ export function processSimCommands(gameState, commands) {
         if (!comp || comp.team !== targetTeam) continue;
         if (comp.isHero) {
           gameState.heroSystem?.switchHeroWeapon?.(gameState, comp.id, targetTeam);
-        } else {
-          comp.switchWeaponSet?.(gameState.navGrid, gameState.entities, gameState.movementSystem);
+        } else if (comp.switchWeaponSet?.(gameState.navGrid, gameState.entities, gameState.movementSystem)) {
+          revalidateCompanyWorkAfterWeaponSwap(gameState, comp);
         }
       }
       continue;
@@ -164,7 +197,9 @@ export function processSimCommands(gameState, commands) {
       const cid = payload.companyId | 0;
       const comp = gameState.companies.get(cid);
       if (comp && !comp.isHero) {
-        comp.switchWeaponSet?.(gameState.navGrid, gameState.entities, gameState.movementSystem);
+        if (comp.switchWeaponSet?.(gameState.navGrid, gameState.entities, gameState.movementSystem)) {
+          revalidateCompanyWorkAfterWeaponSwap(gameState, comp);
+        }
       } else {
         gameState.heroSystem?.switchHeroWeapon?.(
           gameState,
@@ -290,41 +325,54 @@ export function processSimCommands(gameState, commands) {
         (payload.targetEnemyCompanyId === undefined || payload.targetEnemyCompanyId === null || (payload.targetEnemyCompanyId | 0) < 0) &&
         (payload.targetEnemyBuildingId === undefined || payload.targetEnemyBuildingId === null || (payload.targetEnemyBuildingId | 0) <= 0);
 
-      // Contextual Worker Safeguard: if a right-click point move includes worker companies and lands on an
-      // unfinished/damaged friendly building or a resource node (mine/tree), assign the workers to build/gather
-      // instead of cancelling their work and leaving them idle!
+      // Contextual Work Safeguard: if a right-click point move includes companies whose active weapon abilities
+      // allow building an unfinished/damaged friendly building or mining a clicked resource node, assign those companies
+      // to build/gather instead of cancelling their work and leaving them idle.
       if (isSinglePointMove) {
         const unitUnits = simUnitStats()?.units;
-        const workerComps = selectedCompanies.filter((c) => isCompanyWorker(c, unitUnits));
-        if (workerComps.length > 0) {
-          const workerIds = workerComps.map((c) => c.id);
-          let contextualHandledForWorkers = false;
-          const blds = gameState.constructionSystem?.buildings;
-          if (blds) {
-            for (const b of blds.values()) {
-              if (!b || b.isDestroyed || b.team !== targetTeam || b.hp <= 0) continue;
-              const hitRadFx = Math.round(((b.footprintRadiusMeters || 4) + 3.2) * FX_ONE);
-              if (fxHypot((b.xFx - startX) | 0, (b.zFx - startZ) | 0) <= hitRadFx) {
-                if (!b.isCompleted || b.hp < b.maxHp) {
+        const visualsData = simUnitsVisuals();
+        const weaponTypesData = simWeaponTypes();
+        const consumedIds = new Set();
+
+        const blds = gameState.constructionSystem?.buildings;
+        if (blds) {
+          for (const b of blds.values()) {
+            if (!b || b.isDestroyed || b.team !== targetTeam || b.hp <= 0) continue;
+            const hitRadFx = Math.round(((b.footprintRadiusMeters || 4) + 3.2) * FX_ONE);
+            if (fxHypot((b.xFx - startX) | 0, (b.zFx - startZ) | 0) <= hitRadFx) {
+              if (!b.isCompleted || b.hp < b.maxHp) {
+                const bReqs = gameState.constructionSystem.buildingDefs?.[b.type]?.buildRequirements;
+                const builders = selectedCompanies.filter((c) => companyCanBuild(c, bReqs));
+                if (builders.length > 0) {
+                  const builderIds = builders.map((c) => c.id);
                   gameState.constructionSystem.assignWorkerCompaniesToBuilding(
-                    workerIds,
+                    builderIds,
                     b.id,
                     Boolean(payload.queue),
                     gameState,
                     Boolean(payload.isRunning)
                   );
-                  contextualHandledForWorkers = true;
-                  break;
+                  for (const bid of builderIds) consumedIds.add(bid);
                 }
+                break;
               }
             }
           }
-          if (!contextualHandledForWorkers && gameState.economySystem) {
-            const mine = gameState.economySystem.findNearestMine(startX, startZ, Math.round(4.5 * FX_ONE));
-            const tree = !mine ? gameState.economySystem.findNearestGrownTree(startX, startZ, Math.round(3.6 * FX_ONE)) : null;
-            if (mine || tree) {
-              contextualHandledForWorkers = gameState.economySystem.assignWorkerGatheringOrder(
-                workerIds,
+        }
+
+        if (consumedIds.size === 0 && gameState.economySystem) {
+          const mine = gameState.economySystem.findNearestMine(startX, startZ, Math.round(4.5 * FX_ONE));
+          const tree = !mine ? gameState.economySystem.findNearestGrownTree(startX, startZ, Math.round(3.6 * FX_ONE)) : null;
+          if (mine || tree) {
+            const resType = mine ? mine.resourceType : 'wood';
+            const miners = selectedCompanies.filter((c) => {
+              const ab = resolveCompanyAbilities(c, unitUnits, visualsData, weaponTypesData);
+              return ab.canMine && ab.miningResources.includes(resType);
+            });
+            if (miners.length > 0) {
+              const minerIds = miners.map((c) => c.id);
+              const ok = gameState.economySystem.assignWorkerGatheringOrder(
+                minerIds,
                 startX,
                 startZ,
                 targetTeam,
@@ -332,13 +380,17 @@ export function processSimCommands(gameState, commands) {
                 Boolean(payload.queue),
                 Boolean(payload.isRunning)
               );
+              if (ok) {
+                for (const mid of minerIds) consumedIds.add(mid);
+              }
             }
           }
-          if (contextualHandledForWorkers) {
-            selectedCompanies = selectedCompanies.filter((c) => !isCompanyWorker(c, unitUnits));
-            if (selectedCompanies.length === 0) {
-              continue;
-            }
+        }
+
+        if (consumedIds.size > 0) {
+          selectedCompanies = selectedCompanies.filter((c) => !consumedIds.has(c.id));
+          if (selectedCompanies.length === 0) {
+            continue;
           }
         }
       }

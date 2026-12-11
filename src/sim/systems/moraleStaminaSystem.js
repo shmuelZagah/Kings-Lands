@@ -18,8 +18,8 @@ import { NavTileType } from '../nav/grid.js';
 import { FormationTypes, unitRadiusFxOf } from '../formations/formations.js';
 import { CompanyOrderType } from '../formations/company.js';
 import { DirectionalArc } from './combatSystem.js';
-import { isCompanyWorker, isHqBuildingDef } from '../../data/raceRuntimeRules.js';
-import { simUnitStats } from '../simConfig.js';
+import { resolveCompanyAbilities, isHqBuildingDef } from '../../data/raceRuntimeRules.js';
+import { simUnitStats, simUnitsVisuals, simWeaponTypes } from '../simConfig.js';
 
 export const MORALE_BREAK_THRESHOLD_PERMILLE = 200; // 20%
 export const MORALE_RALLY_THRESHOLD_PERMILLE = 500; // 50%
@@ -29,9 +29,20 @@ export const REGIONAL_CASCADE_RADIUS_FX = 40 * FX_ONE; // 40m regional panic rad
 export class MoraleStaminaSystem {
   constructor() {}
 
-  applyMoraleShock(comp, rawDropPermille, _reason = '') {
+  _isNonCombatantForMorale(comp) {
+    if (!comp || comp.isHero || comp.unitType === 'hero') return true;
     const unitUnits = simUnitStats()?.units;
-    if (!comp || isCompanyWorker(comp, unitUnits) || comp.isHero || comp.unitType === 'hero') return;
+    const visualsData = simUnitsVisuals();
+    const weaponTypesData = simWeaponTypes();
+    const ab = resolveCompanyAbilities(comp, unitUnits, visualsData, weaponTypesData);
+    if (visualsData?.units?.[comp.unitType] || ab.weaponTypes?.length) {
+      return !ab.canFight;
+    }
+    return comp.unitType === 'worker';
+  }
+
+  applyMoraleShock(comp, rawDropPermille, _reason = '') {
+    if (this._isNonCombatantForMorale(comp)) return;
     const mult = (comp.moraleLossMultiplierPermille ?? 1000) | 0;
     const scaledDrop = mulDiv(rawDropPermille | 0, mult, 1000);
     comp.moralePermille = fxClamp((comp.moralePermille | 0) - scaledDrop, 0, 1000);
@@ -44,8 +55,7 @@ export class MoraleStaminaSystem {
     isChargeImpact = false,
     isFireArrow = false
   ) {
-    const unitUnits = simUnitStats()?.units;
-    if (!comp || isCompanyWorker(comp, unitUnits) || comp.isHero || comp.unitType === 'hero') return;
+    if (this._isNonCombatantForMorale(comp)) return;
     let drop = 0;
 
     if (attackArc === DirectionalArc.SIDE) {
@@ -99,8 +109,7 @@ export class MoraleStaminaSystem {
   }
 
   triggerCompanyBreak(gameState, comp, isCascade = false) {
-    const unitUnits = simUnitStats()?.units;
-    if (!comp || comp.isBroken || isCompanyWorker(comp, unitUnits) || comp.isHero || comp.unitType === 'hero') return;
+    if (!comp || comp.isBroken || this._isNonCombatantForMorale(comp)) return;
     comp.isBroken = true;
     comp.moralePermille = 50;
     comp.minRoutingTicks = 130; // Must flee for at least 6.5s (130 ticks) before rallying is possible
@@ -220,7 +229,7 @@ export class MoraleStaminaSystem {
         }
 
         if (
-          !isCompanyWorker(comp, simUnitStats()?.units) &&
+          !this._isNonCombatantForMorale(comp) &&
           (comp.moralePermille | 0) < MORALE_BREAK_THRESHOLD_PERMILLE
         ) {
           this.triggerCompanyBreak(gameState, comp, false);
@@ -234,12 +243,11 @@ export class MoraleStaminaSystem {
     // (A) Mass Rout: >= 3 allied squads within 34m are routing AND >= 62% of allied soldiers in that radius are routing, OR
     // (B) Overwhelmed Lone Squad: 1+ allied squad routing within 32m, no other non-broken allied squads nearby,
     //     enemy soldiers in radius >= 20 AND outnumber allies by >= 2x, and this squad is already shaken (morale <= 360).
-    const unitUnitsForCascade = simUnitStats()?.units;
     for (let i = 0; i < activeCompanies.length; i++) {
       const comp = activeCompanies[i];
       if (
         comp.isBroken ||
-        isCompanyWorker(comp, unitUnitsForCascade) ||
+        this._isNonCombatantForMorale(comp) ||
         (comp.cascadeImmunityTicks | 0) > 0
       ) {
         continue;
@@ -261,7 +269,7 @@ export class MoraleStaminaSystem {
 
       for (let j = 0; j < activeCompanies.length; j++) {
         const other = activeCompanies[j];
-        if (other.id === comp.id || isCompanyWorker(other, unitUnitsForCascade)) continue;
+        if (other.id === comp.id || this._isNonCombatantForMorale(other)) continue;
         const dist = fxHypot(
           (other.anchorXFx - comp.anchorXFx) | 0,
           (other.anchorZFx - comp.anchorZFx) | 0

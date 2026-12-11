@@ -1,6 +1,6 @@
-import { simUnitStats } from '../simConfig.js';
+import { simUnitStats, simUnitsVisuals, simWeaponTypes } from '../simConfig.js';
 import { resolveUnitActiveCapabilities } from '../combatCapabilitiesRegistry.js';
-import { isWorkerUnit, isCompanyWorker } from '../../data/raceRuntimeRules.js';
+import { resolveUnitTypeAbilities, resolveCompanyAbilities } from '../../data/raceRuntimeRules.js';
 import {
   FX_ONE,
   ANGLE_MASK,
@@ -59,8 +59,9 @@ export const CompanyRole = Object.freeze({
 export function resolveCompanyRole(unitType) {
   const units = simUnitStats()?.units;
   const uStat = units?.[unitType];
+  const ab = resolveUnitTypeAbilities(unitType, units, simUnitsVisuals(), 'any', simWeaponTypes());
   if (unitType === 'cavalry' || uStat?.isMounted) return CompanyRole.FLANK_CAVALRY;
-  if (unitType === 'archer' || uStat?.isRanged || isWorkerUnit(unitType, units)) return CompanyRole.RANGED_BACK;
+  if (unitType === 'archer' || ab.canRanged || (ab.canWork && !ab.canFight)) return CompanyRole.RANGED_BACK;
   if (unitType === 'siege' || unitType === 'ballista' || uStat?.isSiege) return CompanyRole.SIEGE_REAR;
   if (unitType === 'hero' || uStat?.isHero) return CompanyRole.HERO_CENTER;
   return CompanyRole.FRONT_MELEE;
@@ -134,10 +135,12 @@ export class Company {
     this.moraleLossMultiplierPermille = (moraleLossMultiplierPermille | 0) || 1000;
     const unitUnits = simUnitStats()?.units;
     const uStat = unitUnits?.[this.unitType];
+    const allAb = resolveUnitTypeAbilities(this.unitType, unitUnits, simUnitsVisuals(), 'any', simWeaponTypes());
+    const isPureWorkerFallback = allAb.canWork && !allAb.canFight;
     this.maxMemberCount =
       (maxMemberCount | 0) ||
       (uStat?.squadSize | 0) ||
-      (isWorkerUnit(this.unitType, unitUnits) || this.unitType === 'ballista' || uStat?.isSiege ? 3 : this.isCavalry ? 16 : 20);
+      (isPureWorkerFallback || this.unitType === 'ballista' || uStat?.isSiege ? 3 : this.isCavalry ? 16 : 20);
     this.lastKnownAliveCount = this.maxMemberCount;
     this.ticksSinceLastCombat = 999;
     this.reinforceTickTimer = 0;
@@ -272,7 +275,8 @@ export class Company {
       this.memberIds = aliveIds;
     }
 
-    const noBanner = isCompanyWorker(this, simUnitStats()?.units) || this.unitType === 'hero' || Boolean(this.isHero);
+    const compAb = resolveCompanyAbilities(this, simUnitStats()?.units, simUnitsVisuals(), simWeaponTypes());
+    const noBanner = (compAb.canWork && !compAb.canFight) || this.unitType === 'hero' || Boolean(this.isHero);
     let hasBanner = false;
     for (let i = 0; i < this.memberIds.length; i++) {
       const ent = entitiesMap.get(this.memberIds[i]);
@@ -324,11 +328,16 @@ export class Company {
         const ent = entitiesMap.get(this.memberIds[i]);
         if (ent && ent.hp > 0) {
           ent.activeLoadoutIdx = this.activeLoadoutIdx;
-          ent.isRanged = Boolean(nextCaps.isRangedLoadout);
+          ent.isRanged = Boolean(nextCaps.canRanged);
           if (movementSystem) {
             const prof = movementSystem.getPhysicsProfile(ent.unitTypeIdx, this.unitType, this.activeLoadoutIdx);
             ent.attackRangeFx = prof.attackRangeFx;
-            if (nextCaps.isRangedLoadout && (ent.maxAmmo | 0) <= 0) {
+            ent.meleeAttackRangeFx = prof.meleeAttackRangeFx;
+            ent.damage = prof.damage;
+            ent.meleeDamage = prof.meleeDamage;
+            ent.meleeBlockRating = prof.meleeBlockRating;
+            ent.missileBlockRating = prof.missileBlockRating;
+            if (nextCaps.canRanged && (ent.maxAmmo | 0) <= 0) {
               ent.maxAmmo = Math.max(24, prof.maxAmmo || 30);
               ent.ammo = ent.maxAmmo;
             }

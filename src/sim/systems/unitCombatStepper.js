@@ -148,7 +148,10 @@ export const unitCombatStepperMethods = {
       return false;
     }
 
-    // Melee Building Siege:
+    // Melee Building Siege (only if unit has Melee weapon feature):
+    if (prof.canMelee === false) {
+      return false;
+    }
     // Units stand right outside the building's solid perimeter (`footprintFx + prof.radiusFx + 360`)
     // and wrap cleanly around the building's circumference!
     const standRadiusFx = (footprintFx + (prof.radiusFx || 620) + 380) | 0;
@@ -475,7 +478,7 @@ export const unitCombatStepperMethods = {
           }
 
           if (ent.windupTicks <= 0) {
-            const defProf = gameState.movementSystem.getPhysicsProfile(windupTarget.unitTypeIdx);
+            const defProf = gameState.movementSystem.getPhysicsProfile(windupTarget);
             const defComp = gameState.companies?.get(windupTarget.squadIndex) || null;
 
             if (comp) {
@@ -544,7 +547,7 @@ export const unitCombatStepperMethods = {
       );
 
       if (trampleRes.enemy && (trampleRes.enemy.knockdownTicks | 0) <= 0) {
-        const defProf = gameState.movementSystem.getPhysicsProfile(trampleRes.enemy.unitTypeIdx);
+        const defProf = gameState.movementSystem.getPhysicsProfile(trampleRes.enemy);
         const defComp = gameState.companies?.get(trampleRes.enemy.squadIndex) || null;
         const chargeRes = this.coreCombat.resolveChargeAndTrampleImpact(
           ent,
@@ -700,7 +703,7 @@ export const unitCombatStepperMethods = {
             return false;
           }
         }
-      } else {
+      } else if (prof.canMelee !== false && unitAttackRangeFx > 0 && unitBaseDamage > 0) {
         // B. Melee Combat (3 Slots per Target + Total War Flank-Wrapping + Standby Chain)
         const leashFromAnchorFx = isRampaging ? 40 * FX_ONE : COHESIVE_ANCHOR_LEASH_FX;
         const scanRadFx = isSpearWallLocked ? unitAttackRangeFx : 26 * FX_ONE;
@@ -780,7 +783,7 @@ export const unitCombatStepperMethods = {
         }
 
         if (targetEnemy) {
-          const defProf = gameState.movementSystem.getPhysicsProfile(targetEnemy.unitTypeIdx);
+          const defProf = gameState.movementSystem.getPhysicsProfile(targetEnemy);
           const defComp = gameState.companies?.get(targetEnemy.squadIndex) || null;
 
           const isHeavyPlowingCharger = Boolean(

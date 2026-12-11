@@ -17,16 +17,23 @@ import { IndexToUnitType } from '../../sim/gameState.js';
 import { FormationTypes, sanitizeFormationForUnit } from '../../sim/formations/formations.js';
 import { resolveDefaultFormation } from '../../sim/formations/company.js';
 import { dataRegistry } from '../../data/dataRegistry.js';
-import { isWorkerUnit } from '../../data/raceRuntimeRules.js';
+import { resolveUnitTypeAbilities } from '../../data/raceRuntimeRules.js';
 
 const engineConfig = dataRegistry.getEngineConfig();
 
 export const SAME_TYPE_SELECT_RADIUS_METERS = 65;
 
-/** Build traits of a unit type (from its stats). */
-export function unitBuildTraits(unitType) {
-  const t = dataRegistry.getUnitStats()?.units?.[unitType]?.buildTraits;
-  return Array.isArray(t) ? t : [];
+/** Build traits of a unit type in the given weapon set (resolved from its equipped Build weapons). */
+export function unitBuildTraits(unitType, loadoutIdxOrId = 0) {
+  if (!unitType) return [];
+  const ab = resolveUnitTypeAbilities(
+    unitType,
+    dataRegistry.getUnitStats()?.units || null,
+    dataRegistry.getUnitsVisuals?.() || null,
+    loadoutIdxOrId,
+    dataRegistry.getWeaponTypesData?.() || null
+  );
+  return ab.canBuild && Array.isArray(ab.buildTraits) ? ab.buildTraits : [];
 }
 
 export class UnitSelectionController {
@@ -163,18 +170,64 @@ export class UnitSelectionController {
     return companies;
   }
 
+  _getCompanyAbilities(cid, comp = null, ecoStates = null) {
+    const states = ecoStates || this.simBridge.getEconomyState?.()?.companyStates || {};
+    const st = states[cid];
+    if (st && typeof st.canBuild === 'boolean') {
+      return st;
+    }
+    const uType = st?.unitType || comp?.unitType || this.companyUnitTypes.get(cid);
+    return resolveUnitTypeAbilities(
+      uType,
+      dataRegistry.getUnitStats()?.units || null,
+      dataRegistry.getUnitsVisuals?.() || null,
+      st?.activeLoadoutIdx ?? 0,
+      dataRegistry.getWeaponTypesData?.() || null
+    );
+  }
+
   getSelectedWorkerCompanyIds(friendlyMap = null) {
     const friendly = friendlyMap || this.gatherFriendlyCompanies();
-    const workerIds = [];
+    const ecoStates = this.simBridge.getEconomyState?.()?.companyStates || {};
+    const builderIds = [];
     for (const cid of this.selectedCompanyIds) {
       const comp = friendly.get(cid);
-      const uType = comp ? comp.unitType : this.companyUnitTypes.get(cid);
-      // any unit with a build trait can place buildings (the trait list decides what, see slotRules.canBuildWithTraits)
-      if (unitBuildTraits(uType).length > 0) {
-        workerIds.push(cid);
+      const ab = this._getCompanyAbilities(cid, comp, ecoStates);
+      if (ab?.canBuild) {
+        builderIds.push(cid);
       }
     }
-    return workerIds;
+    return builderIds;
+  }
+
+  getSelectedMinerCompanyIds(resourceType = null, friendlyMap = null) {
+    const friendly = friendlyMap || this.gatherFriendlyCompanies();
+    const ecoStates = this.simBridge.getEconomyState?.()?.companyStates || {};
+    const minerIds = [];
+    for (const cid of this.selectedCompanyIds) {
+      const comp = friendly.get(cid);
+      const ab = this._getCompanyAbilities(cid, comp, ecoStates);
+      if (!ab?.canMine) continue;
+      if (resourceType && (!Array.isArray(ab.miningResources) || !ab.miningResources.includes(resourceType))) {
+        continue;
+      }
+      minerIds.push(cid);
+    }
+    return minerIds;
+  }
+
+  getSelectedCarrierCompanyIds(friendlyMap = null) {
+    const friendly = friendlyMap || this.gatherFriendlyCompanies();
+    const ecoStates = this.simBridge.getEconomyState?.()?.companyStates || {};
+    const ids = [];
+    for (const cid of this.selectedCompanyIds) {
+      const comp = friendly.get(cid);
+      const ab = this._getCompanyAbilities(cid, comp, ecoStates);
+      if (ab?.canMine || ab?.canCarry) {
+        ids.push(cid);
+      }
+    }
+    return ids;
   }
 
   buildSelectedCompanyDescriptors(friendlyMap = null) {
@@ -341,10 +394,10 @@ export class UnitSelectionController {
     const ecoStates = this.simBridge.getEconomyState?.()?.companyStates || {};
     const idleWorkers = [];
 
-    const uUnits = dataRegistry.getUnitStats()?.units || {};
     for (const c of friendly.values()) {
-      if (!isWorkerUnit(c.unitType, uUnits)) continue;
       const st = ecoStates[c.companyId];
+      const ab = this._getCompanyAbilities(c.companyId, c, ecoStates);
+      if (!ab?.canWork) continue;
       const isBusy =
         Boolean(st?.isWorking) ||
         (st?.gatherState || 0) !== 0 ||
@@ -459,10 +512,11 @@ export class UnitSelectionController {
 
   selectAllCombatUnits() {
     const friendly = this.gatherFriendlyCompanies();
-    const uUnits = dataRegistry.getUnitStats()?.units || {};
+    const ecoStates = this.simBridge.getEconomyState?.()?.companyStates || {};
     const combatIds = [];
     for (const c of friendly.values()) {
-      if (!isWorkerUnit(c.unitType, uUnits)) {
+      const ab = this._getCompanyAbilities(c.companyId, c, ecoStates);
+      if (ab?.canFight) {
         combatIds.push(c.companyId);
       }
     }

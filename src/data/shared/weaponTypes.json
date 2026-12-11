@@ -265,6 +265,14 @@
       "label": "Melee (One-Hand)",
       "hands": 1,
       "isRanged": false,
+      "features": {
+        "melee": true,
+        "ranged": false,
+        "block": false,
+        "build": false,
+        "mine": false,
+        "carry": false
+      },
       "grantsActions": [
         "attack_slash"
       ],
@@ -284,16 +292,21 @@
         "socket": "stow_hip_R",
         "gripOffset": [0.02,-0.12,0.02],
         "gripRotation": [3.1416,0,0.12]
-      },
-      "miningTypes": [
-        "wood"
-      ]
+      }
     },
     "melee_two_hand": {
       "id": "melee_two_hand",
       "label": "Melee (Two-Hand)",
       "hands": 2,
       "isRanged": false,
+      "features": {
+        "melee": true,
+        "ranged": false,
+        "block": false,
+        "build": false,
+        "mine": false,
+        "carry": false
+      },
       "grantsActions": [
         "attack_slash",
         "block"
@@ -320,6 +333,14 @@
       "label": "Ranged",
       "hands": 2,
       "isRanged": true,
+      "features": {
+        "melee": false,
+        "ranged": true,
+        "block": false,
+        "build": false,
+        "mine": false,
+        "carry": false
+      },
       "grantsActions": [
         "shoot_bow",
         "attack_bash"
@@ -348,6 +369,14 @@
       "label": "Shield",
       "hands": 1,
       "isRanged": false,
+      "features": {
+        "melee": false,
+        "ranged": false,
+        "block": true,
+        "build": false,
+        "mine": false,
+        "carry": false
+      },
       "grantsActions": [
         "block"
       ],
@@ -366,14 +395,21 @@
         "socket": "stow_back",
         "gripOffset": [0,0.08,-0.1],
         "gripRotation": [0,3.1416,0]
-      },
-      "isPassive": true
+      }
     },
     "hybrid_melee_throw": {
       "id": "hybrid_melee_throw",
       "label": "Hybrid (Melee + Throw)",
       "hands": 1,
       "isRanged": true,
+      "features": {
+        "melee": true,
+        "ranged": true,
+        "block": false,
+        "build": false,
+        "mine": false,
+        "carry": false
+      },
       "grantsActions": [
         "throw_javelin",
         "attack_thrust"
@@ -387,8 +423,8 @@
         "skirmishKite"
       ],
       "parameterGroups": [
-        "ranged",
-        "melee"
+        "melee",
+        "ranged"
       ],
       "iconKey": "archer",
       "stow": {
@@ -402,6 +438,14 @@
       "label": "Melee Long Reach (One-Hand)",
       "hands": 1,
       "isRanged": false,
+      "features": {
+        "melee": true,
+        "ranged": false,
+        "block": true,
+        "build": false,
+        "mine": false,
+        "carry": false
+      },
       "grantsActions": [
         "attack_thrust"
       ],
@@ -430,6 +474,14 @@
       "label": "Melee Long Reach (Two-Hand)",
       "hands": 2,
       "isRanged": false,
+      "features": {
+        "melee": true,
+        "ranged": false,
+        "block": true,
+        "build": false,
+        "mine": false,
+        "carry": false
+      },
       "grantsActions": [
         "attack_thrust"
       ],
@@ -458,6 +510,14 @@
       "label": "Melee Medium Reach (One-Hand)",
       "hands": 1,
       "isRanged": false,
+      "features": {
+        "melee": true,
+        "ranged": false,
+        "block": false,
+        "build": false,
+        "mine": false,
+        "carry": false
+      },
       "grantsActions": [
         "attack_thrust"
       ],
@@ -483,7 +543,33 @@
       "label": "Work Tools",
       "hands": 1,
       "isRanged": false,
-      "grantsActions": [],
+      "features": {
+        "melee": false,
+        "ranged": false,
+        "block": false,
+        "build": {
+          "enabled": true,
+          "traits": [
+            "builder"
+          ],
+          "label": "Builder"
+        },
+        "mine": {
+          "enabled": true,
+          "resources": [
+            "wood",
+            "stone",
+            "iron",
+            "coins"
+          ]
+        },
+        "carry": false
+      },
+      "grantsActions": [
+        "worker_build",
+        "worker_chop",
+        "worker_mine"
+      ],
       "opensFormations": [],
       "opensModes": [],
       "parameterGroups": [
@@ -494,17 +580,21 @@
         "socket": "stow_hip_R",
         "gripOffset": [0.02,-0.12,0.02],
         "gripRotation": [3.1416,0,0.12]
-      },
-      "miningTypes": [
-        "wood"
-      ],
-      "isWorkTool": true
+      }
     },
     "accessories": {
       "id": "accessories",
       "label": "Accessories",
       "hands": 1,
       "isRanged": false,
+      "features": {
+        "melee": false,
+        "ranged": false,
+        "block": false,
+        "build": false,
+        "mine": false,
+        "carry": false
+      },
       "grantsActions": [],
       "opensFormations": [],
       "opensModes": [],
@@ -518,9 +608,21 @@
     },
     "carrier": {
       "id": "carrier",
-      "label": "Carrier (מנשא)",
+      "label": "Carrier",
       "hands": 0,
       "isRanged": false,
+      "features": {
+        "melee": false,
+        "ranged": false,
+        "block": false,
+        "build": false,
+        "mine": false,
+        "carry": {
+          "enabled": true,
+          "bonus": 40,
+          "passive": true
+        }
+      },
       "grantsActions": [],
       "opensFormations": [],
       "opensModes": [],
@@ -530,9 +632,7 @@
         "socket": "quiver_back",
         "gripOffset": [0,0.02,-0.06],
         "gripRotation": [0,0,0]
-      },
-      "isPassive": true,
-      "carryBonus": 40
+      }
     }
   }
 }

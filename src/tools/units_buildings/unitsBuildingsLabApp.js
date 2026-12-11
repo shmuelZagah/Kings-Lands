@@ -34,7 +34,7 @@ import { bindFirePointsEvents, firePointsOf } from './firePointsPanel.js';
 import { newPart, getBuildingLevelCount } from '../../data/buildingParts.js';
 import { canBuildingRecruitUnits } from './buildingStudioAdapter.js';
 import { computeCapabilitiesForLoadout } from '../../sim/combatCapabilitiesRegistry.js';
-import { MAIN_LOADOUT, asLoadout, equipmentOf, restow, grantedActions } from '../studio/weaponRules.js';
+import { MAIN_LOADOUT, asLoadout, equipmentOf, restow, grantedActions, resolveWeaponFeatures } from '../studio/weaponRules.js';
 import { ACTION_CLIPS, getCombatBase, getLocomotionBase, resolveClip } from '../studio/clipResolver.js';
 import {
   UnitsBuildingsStateManager
@@ -1868,22 +1868,6 @@ export class UnitsBuildingsLabApp {
       });
     });
 
-    const unitTraitChange = (fn) => {
-      const uStat = this.stateManager.unitStatsData.units[this.selectedUnitId];
-      if (!uStat) return;
-      const next = fn(new Set(normalizeIdList(uStat.buildTraits)));
-      if (next.size) uStat.buildTraits = Array.from(next);
-      else delete uStat.buildTraits;
-      this.stateManager.saveAll();
-      this._renderWorkspace({ preserveCamera: true });
-    };
-    bindChipPickers(rightEl, {
-      'unit-trait': {
-        add: (id) => unitTraitChange((cur) => cur.add(id)),
-        remove: (id) => unitTraitChange((cur) => (cur.delete(id), cur))
-      }
-    });
-
     rightEl?.querySelectorAll('[data-worker-bool]').forEach((chk) => {
       chk.addEventListener('change', () => {
         const key = chk.getAttribute('data-worker-bool');
@@ -2957,47 +2941,52 @@ export class UnitsBuildingsLabApp {
       });
     });
 
-    rightEl?.querySelector('#ub-wt-ranged-toggle')?.addEventListener('click', () => {
-      const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
-      if (!tDef) return;
-      tDef.isRanged = !tDef.isRanged;
-      this.stateManager.saveAll();
-      this._renderWorkspace();
-    });
-
-    rightEl?.querySelector('#ub-wt-worktool-toggle')?.addEventListener('click', () => {
-      const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
-      if (!tDef) return;
-      if (tDef.isWorkTool) delete tDef.isWorkTool; else tDef.isWorkTool = true;
-      this.stateManager.saveAll();
-      this._renderWorkspace();
-    });
-    rightEl?.querySelector('#ub-wt-passive-toggle')?.addEventListener('click', () => {
-      const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
-      if (!tDef) return;
-      if (tDef.isPassive) delete tDef.isPassive; else tDef.isPassive = true;
-      this.stateManager.saveAll();
-      this._renderWorkspace();
-    });
-    rightEl?.querySelector('#ub-wt-carry-bonus')?.addEventListener('change', (e) => {
-      const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
-      if (!tDef) return;
-      const v = Math.max(0, Math.round(Number(e.target.value) || 0));
-      if (v) tDef.carryBonus = v; else delete tDef.carryBonus;
-      this.stateManager.saveAll();
-      this._renderWorkspace();
-    });
-    rightEl?.querySelectorAll('[data-wt-mining]').forEach((btn) => {
+    rightEl?.querySelectorAll('[data-wt-feature]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
         if (!tDef) return;
-        const r = btn.getAttribute('data-wt-mining');
-        const set = new Set(tDef.miningTypes || []);
-        if (set.has(r)) set.delete(r); else set.add(r);
-        if (set.size) tDef.miningTypes = [...set]; else delete tDef.miningTypes;
-        this.stateManager.saveAll();
+        const fk = btn.getAttribute('data-wt-feature');
+        const f = resolveWeaponFeatures(tDef);
+        this.stateManager.setWeaponTypeFeature(this.selectedWeaponTypeId, fk, !f[fk]);
         this._renderWorkspace();
       });
+    });
+
+    rightEl?.querySelector('#ub-wt-build-label')?.addEventListener('input', (e) => {
+      this.stateManager.setWeaponTypeBuildLabel(this.selectedWeaponTypeId, e.target.value);
+    });
+
+    rightEl?.querySelectorAll('[data-wt-build-trait]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const traitId = btn.getAttribute('data-wt-build-trait');
+        if (this.stateManager.toggleWeaponTypeBuildTrait(this.selectedWeaponTypeId, traitId)) {
+          this._renderWorkspace();
+        }
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-wt-mine-res]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const resId = btn.getAttribute('data-wt-mine-res');
+        if (this.stateManager.toggleWeaponTypeMineResource(this.selectedWeaponTypeId, resId)) {
+          this._renderWorkspace();
+        }
+      });
+    });
+
+    rightEl?.querySelector('#ub-wt-carry-bonus')?.addEventListener('change', (e) => {
+      const bonus = Math.max(0, Math.round(Number(e.target.value) || 0));
+      if (this.stateManager.setWeaponTypeCarry(this.selectedWeaponTypeId, { bonus })) {
+        this._renderWorkspace();
+      }
+    });
+
+    rightEl?.querySelector('#ub-wt-carry-passive')?.addEventListener('click', () => {
+      const tDef = this.stateManager.weaponTypesData?.types?.[this.selectedWeaponTypeId];
+      if (!tDef) return;
+      const f = resolveWeaponFeatures(tDef);
+      this.stateManager.setWeaponTypeCarry(this.selectedWeaponTypeId, { passive: !(f.carry?.passive !== false) });
+      this._renderWorkspace();
     });
 
     rightEl?.querySelectorAll('[data-wt-toggle-list]').forEach((btn) => {

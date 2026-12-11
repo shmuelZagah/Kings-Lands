@@ -42,14 +42,14 @@ const escHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<':
 /**
  * Two small pick lists on every building:
  *  - which partial buildings (fence, wall, bridge...) this building can be the base of (it starts / ends them from its centre)
- *  - which build traits a unit must have to build it (the unit lists the traits it has in the Units tab)
+ *  - which build traits a unit's weapon/tool must have to build it (set on the tool in the Weapons & Tools tab)
  */
 function renderBaseAndRequirementEditor(bDef, buildingsData) {
   const traits = (Array.isArray(buildingsData?.buildTraits) ? buildingsData.buildTraits : []).map((t) => ({ id: t.id, name: t.name || t.id }));
   return `
         <div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800/80">
           <span class="text-[10px] font-semibold text-slate-400">Build requirements</span>
-          ${renderChipPickerHtml('bld-req', traits, bDef.buildRequirements, { emptyText: 'Any builder', tip: 'A unit can build this only if it has every trait listed (set on the unit, Units tab). Empty = any builder. Traits are created in the Weapons & Tools tab.' })}
+          ${renderChipPickerHtml('bld-req', traits, bDef.buildRequirements, { emptyText: 'Any builder weapon', tip: 'A unit can build this only when holding a tool/weapon with the Build feature containing every listed trait (set in the Weapons & Tools tab).' })}
         </div>`;
 }
 

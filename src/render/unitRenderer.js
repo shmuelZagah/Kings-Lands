@@ -955,7 +955,7 @@ export class UnitRenderer {
       moveHoldTimer: 0,
       lastMoveClip: null,
       team: state.team | 0,
-      role: state.role === 1 && visualId !== 'worker' && state.unitTypeIdx !== 0 && !group.userData?.unitDef?.isWorker && state.hp > 0 ? 1 : 0,
+      role: state.role === 1 && !group.userData?.unitDef?.isHero && state.hp > 0 ? 1 : 0,
       carryType: 0,
       lastAnimState: -1,
       hasCachedMatrices: false,
@@ -1108,13 +1108,11 @@ export class UnitRenderer {
 
       const isAlive = state.hp > 0 && state.animState !== AnimState.DIE;
 
-      if (actor.visualId === 'worker' || state.unitTypeIdx === 0 || actor.group?.userData?.unitDef?.isWorker) {
-        actor.carryType = isAlive ? state.carryType | 0 : 0;
-        actor.role = 0;
-      } else if (state.unitTypeIdx === 5 || actor.group?.userData?.unitDef?.isHero) {
+      if (state.unitTypeIdx === 5 || actor.group?.userData?.unitDef?.isHero) {
         actor.carryType = 0;
         actor.role = 0;
       } else {
+        actor.carryType = isAlive ? state.carryType | 0 : 0;
         actor.role = isAlive && state.role === 1 ? 1 : 0;
       }
 

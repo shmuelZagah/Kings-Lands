@@ -13902,10 +13902,6 @@
       "isMounted": false,
       "isRanged": false,
       "isSiege": false,
-      "isWorker": true,
-      "buildTraits": [
-        "builder"
-      ],
       "squadSize": 3,
       "popCost": 3,
       "cost": {
@@ -13984,8 +13980,7 @@
           "allowedModes": []
         }
       },
-      "allowedModes": [],
-      "toolWorker": true
+      "allowedModes": []
     },
     "swordsman": {
       "id": "swordsman",
@@ -13998,7 +13993,6 @@
       "isMounted": false,
       "isRanged": false,
       "isSiege": false,
-      "isWorker": false,
       "squadSize": 20,
       "popCost": 20,
       "cost": {
@@ -14037,7 +14031,8 @@
       "reloadMinTicks": 14,
       "reloadMaxTicks": 22,
       "allowedFormations": [
-        "square"
+        "square",
+        "shieldWall"
       ],
       "blacksmithBonuses": {
         "forged_blades": 20,
@@ -14048,13 +14043,19 @@
       "loadoutCapabilities": {
         "main": {
           "allowedFormations": [
-            "square"
+            "square",
+            "shieldWall"
           ],
-          "allowedModes": []
+          "allowedModes": [
+            "holdGround",
+            "chargeImpact"
+          ]
         }
       },
-      "allowedModes": [],
-      "toolWorker": true
+      "allowedModes": [
+        "holdGround",
+        "chargeImpact"
+      ]
     },
     "spearman": {
       "id": "spearman",
@@ -14067,7 +14068,6 @@
       "isMounted": false,
       "isRanged": false,
       "isSiege": false,
-      "isWorker": false,
       "squadSize": 20,
       "popCost": 20,
       "cost": {
@@ -14141,7 +14141,6 @@
       "isMounted": false,
       "isRanged": true,
       "isSiege": false,
-      "isWorker": false,
       "squadSize": 20,
       "popCost": 20,
       "cost": {
@@ -14215,7 +14214,6 @@
       "isMounted": true,
       "isRanged": false,
       "isSiege": false,
-      "isWorker": false,
       "squadSize": 16,
       "popCost": 16,
       "cost": {
@@ -14291,7 +14289,6 @@
       "isMounted": false,
       "isRanged": true,
       "isSiege": true,
-      "isWorker": false,
       "squadSize": 3,
       "popCost": 3,
       "cost": {

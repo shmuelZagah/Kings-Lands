@@ -40,6 +40,7 @@ import { GameState } from '../../src/sim/gameState.js';
 import { CommandTypes } from '../../src/core/commandBus.js';
 import { NavTileType } from '../../src/sim/nav/grid.js';
 import { pickBuilders } from '../../src/sim/builderTraits.js';
+import { resolveUnitTypeAbilities } from '../../src/data/raceRuntimeRules.js';
 
 const engineConfig = JSON.parse(
   fs.readFileSync(new URL('../../src/data/shared/engineConfig.json', import.meta.url), 'utf8')
@@ -64,8 +65,11 @@ test('build requirements: only companies whose unit has every required trait can
   const bData = dataRegistry.getBuildings();
   assert.ok(bData.buildTraits.some((t) => t.id === 'builder'), 'global trait list ships with "builder"');
   const stats = dataRegistry.getUnitStats().units;
-  assert.deepEqual(stats.worker.buildTraits, ['builder']);
-  assert.equal(stats.swordsman.buildTraits, undefined, 'fighters have no build traits');
+  const visuals = dataRegistry.getCombinedVisuals();
+  const wt = dataRegistry.getWeaponTypesData();
+  assert.equal(stats.worker.buildTraits, undefined, 'legacy uStat.buildTraits migrated onto weapon features');
+  assert.deepEqual(resolveUnitTypeAbilities('worker', stats, visuals, 0, wt).buildTraits, ['builder']);
+  assert.deepEqual(resolveUnitTypeAbilities('swordsman', stats, visuals, 0, wt).buildTraits, [], 'fighters have no build traits');
 
   // a building that needs "builder" (and nothing else the team lacks)
   const gs = new GameState({ ...engineConfig, simSnapshot: dataRegistry.getSimSnapshot() });
@@ -91,7 +95,8 @@ test('build requirements: only companies whose unit has every required trait can
   const pick = pickBuilders(gs, 1, [], ['builder'], true);
   assert.ok(pick.includes(worker.id) && !pick.includes(fighter.id));
   assert.equal(pickBuilders(gs, 1, [fighter.id], ['builder'], false), null, 'requested but none allowed -> refused');
-  assert.deepEqual(pickBuilders(gs, 1, [fighter.id], [], false), [fighter.id], 'no requirement = anyone');
+  assert.equal(pickBuilders(gs, 1, [fighter.id], [], false), null, 'fighter without Build weapon cannot build even with no trait requirement');
+  assert.deepEqual(pickBuilders(gs, 1, [worker.id], [], false), [worker.id], 'Build-weapon unit can build when no extra traits are required');
 });
 
 test('bridge weight limit: units heavier than maxUnitMass cannot plan a route over the bridge', () => {

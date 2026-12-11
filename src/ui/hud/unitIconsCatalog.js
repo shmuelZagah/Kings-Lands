@@ -9,9 +9,8 @@
  * 4. Units & Buildings Lab (`unitsTabRenderer.js`) & Animation Lab (`studioGearAndPose.js`)
  */
 
-import { simWeaponTypes, simUnitsVisuals } from '../../sim/simConfig.js';
-import { statIsWorker } from '../../data/raceRuntimeRules.js';
-import { resolveWeaponTypeId, weaponTypeOf } from '../../tools/studio/weaponRules.js';
+import { simUnitStats, simWeaponTypes, simUnitsVisuals } from '../../sim/simConfig.js';
+import { resolveWeaponTypeId, resolveWeaponFeatures, resolveUnitAbilities, weaponTypeOf } from '../../tools/studio/weaponRules.js';
 
 export const UNIT_ICON_SVGS = Object.freeze({
   swordsman: `<svg viewBox="0 0 64 64" class="w-full h-full drop-shadow"><path d="M16 48 L46 18 M40 16 L48 16 L48 24" stroke="#f8fafc" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M12 52 L20 44 M14 42 L22 50" stroke="#fbbf24" stroke-width="4" stroke-linecap="round"/><path d="M48 48 L18 18 M16 24 L16 16 L24 16" stroke="#cbd5e1" stroke-width="4.5" stroke-linecap="round" fill="none"/><path d="M44 44 L52 52 M42 50 L50 42" stroke="#fbbf24" stroke-width="4" stroke-linecap="round"/></svg>`,
@@ -42,22 +41,26 @@ export const BUILT_IN_ICON_KEYS = Object.freeze([
 ]);
 
 export function resolveAutoUnitIconKey(uStat = null, unitId = '', weaponTypes = null, weaponTypesData = null) {
-  const id = String(uStat?.id || unitId || '').toLowerCase();
-  if (statIsWorker(uStat) || id === 'worker') return 'worker';
+  const rawId = uStat?.id || unitId || '';
+  const id = String(rawId).toLowerCase();
   if (uStat?.isSiege || id.includes('ballista') || id.includes('catapult')) return 'ballista';
+  const wtData = (weaponTypesData && typeof weaponTypesData === 'object') ? weaponTypesData : simWeaponTypes();
+  const visData = simUnitsVisuals();
   if (Array.isArray(weaponTypes) && weaponTypes.length > 0) {
-    const wtData = (weaponTypesData && typeof weaponTypesData === 'object') ? weaponTypesData : simWeaponTypes();
-    const prefabs = simUnitsVisuals()?.prefabs || {};
+    const prefabs = visData?.prefabs || {};
     const typesMap = wtData?.types || {};
     const resolvedDefs = [];
     for (const raw of weaponTypes) {
       if (!raw) continue;
       const fromPrefab = prefabs[raw] ? weaponTypeOf(prefabs[raw], wtData) : null;
       const tId = fromPrefab || resolveWeaponTypeId(raw, wtData);
-      const tDef = typesMap[tId] || null;
-      resolvedDefs.push({ raw, tId, tDef });
+      const tDef = tId ? typesMap[tId] || null : null;
+      resolvedDefs.push({ raw, tId, tDef, features: resolveWeaponFeatures(tDef) });
     }
-    if (resolvedDefs.some((d) => d.tDef?.isRanged)) return 'archer';
+    const anyWork = resolvedDefs.some((d) => d.features.build || d.features.mine);
+    const anyFight = resolvedDefs.some((d) => d.features.melee || d.features.ranged);
+    if (anyWork && !anyFight) return 'worker';
+    if (resolvedDefs.some((d) => d.features.ranged)) return 'archer';
     if (uStat?.isMounted) return 'cavalry';
     const withExplicit = resolvedDefs.find(
       (d) => d.tDef?.iconKey && d.tDef.iconKey !== 'swordsman' && d.tDef.iconKey !== 'shield' && UNIT_ICON_SVGS[d.tDef.iconKey]
@@ -71,15 +74,32 @@ export function resolveAutoUnitIconKey(uStat = null, unitId = '', weaponTypes = 
     );
     if (spearLike) return 'spearman';
     const meleeFirst = resolvedDefs.find(
-      (d) => (d.tDef?.parameterGroups || []).includes('melee') || d.tDef?.iconKey
+      (d) => d.features.melee || d.tDef?.iconKey
     );
     if (meleeFirst) {
       return (meleeFirst.tDef?.iconKey && UNIT_ICON_SVGS[meleeFirst.tDef.iconKey])
         ? meleeFirst.tDef.iconKey
         : 'swordsman';
     }
-    if (resolvedDefs.some((d) => (d.tDef?.parameterGroups || []).includes('block') || d.tId === 'shield')) {
+    if (resolvedDefs.some((d) => d.features.block || d.tId === 'shield')) {
       return 'shield';
+    }
+  }
+  const uStatEff = uStat || (rawId ? simUnitStats()?.units?.[rawId] : null);
+  const uVisEff = rawId ? visData?.units?.[rawId] : null;
+  if (uVisEff || uStatEff) {
+    const ab = resolveUnitAbilities(uStatEff, uVisEff, visData, 0, wtData);
+    if (ab.canWork && !ab.canFight) return 'worker';
+    if (ab.canRanged) return 'archer';
+    if (uStatEff?.isMounted) return 'cavalry';
+    if (!ab.canFight && ab.canBlock) return 'shield';
+    if (ab.canMelee && ab.weaponTypes?.length) {
+      const typesMap = wtData?.types || {};
+      const spearLike = ab.weaponTypes.some((tId) => {
+        const td = typesMap[tId];
+        return (td?.opensFormations || []).includes('spearWall') || (td?.opensFormations || []).includes('pikePhalanx');
+      });
+      if (spearLike) return 'spearman';
     }
   }
   if (UNIT_ICON_SVGS[id]) return id;

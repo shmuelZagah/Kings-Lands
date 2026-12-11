@@ -14,7 +14,7 @@ test('a unit may gather exactly what its tools can mine, over every gear set', (
   const prefabs2 = { ...prefabs, b: { weaponType: 'bag' } };
   const u2 = { equipment: { weapon_socket_R: { prefab: 'b' } }, loadouts: { two: { equipment: { weapon_socket_R: { prefab: 'b' } } } } };
   assert.equal(workToolsOf(u2, prefabs2, wt).carryBonus, 15);
-  assert.deepEqual(workToolsOf({ equipment: { weapon_socket_R: { prefab: 's' } } }, prefabs, wt), { work: false, mining: [], carryBonus: 0 });
+  assert.deepEqual(workToolsOf({ equipment: { weapon_socket_R: { prefab: 's' } } }, prefabs, wt), { work: false, mining: [], carryBonus: 0, buildTraits: [], buildLabels: [] });
 });
 
 import { dropoffAllowsEntry } from '../../src/data/raceRuntimeRules.js';
@@ -27,8 +27,8 @@ import { dataRegistry } from '../../src/data/dataRegistry.js';
 test('the shipped human backpack is a passive carrier worth +40 even from a second gear set', () => {
   const wt = dataRegistry.getWeaponTypesData();
   const prefabs = dataRegistry.getGear();
-  assert.equal(wt.types.carrier.isPassive, true);
-  assert.equal(wt.types.carrier.carryBonus, 40);
+  assert.equal(wt.types.carrier.features?.carry?.passive, true);
+  assert.equal(wt.types.carrier.features?.carry?.bonus, 40);
   assert.deepEqual(wt.types.carrier.grantsActions, []);
   const pack = prefabs.backpack;
   assert.ok(pack, 'backpack prefab exists');

@@ -68,9 +68,8 @@ describe("Stage 3: Units Lab single weapon-type selector, parameterGroups, Studi
     const sm = new UnitsBuildingsStateManager();
     const customId = sm.createWeaponType({ label: "Glaive Custom", hands: 1, isRanged: false });
     const customType = sm.weaponTypesData.types[customId];
-    customType.parameterGroups = ["melee", "block"];
     customType.opensFormations = ["spearWall"];
-    sm.saveAll();
+    sm.setWeaponTypeFeature(customId, "block", true);
 
     const unitId = sm.createNewUnit({ name: "Stage3 Glaive Unit" });
     sm.setUnitLoadoutWeaponType(unitId, "main", "weapon_socket_R", customId);
@@ -97,9 +96,8 @@ describe("Stage 3: Units Lab single weapon-type selector, parameterGroups, Studi
     assert.ok(!html.includes("<span>Ranged Weapon</span>"), "Non-ranged parameterGroups omits Ranged Weapon panel");
 
     // Verify custom melee+ranged hybrid shows both panels without duplicating windupTicks
-    sm.weaponTypesData.types[customId].parameterGroups = ["melee", "ranged"];
-    sm.weaponTypesData.types[customId].isRanged = true;
-    sm.saveAll();
+    sm.setWeaponTypeFeature(customId, "block", false);
+    sm.setWeaponTypeFeature(customId, "ranged", true);
     const hybridHtml = renderUnitRightInspectorHtml(sm, unitId, "main");
     assert.ok(hybridHtml.includes("<span>Melee Weapon</span>"), "Hybrid parameterGroups includes Melee Weapon");
     assert.ok(hybridHtml.includes("<span>Ranged Weapon</span>"), "Hybrid parameterGroups includes Ranged Weapon");

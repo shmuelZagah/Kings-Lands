@@ -40,7 +40,7 @@ import {
 import { normalizeAccessPoints, normalizeLinearStructuresData, findBuildingUsages, projectPartialBuildingsIntoBuildingsMap } from './linearStructureRules.js';
 import { normalizeIdList, normalizeBuildTraits, normalizeSlotSet } from './slotRules.js';
 import { sanitizeUnitsData, registerDefaultUnitsVisuals } from '../tools/studio/clipEditing.js';
-import { restow, loadoutsOf, MAIN_LOADOUT, weaponTypeOf, resolveWeaponTypeId, workToolsOf } from '../tools/studio/weaponRules.js';
+import { restow, loadoutsOf, MAIN_LOADOUT, weaponTypeOf, resolveWeaponTypeId, migrateWeaponTypeDef, resolveUnitAbilities } from '../tools/studio/weaponRules.js';
 import { getEquipmentCombatBase } from '../tools/studio/clipResolver.js';
 import { computeCapabilitiesForLoadout } from '../sim/combatCapabilitiesRegistry.js';
 import { ensureUnitStatsForVisualUnit, removeUnitAcrossLabs } from '../tools/labSync.js';
@@ -292,6 +292,9 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
   const heroes = bundle.heroes;
   if (!bundle.weaponTypes) bundle.weaponTypes = deepClone(BASELINE_WEAPON_TYPES);
   const weaponTypes = bundle.weaponTypes;
+  for (const tDef of Object.values(weaponTypes.types || {})) {
+    migrateWeaponTypeDef(tDef);
+  }
   if (!bundle.linearStructures) bundle.linearStructures = deepClone(BASELINE_LINEAR_STRUCTURES);
   bundle.linearStructures = normalizeLinearStructuresData(bundle.linearStructures);
   if (bundle.buildings?.buildings) {
@@ -326,12 +329,24 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
 
   for (const [uid, uStat] of Object.entries(unitStats.units)) {
     if (!uStat || typeof uStat !== 'object') continue;
-    {
-      // A unit whose tools build or mine is a worker. Derived on every load (never kept stale).
-      const tools = workToolsOf(unitsVisuals.units?.[uid], unitsVisuals.prefabs, weaponTypes);
-      if (tools.work || tools.mining.length > 0) uStat.toolWorker = true;
-      else delete uStat.toolWorker;
+    // Abilities now live solely on held weapons/tools: migrate any legacy uStat.buildTraits and strip legacy worker flags.
+    if (Array.isArray(uStat.buildTraits) && uStat.buildTraits.length > 0) {
+      const visForMigrate = unitsVisuals.units?.[uid];
+      for (const ld of loadoutsOf(visForMigrate)) {
+        for (const entry of Object.values(ld.equipment || {})) {
+          if (!entry || entry.auto) continue;
+          const tId = (entry.weaponType ? resolveWeaponTypeId(entry.weaponType, weaponTypes) : null) ||
+            (entry.prefab ? weaponTypeOf(unitsVisuals.prefabs?.[entry.prefab], weaponTypes) : null);
+          const tDef = tId ? weaponTypes.types?.[tId] : null;
+          if (tDef?.features?.build && typeof tDef.features.build === 'object') {
+            tDef.features.build.traits = Array.from(new Set([...(tDef.features.build.traits || []), ...uStat.buildTraits]));
+          }
+        }
+      }
     }
+    delete uStat.isWorker;
+    delete uStat.toolWorker;
+    delete uStat.buildTraits;
     if (!uStat.mountType) uStat.mountType = uStat.isMounted ? 'human_horse' : 'none';
     if (!uStat.visionRangeMeters) uStat.visionRangeMeters = uStat.isRanged ? 112 : uStat.isMounted ? 118 : 96;
     if (!uStat.blacksmithBonuses) {
@@ -1437,9 +1452,9 @@ export const dataRegistry = {
   deleteUnit(id) {
     if (!id) return { ok: false, error: 'Unit id is required' };
     const next = deepClone(ensureLoaded());
-    const uStat = next.unitStats.units?.[id];
-    if (uStat && (uStat.isWorker || id === 'worker')) {
-      return { ok: false, error: 'Worker unit cannot be deleted' };
+    if (!next.unitStats.units?.[id]) return { ok: false, error: `Unknown unit "${id}"` };
+    if (Object.keys(next.unitStats.units || {}).length <= 1) {
+      return { ok: false, error: 'Cannot delete the last remaining unit' };
     }
     removeUnitAcrossLabs(next.unitStats, next.unitsVisuals, next.buildings, id);
     if (!Array.isArray(next.unitStats._deletedUnits)) next.unitStats._deletedUnits = [];

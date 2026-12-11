@@ -10,8 +10,7 @@ import { dataRegistry } from '../../data/dataRegistry.js';
 import { findCustomIconById } from './unitIconsCatalog.js';
 import { getOrRenderHeroPortraitUrl } from '../../tools/heroes/heroStateManager.js';
 import {
-  isWorkerUnit,
-  statIsWorker,
+  resolveUnitTypeAbilities,
   isHqBuildingDef,
   hasHeroesMenuOption,
   resolveRaceHeroIds
@@ -460,7 +459,15 @@ export class BuildingRadialMenu {
   _popNeed(unitKey, uStat) {
     if (uStat?.popCost) return uStat.popCost | 0;
     if (uStat?.isSiege || unitKey === 'ballista') return 3;
-    return isWorkerUnit(unitKey, this.unitStatsDefs) ? 3 : (uStat?.isMounted || unitKey === 'cavalry') ? 16 : 20;
+    const ab = resolveUnitTypeAbilities(
+      unitKey,
+      this.unitStatsDefs,
+      dataRegistry.getCombinedVisuals(),
+      'any',
+      dataRegistry.getWeaponTypesData()
+    );
+    const isPureWorker = ab.canWork && !ab.canFight;
+    return isPureWorker ? 3 : (uStat?.isMounted || unitKey === 'cavalry') ? 16 : 20;
   }
 
   _formatRefundText(cost) {
@@ -904,8 +911,12 @@ export class BuildingRadialMenu {
         const uStat = unitKey ? this.unitStatsDefs?.[unitKey] : null;
         const effectiveCost = (opt.kind === 'unit' && uStat?.cost) ? uStat.cost : opt.cost;
         const effectiveName = (opt.kind === 'unit' && uStat?.name) ? uStat.name : opt.name;
+        const uVis = unitKey ? dataRegistry.getCombinedVisuals() : null;
+        const unitAb = unitKey
+          ? resolveUnitTypeAbilities(unitKey, this.unitStatsDefs, uVis, 'any', dataRegistry.getWeaponTypesData())
+          : null;
         const unitRoleIcon = uStat
-          ? (statIsWorker(uStat) ? 'worker' : uStat.isSiege ? 'ballista' : uStat.isMounted ? 'cavalry' : uStat.isRanged ? 'archer' : 'swordsman')
+          ? ((unitAb?.canWork && !unitAb?.canFight) ? 'worker' : uStat.isSiege ? 'ballista' : uStat.isMounted ? 'cavalry' : unitAb?.canRanged ? 'archer' : 'swordsman')
           : null;
         items.push({
           id: opt.id,

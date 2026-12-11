@@ -14,15 +14,16 @@ import { FX_ONE, fxHypot, fxRandomRange } from '../../core/fx.js';
 import { CommandTypes } from '../../core/commandBus.js';
 import { GathererState } from '../systems/economySystem.js';
 import {
-  isCompanyWorker,
-  isWorkerUnit,
+  resolveCompanyAbilities,
+  resolveUnitTypeAbilities,
   isHqBuildingDef,
   isDropoffBuildingDef,
   hasHeroesMenuOption,
   resolveRaceBuildingByRole,
   resolveRaceHeroIds
 } from '../../data/raceRuntimeRules.js';
-import { simUnitStats } from '../simConfig.js';
+import { companyCanBuild } from '../builderTraits.js';
+import { simUnitStats, simUnitsVisuals, simWeaponTypes } from '../simConfig.js';
 
 export const AiDoctrines = Object.freeze({
   BALANCED_COMMANDER: 'BALANCED_COMMANDER',
@@ -55,12 +56,14 @@ export class AiEconomyPlanner {
     const cs = gameState.constructionSystem;
     if (!cs) return null;
     const unitUnits = simUnitStats()?.units;
+    const visualsData = simUnitsVisuals();
+    const weaponTypesData = simWeaponTypes();
     let best = null;
     let bestDist = 0x7fffffff;
     for (let i = 0; i < cs.sortedBuildingIds.length; i++) {
       const b = cs.buildings.get(cs.sortedBuildingIds[i]);
       if (!b || b.isDestroyed || b.hp <= 0 || b.team !== this.team) continue;
-      if (!isHqBuildingDef(cs.buildingDefs?.[b.type], b.type, unitUnits)) continue;
+      if (!isHqBuildingDef(cs.buildingDefs?.[b.type], b.type, unitUnits, visualsData, weaponTypesData)) continue;
       if (this.slotIndex !== null && b.aiSlotIndex !== undefined && b.aiSlotIndex !== null) {
         if (b.aiSlotIndex === this.slotIndex) return b;
         continue;
@@ -109,22 +112,26 @@ export class AiEconomyPlanner {
     const worldSizeFx = gameState.worldSizeFx || 4096 * FX_ONE;
 
     const unitUnits = simUnitStats()?.units;
+    const visualsData = simUnitsVisuals();
+    const weaponTypesData = simWeaponTypes();
     const workerComps = [];
     for (const comp of gameState.companies.values()) {
-      if (!comp || comp.team !== this.team || !isCompanyWorker(comp, unitUnits) || comp.memberIds.length === 0) {
+      if (!comp || comp.team !== this.team || comp.memberIds.length === 0) {
         continue;
       }
       if (this.slotIndex !== null && comp.aiSlotIndex !== undefined && comp.aiSlotIndex !== this.slotIndex) {
         continue;
       }
-      workerComps.push(comp);
+      const ab = resolveCompanyAbilities(comp, unitUnits, visualsData, weaponTypesData);
+      if (!ab.canMine) continue;
+      workerComps.push({ comp, ab });
     }
     if (workerComps.length === 0) return;
 
     const ledger = eco.getTeamLedger(this.team);
 
     for (let i = 0; i < workerComps.length; i++) {
-      const wComp = workerComps[i];
+      const { comp: wComp, ab } = workerComps[i];
       if (this._isWorkerBusyBuilding(cs, wComp)) continue;
 
       const gatherTask = eco.companyGatherTasks.get(wComp.id);
@@ -134,29 +141,38 @@ export class AiEconomyPlanner {
         (wComp.isWorking || wComp.isActivelyMoving());
       if (isActivelyGathering) continue;
 
-      // Prioritize iron alongside coins & wood so Barracks/Stables/Siege Works never starve for iron!
-      let wantWood = ledger.wood < 200 || (i === 0 && ledger.wood < 340);
+      const allowedRes = Array.isArray(ab.miningResources) ? ab.miningResources : [];
+      const canWood = allowedRes.includes('wood');
+      const canMineRes = (r) => allowedRes.includes(r);
+
+      // Prioritize iron alongside coins & wood, respecting the company's allowed mine resources.
+      let wantWood = canWood && (ledger.wood < 200 || (i === 0 && ledger.wood < 340));
       let targetMineType = null;
       if (!wantWood) {
-        if (ledger.iron < 160 && (i % 2 === 1 || ledger.coins >= 220)) targetMineType = 'iron';
-        else if (ledger.coins < 280) targetMineType = 'coins';
-        else if (ledger.stone < 140) targetMineType = 'stone';
-        else if (ledger.iron < 220) targetMineType = 'iron';
+        if (canMineRes('iron') && ledger.iron < 160 && (i % 2 === 1 || ledger.coins >= 220)) targetMineType = 'iron';
+        else if (canMineRes('coins') && ledger.coins < 280) targetMineType = 'coins';
+        else if (canMineRes('stone') && ledger.stone < 140) targetMineType = 'stone';
+        else if (canMineRes('iron') && ledger.iron < 220) targetMineType = 'iron';
         else {
-          const roll = fxRandomRange(gameState, 0, 99);
-          if (roll < 30) wantWood = true;
-          else if (roll < 58) targetMineType = 'coins';
-          else if (roll < 86) targetMineType = 'iron';
-          else targetMineType = 'stone';
+          const choices = [];
+          if (canWood) choices.push('wood', 'wood');
+          if (canMineRes('coins')) choices.push('coins', 'coins');
+          if (canMineRes('iron')) choices.push('iron', 'iron');
+          if (canMineRes('stone')) choices.push('stone');
+          if (choices.length > 0) {
+            const pick = choices[fxRandomRange(gameState, 0, choices.length - 1)];
+            if (pick === 'wood') wantWood = true;
+            else targetMineType = pick;
+          }
         }
       }
 
       let targetNode = null;
-      if (!wantWood) {
+      if (!wantWood && allowedRes.some((r) => r !== 'wood')) {
         let bestDist = 0x7fffffff;
         for (let mIdx = 0; mIdx < eco.sortedMineIds.length; mIdx++) {
           const m = eco.mines.get(eco.sortedMineIds[mIdx]);
-          if (!m) continue;
+          if (!m || !canMineRes(m.resourceType)) continue;
           if (targetMineType && m.resourceType !== targetMineType) continue;
           if (this.perception && !this.perception.isWorldPointExplored(m.xFx, m.zFx, worldSizeFx)) {
             continue;
@@ -167,9 +183,24 @@ export class AiEconomyPlanner {
             targetNode = m;
           }
         }
+        // Retry any allowed mine type if the specific preferred type wasn't nearby
+        if (!targetNode && targetMineType) {
+          for (let mIdx = 0; mIdx < eco.sortedMineIds.length; mIdx++) {
+            const m = eco.mines.get(eco.sortedMineIds[mIdx]);
+            if (!m || !canMineRes(m.resourceType)) continue;
+            if (this.perception && !this.perception.isWorldPointExplored(m.xFx, m.zFx, worldSizeFx)) {
+              continue;
+            }
+            const d = fxHypot((m.xFx - wComp.anchorXFx) | 0, (m.zFx - wComp.anchorZFx) | 0);
+            if (d < bestDist && d <= 260 * FX_ONE) {
+              bestDist = d;
+              targetNode = m;
+            }
+          }
+        }
       }
 
-      if (!targetNode) {
+      if (!targetNode && canWood) {
         const tree = eco.findNearestGrownTree(baseCenterXFx, baseCenterZFx, 160 * FX_ONE);
         if (tree && (!this.perception || this.perception.isWorldPointExplored(tree.xFx, tree.zFx, worldSizeFx))) {
           targetNode = tree;
@@ -241,10 +272,18 @@ export class AiEconomyPlanner {
     if (!homeBld) return;
 
     const unitUnits = simUnitStats()?.units;
+    const visualsData = simUnitsVisuals();
+    const weaponTypesData = simWeaponTypes();
     const teamRace = this._resolveTeamRace(gameState);
     const workerComps = [];
     for (const comp of gameState.companies.values()) {
-      if (comp && comp.team === this.team && isCompanyWorker(comp, unitUnits) && comp.memberIds.length > 0 && (this.slotIndex === null || comp.aiSlotIndex === undefined || comp.aiSlotIndex === this.slotIndex)) {
+      if (
+        comp &&
+        comp.team === this.team &&
+        comp.memberIds.length > 0 &&
+        (this.slotIndex === null || comp.aiSlotIndex === undefined || comp.aiSlotIndex === this.slotIndex) &&
+        resolveCompanyAbilities(comp, unitUnits, visualsData, weaponTypesData).canBuild
+      ) {
         workerComps.push(comp);
       }
     }
@@ -270,17 +309,20 @@ export class AiEconomyPlanner {
       if (b.hp <= 0) continue;
       const needsWork = !b.isCompleted || b.hp < ((b.maxHp * 85) / 100);
       if (!needsWork) continue;
+      const bReqs = cs.buildingDefs?.[b.type]?.buildRequirements;
+      const eligibleBuilders = workerComps.filter((wc) => companyCanBuild(wc, bReqs));
+      if (eligibleBuilders.length === 0) continue;
 
       const hasAssignedWorker =
         (b.activeBuildersCount | 0) > 0 ||
-        workerComps.some((wc) => {
+        eligibleBuilders.some((wc) => {
           const q = cs.workerBuildQueues.get(wc.id) || [];
           return wc.activeBuildTargetId === b.id || q.includes(b.id);
         });
 
       if (!hasAssignedWorker) {
-        const freeWorker = workerComps.find((wc) => !this._isWorkerBusyBuilding(cs, wc));
-        const chosenBuilder = freeWorker || workerComps[0];
+        const freeWorker = eligibleBuilders.find((wc) => !this._isWorkerBusyBuilding(cs, wc));
+        const chosenBuilder = freeWorker || eligibleBuilders[0];
         const shouldQueue = !freeWorker;
         if (!shouldQueue) {
           this._cancelPendingGatherCommandForWorker(outCommands, chosenBuilder.id);
@@ -301,8 +343,8 @@ export class AiEconomyPlanner {
 
     if (gameState.tick - this._lastPlacementAttemptTick < 50) return;
 
-    const freeBuilder = workerComps.find((wc) => !this._isWorkerBusyBuilding(cs, wc));
-    if (!freeBuilder) return;
+    const freeBuilders = workerComps.filter((wc) => !this._isWorkerBusyBuilding(cs, wc));
+    if (freeBuilders.length === 0) return;
 
     const underConstructionCount = teamBlds.filter(
       (b) => !b.isCompleted && b.hp > 0
@@ -313,13 +355,13 @@ export class AiEconomyPlanner {
     const popUsedTotal = (ledger.popUsed || 0) + (ledger.reservedPop || 0);
     const popCap = ledger.popCap || 60;
 
-    const houseType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'house', unitUnits);
-    const barracksType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'barracks', unitUnits);
-    const rangeType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'archery_range', unitUnits);
-    const stablesType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'stables', unitUnits);
-    const siegeType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'siege_works', unitUnits);
-    const infirmaryType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'infirmary', unitUnits);
-    const bannerType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'banner_house', unitUnits);
+    const houseType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'house', unitUnits, visualsData, weaponTypesData);
+    const barracksType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'barracks', unitUnits, visualsData, weaponTypesData);
+    const rangeType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'archery_range', unitUnits, visualsData, weaponTypesData);
+    const stablesType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'stables', unitUnits, visualsData, weaponTypesData);
+    const siegeType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'siege_works', unitUnits, visualsData, weaponTypesData);
+    const infirmaryType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'infirmary', unitUnits, visualsData, weaponTypesData);
+    const bannerType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'banner_house', unitUnits, visualsData, weaponTypesData);
 
     const houseCnt = houseType ? (countsByType[houseType] || 0) : 0;
     const barracksCnt = barracksType ? (countsByType[barracksType] || 0) : 0;
@@ -370,6 +412,8 @@ export class AiEconomyPlanner {
     if (!desiredType) return;
     const def = cs.buildingDefs[desiredType];
     if (!def || !eco.canAfford(this.team, def.cost, 'building')) return;
+    const freeBuilder = freeBuilders.find((wc) => companyCanBuild(wc, def.buildRequirements));
+    if (!freeBuilder) return;
     if (unmetRequirements(def, cs.buildings.values(), this.team, cs.buildingDefs).length) return;   // the AI waits until it owns what this building needs
 
     const spot = this.findValidBuildingSpotFx(gameState, desiredType, homeBld.xFx, homeBld.zFx, 20, 62);
@@ -405,6 +449,8 @@ export class AiEconomyPlanner {
     const popCap = ledger.popCap || 60;
 
     const unitUnits = simUnitStats()?.units;
+    const visualsData = simUnitsVisuals();
+    const weaponTypesData = simWeaponTypes();
     const teamRace = this._resolveTeamRace(gameState);
     let workerSquads = 0;
     let heroCount = 0;
@@ -418,7 +464,8 @@ export class AiEconomyPlanner {
 
     for (const comp of gameState.companies.values()) {
       if (!comp || comp.team !== this.team || comp.memberIds.length === 0) continue;
-      if (isCompanyWorker(comp, unitUnits)) workerSquads++;
+      const compAb = resolveCompanyAbilities(comp, unitUnits, visualsData, weaponTypesData);
+      if (compAb.canWork && !compAb.canFight) workerSquads++;
       else if (comp.isHero) heroCount++;
       else {
         const uStat = unitUnits?.[comp.unitType];
@@ -428,7 +475,7 @@ export class AiEconomyPlanner {
           ownSquadCounts.ballista++;
         } else if (uStat?.isMounted || uStat?.roleType === 'cavalry') {
           ownSquadCounts.cavalry++;
-        } else if (uStat?.isRanged || uStat?.roleType === 'ranged') {
+        } else if (compAb.canRanged || uStat?.isRanged || uStat?.roleType === 'ranged') {
           ownSquadCounts.archer++;
         } else if (uStat?.roleType === 'spearman' || uStat?.roleType === 'pikeman') {
           ownSquadCounts.spearman++;
@@ -443,7 +490,7 @@ export class AiEconomyPlanner {
     let completedMilitaryBlds = 0;
     let watchtowerCount = 0;
     let hasBarracksOrStables = false;
-    const watchtowerType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'watchtower', unitUnits) || 'watchtower';
+    const watchtowerType = resolveRaceBuildingByRole(teamRace, cs.buildingDefs, 'watchtower', unitUnits, visualsData, weaponTypesData) || 'watchtower';
 
     for (let i = 0; i < cs.sortedBuildingIds.length; i++) {
       const b = cs.buildings.get(cs.sortedBuildingIds[i]);
@@ -468,13 +515,14 @@ export class AiEconomyPlanner {
         const hasNonWorkerMilitaryUnits = hostOpts.some((o) => {
           if (!o || o.kind !== 'unit') return false;
           const ut = o.unitType || o.id;
-          return !isWorkerUnit(ut, unitUnits);
+          return resolveUnitTypeAbilities(ut, unitUnits, visualsData, 0, weaponTypesData).canFight;
         });
         const trainsFrontline = hostOpts.some((o) => {
           if (!o || o.kind !== 'unit') return false;
           const ut = o.unitType || o.id;
           const ust = unitUnits?.[ut];
-          return !isWorkerUnit(ut, unitUnits) && !ust?.isRanged && !ust?.isSiege;
+          const uAb = resolveUnitTypeAbilities(ut, unitUnits, visualsData, 0, weaponTypesData);
+          return uAb.canMelee && !uAb.canRanged && !ust?.isSiege;
         });
         if (b.type === 'barracks' || b.type === 'stables' || trainsFrontline) {
           hasBarracksOrStables = true;
@@ -484,7 +532,7 @@ export class AiEconomyPlanner {
           b.type === 'archery_range' ||
           b.type === 'stables' ||
           b.type === 'siege_works' ||
-          (hasNonWorkerMilitaryUnits && !isHqBuildingDef(hostDef, b.type, unitUnits))
+          (hasNonWorkerMilitaryUnits && !isHqBuildingDef(hostDef, b.type, unitUnits, visualsData, weaponTypesData))
         ) {
           completedMilitaryBlds++;
         }
@@ -503,10 +551,14 @@ export class AiEconomyPlanner {
       for (let i = 0; i < completedProdBlds.length; i++) {
         const b = completedProdBlds[i];
         const bDef = cs.buildingDefs?.[b.type];
-        if (!bDef || (!isDropoffBuildingDef(bDef, b.type) && !isHqBuildingDef(bDef, b.type, unitUnits))) continue;
-        const foundOpt = (bDef.options || []).find(
-          (o) => o && (o.kind === 'unit' || o.kind === 'worker') && isWorkerUnit(o.unitType || o.id, unitUnits)
-        );
+        if (!bDef || (!isDropoffBuildingDef(bDef, b.type) && !isHqBuildingDef(bDef, b.type, unitUnits, visualsData, weaponTypesData))) continue;
+        const unitOpts = (bDef.options || []).filter((o) => o && (o.kind === 'unit' || o.kind === 'worker'));
+        const foundOpt =
+          unitOpts.find((o) => {
+            const ab = resolveUnitTypeAbilities(o.unitType || o.id, unitUnits, visualsData, 'any', weaponTypesData);
+            return ab.canWork && !ab.canFight;
+          }) ||
+          unitOpts.find((o) => resolveUnitTypeAbilities(o.unitType || o.id, unitUnits, visualsData, 'any', weaponTypesData).canWork);
         if (foundOpt) {
           workerProdBld = b;
           workerOpt = foundOpt;
@@ -550,14 +602,15 @@ export class AiEconomyPlanner {
         if (opt.kind !== 'unit') continue;
         if ((opt.unlockLevel || 1) > bLevel) continue;
         const uType = opt.unitType || opt.id;
-        if (isWorkerUnit(uType, unitUnits)) continue;
+        const uAb = resolveUnitTypeAbilities(uType, unitUnits, visualsData, 0, weaponTypesData);
+        if (!uAb.canFight) continue;
         const uStat = unitUnits?.[uType];
         let w = effectiveWeights.swordsman;
         let popCost = (uStat?.popCost | 0) > 0 ? (uStat.popCost | 0) : 20;
         if (uType === 'spearman' || uStat?.roleType === 'spearman' || uStat?.roleType === 'pikeman') {
           w = effectiveWeights.spearman;
           popCost = (uStat?.popCost | 0) > 0 ? (uStat.popCost | 0) : 20;
-        } else if (uType === 'archer' || (uStat?.isRanged && !uStat?.isMounted && !uStat?.isSiege)) {
+        } else if (uType === 'archer' || ((uAb.canRanged || uStat?.isRanged) && !uStat?.isMounted && !uStat?.isSiege)) {
           // If the AI already has >= 2 archer squads and has a Barracks/Stables waiting for a tiny bit more iron,
           // hold off on spending coins on yet another Archer squad so Frontline/Cavalry can be recruited!
           if (hasBarracksOrStables && archerOverflow >= 1 && ledger.coins < 360) {
@@ -636,7 +689,7 @@ export class AiEconomyPlanner {
     ) {
       const cit = completedProdBlds.find((b) => {
         const bDef = cs.buildingDefs?.[b.type];
-        return isHqBuildingDef(bDef, b.type, unitUnits) || hasHeroesMenuOption(bDef);
+        return isHqBuildingDef(bDef, b.type, unitUnits, visualsData, weaponTypesData) || hasHeroesMenuOption(bDef);
       });
       if (cit && gameState.heroSystem) {
         const heroIds = resolveRaceHeroIds(teamRace, gameState.heroSystem.heroesData?.heroes || {});
@@ -667,18 +720,33 @@ export class AiEconomyPlanner {
       cs.buildingDefs?.[watchtowerType]
     ) {
       const slotTarget = freeBastionSlots[0];
-      const chosenWorker = workerComps.find((wc) => !this._isWorkerBusyBuilding(cs, wc)) || workerComps[0];
-      outCommands.push({
-        type: CommandTypes.BUILD_IN_SLOT,
-        payload: {
-          team: this.team,
-          hostBuildingId: slotTarget.hostBuildingId,
-          slotId: slotTarget.slotId,
-          slotIndex: slotTarget.slotIndex,
-          buildingType: watchtowerType,
-          workerCompanyIds: chosenWorker ? [chosenWorker.id] : []
+      const wtReqs = cs.buildingDefs[watchtowerType].buildRequirements;
+      const builders = [];
+      for (const comp of gameState.companies.values()) {
+        if (
+          comp &&
+          comp.team === this.team &&
+          comp.memberIds.length > 0 &&
+          (this.slotIndex === null || comp.aiSlotIndex === undefined || comp.aiSlotIndex === this.slotIndex) &&
+          companyCanBuild(comp, wtReqs)
+        ) {
+          builders.push(comp);
         }
-      });
+      }
+      const chosenWorker = builders.find((wc) => !this._isWorkerBusyBuilding(cs, wc)) || builders[0];
+      if (chosenWorker) {
+        outCommands.push({
+          type: CommandTypes.BUILD_IN_SLOT,
+          payload: {
+            team: this.team,
+            hostBuildingId: slotTarget.hostBuildingId,
+            slotId: slotTarget.slotId,
+            slotIndex: slotTarget.slotIndex,
+            buildingType: watchtowerType,
+            workerCompanyIds: [chosenWorker.id]
+          }
+        });
+      }
     }
   }
 }

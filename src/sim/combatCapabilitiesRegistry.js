@@ -7,7 +7,6 @@
  */
 
 import { simUnitStats, simUnitsVisuals, simWeaponTypes } from './simConfig.js';
-import { statIsWorker } from '../data/raceRuntimeRules.js';
 import {
   MAIN_LOADOUT,
   HAND_SOCKETS,
@@ -15,7 +14,8 @@ import {
   asLoadout,
   heldItems,
   weaponTypeOf,
-  resolveWeaponTypeId
+  resolveWeaponTypeId,
+  resolveUnitAbilities
 } from '../tools/studio/weaponRules.js';
 
 export function getCombatModesCatalog(weaponTypesData = simWeaponTypes()) {
@@ -127,11 +127,13 @@ export function computeCapabilitiesForLoadout(
   const effectiveLoadoutId =
     loadoutId && lds.some((l) => l.id === loadoutId) ? loadoutId : MAIN_LOADOUT;
 
-  const weaponTypes = getLoadoutWeaponTypes(uStat, uVis, resolvedVisuals, effectiveLoadoutId, wtData);
-  const heldTypeList = Array.from(weaponTypes);
-  const isRangedLoadout =
-    Boolean(uStat.isSiege) ||
-    heldTypeList.some((t) => typesMap[t]?.isRanged === true);
+  const abilities = resolveUnitAbilities(uStat, uVis, resolvedVisuals, effectiveLoadoutId, wtData);
+  const weaponTypes = new Set(abilities.weaponTypes);
+  const heldTypeList = abilities.weaponTypes;
+  const isRangedLoadout = abilities.canRanged;
+  const anyLoadoutCanFight =
+    abilities.canFight ||
+    lds.some((l) => l.id !== effectiveLoadoutId && resolveUnitAbilities(uStat, uVis, resolvedVisuals, l.id, wtData).canFight);
 
   const savedLoadoutCaps = uStat.loadoutCapabilities?.[effectiveLoadoutId] || null;
   const savedFormations = Array.isArray(savedLoadoutCaps?.allowedFormations)
@@ -149,7 +151,6 @@ export function computeCapabilitiesForLoadout(
   const resolvedFormationRules = formationRules ?? simUnitStats()?.formationRules ?? {};
   const rulesSource = getFormationRulesCatalog(wtData, resolvedFormationRules);
 
-  const workerFormations = rulesCfg.workerAllowedFormations || ['square'];
   const siegeFormations = rulesCfg.siegeAllowedFormations || ['square'];
   const siegeForcedModes = rulesCfg.siegeForcedModes || ['fireAtWill'];
 
@@ -166,9 +167,7 @@ export function computeCapabilitiesForLoadout(
       if (!hasWeaponOpening) eligible = false;
     }
 
-    if (statIsWorker(uStat)) {
-      eligible = workerFormations.includes(fId);
-    } else if (uStat.isSiege) {
+    if (uStat.isSiege) {
       eligible = siegeFormations.includes(fId);
     }
 
@@ -199,16 +198,14 @@ export function computeCapabilitiesForLoadout(
   const modes = [];
   for (const [mId, mRule] of Object.entries(modesCatalog)) {
     let eligible = true;
-    if (statIsWorker(uStat)) {
-      eligible = false;
-    } else if (mRule.requiresSecondLoadout) {
-      eligible = hasSecondaryLoadout;
+    if (mRule.requiresSecondLoadout) {
+      eligible = hasSecondaryLoadout && anyLoadoutCanFight;
     } else if (!mRule.alwaysOpen) {
       eligible = heldTypeList.some((t) =>
         Array.isArray(typesMap[t]?.opensModes) && typesMap[t].opensModes.includes(mId)
       );
     }
-    if (!statIsWorker(uStat) && uStat.isSiege && siegeForcedModes.includes(mId)) {
+    if (uStat.isSiege && siegeForcedModes.includes(mId)) {
       eligible = true;
     }
 
@@ -238,6 +235,20 @@ export function computeCapabilitiesForLoadout(
     isMounted,
     isRangedLoadout,
     weaponTypes: heldTypeList,
+    abilities,
+    canMelee: abilities.canMelee,
+    canRanged: abilities.canRanged,
+    canBlock: abilities.canBlock,
+    canBuild: abilities.canBuild,
+    buildTraits: abilities.buildTraits,
+    buildLabels: abilities.buildLabels,
+    canMine: abilities.canMine,
+    miningResources: abilities.miningResources,
+    canCarry: abilities.canCarry,
+    carryBonus: abilities.carryBonus,
+    canFight: abilities.canFight,
+    canWork: abilities.canWork,
+    parameterGroups: abilities.parameterGroups,
     formations,
     modes,
     allowedFormations,

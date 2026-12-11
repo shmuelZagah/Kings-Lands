@@ -54,7 +54,6 @@ export function ensureUnitStatsForVisualUnit(unitStatsData, unitsVisualsData, un
     mountType: vis.mountHierarchy ? 'human_horse' : 'none',
     isMounted: Boolean(vis.mountHierarchy),
     isRanged: false,
-    isWorker: false,
     isSiege: false,
     squadSize: 20,
     popCost: 20,

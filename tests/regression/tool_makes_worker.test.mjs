@@ -35,37 +35,51 @@ if (typeof globalThis.document === 'undefined') {
 }
 
 import { dataRegistry } from '../../src/data/dataRegistry.js';
+import { resolveUnitTypeAbilities } from '../../src/data/raceRuntimeRules.js';
+import { setWeaponTypeFeature } from '../../src/tools/studio/weaponRules.js';
 
 function setup() {
   globalThis.localStorage.clear();
   dataRegistry.resetToDefaults();
   const us = dataRegistry.getUnitStats();
   us.units.kat_builder = { ...us.units.worker, id: 'kat_builder', name: 'Kat Builder', race: 'katiler' };
-  delete us.units.kat_builder.toolWorker;
   const uv = dataRegistry.getUnitsVisuals();
   uv.units.kat_builder = { ...JSON.parse(JSON.stringify(uv.units.worker)), id: 'kat_builder', race: 'katiler' };
   return { us, uv };
 }
 
-test('a unit holding a work tool is a worker through its tools, and stops when the tool flag goes', () => {
+test('a unit holding a work tool gains build/mine abilities through tool features, and stops when features go', () => {
   const { us, uv } = setup();
   const wt = dataRegistry.getWeaponTypesData();
-  delete wt.types.work_tools.isWorkTool;
-  delete wt.types.work_tools.miningTypes;
+  setWeaponTypeFeature(wt.types.work_tools, 'build', false);
+  setWeaponTypeFeature(wt.types.work_tools, 'mine', false);
   assert.equal(dataRegistry.saveWeaponTypesData(wt).ok, true);
   assert.equal(dataRegistry.saveUnits({ stats: us, visuals: uv }).ok, true);
-  assert.equal(Boolean(dataRegistry.getUnitStats().units.kat_builder.toolWorker), false);
+  const abOff = resolveUnitTypeAbilities(
+    'kat_builder',
+    dataRegistry.getUnitStats().units,
+    dataRegistry.getUnitsVisuals(),
+    0,
+    dataRegistry.getWeaponTypesData()
+  );
+  assert.equal(abOff.canBuild, false);
+  assert.equal(abOff.canMine, false);
+  assert.equal(abOff.canWork, false);
 
   const wt2 = dataRegistry.getWeaponTypesData();
-  wt2.types.work_tools.isWorkTool = true;
+  setWeaponTypeFeature(wt2.types.work_tools, 'build', true, { traits: ['builder'], label: 'Builder' });
+  setWeaponTypeFeature(wt2.types.work_tools, 'mine', true, { resources: ['wood', 'iron'] });
   assert.equal(dataRegistry.saveWeaponTypesData(wt2).ok, true);
-  const us2 = dataRegistry.getUnitStats();
-  assert.equal(dataRegistry.saveUnits({ stats: us2, visuals: dataRegistry.getUnitsVisuals() }).ok, true);
-  assert.equal(dataRegistry.getUnitStats().units.kat_builder.toolWorker, true);
-
-  const wt3 = dataRegistry.getWeaponTypesData();
-  delete wt3.types.work_tools.isWorkTool;
-  assert.equal(dataRegistry.saveWeaponTypesData(wt3).ok, true);
-  assert.equal(dataRegistry.saveUnits({ stats: dataRegistry.getUnitStats(), visuals: dataRegistry.getUnitsVisuals() }).ok, true);
-  assert.equal(Boolean(dataRegistry.getUnitStats().units.kat_builder.toolWorker), false);
+  const abOn = resolveUnitTypeAbilities(
+    'kat_builder',
+    dataRegistry.getUnitStats().units,
+    dataRegistry.getUnitsVisuals(),
+    0,
+    dataRegistry.getWeaponTypesData()
+  );
+  assert.equal(abOn.canBuild, true);
+  assert.equal(abOn.canMine, true);
+  assert.equal(abOn.canWork, true);
+  assert.deepEqual(abOn.miningResources, ['wood', 'iron']);
+  assert.equal(dataRegistry.getUnitStats().units.kat_builder.toolWorker, undefined);
 });

@@ -1,6 +1,6 @@
 import { requiresBuiltAnchors, walkableCrossesGaps } from '../../data/structureAnchorRules.js';
 import { unmetRequirements } from '../../data/buildingRules.js';
-import { canBeBaseOf } from '../../data/slotRules.js';
+import { canBeBaseOf, canBuildWithTraits } from '../../data/slotRules.js';
 import { computeSingleStretchLayoutFx, computeStretchSpanLayoutFx, resolvePieceCostAndTime } from '../../data/linearStructureRules.js';
 import { applyAnchorOverlapToLinearSlots } from '../../sim/linearOverlapHelper.js';
 import { isDropoffBuildingDef } from '../../data/raceRuntimeRules.js';
@@ -699,8 +699,12 @@ export class WorkerPlacementController {
     const types = this.formationPreview?.selection?.companyUnitTypes;
     const ecoStates = this.simBridge?.getEconomyState?.()?.companyStates || {};
     return workerIds.map((cid) => {
-      const uType = ecoStates[cid]?.unitType || types?.get?.(cid) || null;
-      return unitBuildTraits(uType);
+      const st = ecoStates[cid];
+      if (st && Array.isArray(st.buildTraits)) {
+        return st.buildTraits;
+      }
+      const uType = st?.unitType || types?.get?.(cid) || null;
+      return unitBuildTraits(uType, st?.activeLoadoutIdx ?? 0);
     });
   }
 
@@ -1198,55 +1202,66 @@ export class WorkerPlacementController {
         }
       }
 
-      if (resourceNode && this._selectedWorkerCompanyIds.length > 0) {
-        e.preventDefault();
+      if (resourceNode) {
+        const resType = resourceNode.isMine ? (resourceNode.resourceType || 'stone') : 'wood';
+        const matchingMinerIds =
+          this.formationPreview?.selection?.getSelectedMinerCompanyIds?.(resType) || [];
+        if (matchingMinerIds.length > 0) {
+          e.preventDefault();
 
-        const queueShift = Boolean(e.shiftKey);
-        this.commandBus.issue(CommandTypes.GATHER_RESOURCE, {
-          team: 1,
-          workerCompanyIds: this._selectedWorkerCompanyIds,
-          xFx: toFx(resourceNode.x),
-          zFx: toFx(resourceNode.z),
-          queue: queueShift,
-          isRunning: Boolean(isDoubleRightClick)
-        });
+          const queueShift = Boolean(e.shiftKey);
+          this.commandBus.issue(CommandTypes.GATHER_RESOURCE, {
+            team: 1,
+            workerCompanyIds: matchingMinerIds,
+            xFx: toFx(resourceNode.x),
+            zFx: toFx(resourceNode.z),
+            queue: queueShift,
+            isRunning: Boolean(isDoubleRightClick)
+          });
 
-        this.formationPreview?.notifyWorkerGatherOrder?.(
-          this._selectedWorkerCompanyIds,
-          resourceNode.x,
-          resourceNode.z,
-          queueShift,
-          Boolean(isDoubleRightClick)
-        );
+          this.formationPreview?.notifyWorkerGatherOrder?.(
+            matchingMinerIds,
+            resourceNode.x,
+            resourceNode.z,
+            queueShift,
+            Boolean(isDoubleRightClick)
+          );
 
-        if (this.synthAudio) this.synthAudio.playFocusWhoosh();
-        return true;
+          if (this.synthAudio) this.synthAudio.playFocusWhoosh();
+          return true;
+        }
       }
 
       const clickedBld = this.worldPicker.findBuildingNear(hit.x, hit.z, 0.5);
       if (clickedBld && clickedBld.team === 1) {
         const selectedCompanyIds = Array.from(this.formationPreview?.selectedCompanyIds || []);
-        const workerCompanyIds = this._selectedWorkerCompanyIds;
-        const nonWorkerCompanyIds = selectedCompanyIds.filter(
-          (cid) => !workerCompanyIds.includes(cid)
+        const bReqs = this.buildingDefs?.[clickedBld.type]?.buildRequirements;
+        const traitSets = this._selectedBuilderTraitSets(this._selectedWorkerCompanyIds);
+        const matchingBuilderIds = this._selectedWorkerCompanyIds.filter((_cid, idx) =>
+          canBuildWithTraits(traitSets?.[idx] || [], bReqs)
+        );
+        const carrierIds =
+          this.formationPreview?.selection?.getSelectedCarrierCompanyIds?.() || [];
+        const nonBuilderCompanyIds = selectedCompanyIds.filter(
+          (cid) => !matchingBuilderIds.includes(cid)
         );
 
         let handledContextualBldOrder = false;
 
         if (
-          workerCompanyIds.length > 0 &&
+          matchingBuilderIds.length > 0 &&
           (!clickedBld.isCompleted || clickedBld.hp < clickedBld.maxHp)
         ) {
           e.preventDefault();
           this.commandBus.issue(CommandTypes.ASSIGN_BUILDERS, {
             team: 1,
             buildingId: clickedBld.id,
-            workerCompanyIds,
+            workerCompanyIds: matchingBuilderIds,
             queue: Boolean(e.shiftKey),
             isRunning: Boolean(isDoubleRightClick)
           });
           this.formationPreview?.notifyWorkerBuildOrder?.(
-            workerCompanyIds,
+            matchingBuilderIds,
             clickedBld.x,
             clickedBld.z,
             Boolean(e.shiftKey),
@@ -1254,7 +1269,7 @@ export class WorkerPlacementController {
           );
           handledContextualBldOrder = true;
         } else if (
-          workerCompanyIds.length > 0 &&
+          carrierIds.length > 0 &&
           clickedBld.isCompleted &&
           isDropoffBuildingDef(this.buildingDefs?.[clickedBld.type], clickedBld.type)
         ) {
@@ -1262,14 +1277,14 @@ export class WorkerPlacementController {
           const queueShift = Boolean(e.shiftKey);
           this.commandBus.issue(CommandTypes.GATHER_RESOURCE, {
             team: 1,
-            workerCompanyIds,
+            workerCompanyIds: carrierIds,
             xFx: toFx(clickedBld.x),
             zFx: toFx(clickedBld.z),
             queue: queueShift,
             isRunning: Boolean(isDoubleRightClick)
           });
           this.formationPreview?.notifyWorkerDropoffOrder?.(
-            workerCompanyIds,
+            carrierIds,
             clickedBld.x,
             clickedBld.z,
             queueShift,
@@ -1280,7 +1295,7 @@ export class WorkerPlacementController {
 
         const garrisonCandidates = clickedBld.isCompleted
           ? selectedCompanyIds
-          : nonWorkerCompanyIds;
+          : nonBuilderCompanyIds;
 
         if (
           garrisonCandidates.length > 0 &&
@@ -1325,6 +1340,18 @@ export class WorkerPlacementController {
         this.buildChainMenu.setTeamRace?.(eco.playerRace);
       }
       this.topResourceBar.update(eco);
+    }
+    if ((this.formationPreview?.selectedCompanyIds?.size || 0) > 0 && this.formationPreview?.getSelectedWorkerCompanyIds) {
+      const nextBuilderIds = this.formationPreview.getSelectedWorkerCompanyIds();
+      const prevSig = this._lastLiveBuilderSig || '';
+      const traitSig = (this._selectedBuilderTraitSets(nextBuilderIds) || []).map((t) => [...t].sort().join('+')).join('|');
+      const nextSig = `${nextBuilderIds.join(',')}:${traitSig}`;
+      if (nextSig !== prevSig) {
+        this._lastLiveBuilderSig = nextSig;
+        this._syncWorkerSelectionState({ workerCompanyIds: nextBuilderIds });
+      }
+    } else if (this._lastLiveBuilderSig) {
+      this._lastLiveBuilderSig = '';
     }
     if (this._selectedWorkerCompanyIds.length > 0) {
       this.buildChainMenu.refreshStyles(this.activePlacementType, this.activeLinearStructureId);

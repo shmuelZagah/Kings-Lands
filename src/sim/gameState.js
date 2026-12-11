@@ -1,9 +1,9 @@
 import { getBuildingAbilities, abilityMaxRadius, abilityRingColor } from '../data/buildingRules.js';
 import { computeTeamPopulation } from './popCount.js';
 import { effectPermille, UPGRADE_EFFECTS } from '../data/upgradeRules.js';
-import { applySimSnapshot, simBuildings, simLinearStructures, simUnitStats } from './simConfig.js';
+import { applySimSnapshot, simBuildings, simLinearStructures, simUnitStats, simUnitsVisuals, simWeaponTypes } from './simConfig.js';
 import {
-  isWorkerUnit,
+  resolveUnitTypeAbilities,
   resolveUnitTypeIdxFromStat,
   resolveWorkerSpawnSpec,
   resolveRaceHeroIds
@@ -255,9 +255,12 @@ export class GameState {
     const nextCompId = this.allocateCompanyId();
 
     const unitStatsUnits = simUnitStats()?.units || {};
+    const visualsData = simUnitsVisuals();
+    const weaponTypesData = simWeaponTypes();
     const uStat = unitStatsUnits[unitType] || null;
-    const unitTypeIdx = resolveUnitTypeIdxFromStat(unitType, uStat, UnitTypeIndex);
-    const isWorkerType = isWorkerUnit(unitType, unitStatsUnits);
+    const unitTypeIdx = resolveUnitTypeIdxFromStat(unitType, uStat, UnitTypeIndex, visualsData, weaponTypesData);
+    const unitAbilities = resolveUnitTypeAbilities(unitType, unitStatsUnits, visualsData, 'any', weaponTypesData);
+    const isPureWorkerType = unitAbilities.canWork && !unitAbilities.canFight;
     const baseSpawnX = Math.round(spawnMetersX * FX_ONE) | 0;
     const baseSpawnZ = Math.round(spawnMetersZ * FX_ONE) | 0;
     const walkableAnchor = this.navGrid.findNearestWalkableTile(
@@ -291,9 +294,11 @@ export class GameState {
       const ent = {
         id,
         squadIndex: nextCompId,
+        unitType,
         unitTypeIdx,
+        activeLoadoutIdx: 0,
         team: team | 0,
-        role: !isWorkerType && unitTypeIdx !== UnitTypeIndex.ballista && i === 0 ? 1 : 0,
+        role: !isPureWorkerType && unitTypeIdx !== UnitTypeIndex.ballista && i === 0 ? 1 : 0,
         carryType: 0,
         isGarrisoned: false,
         isBuffed: false,
@@ -372,6 +377,8 @@ export class GameState {
 
   _spawnInitialSquads() {
     const unitStatsUnits = simUnitStats()?.units || {};
+    const visualsData = simUnitsVisuals();
+    const weaponTypesData = simWeaponTypes();
     let squads = this.config?.initialSquads || [];
     if (this.config?.matchSetup?.useMatchSetup && Array.isArray(this.config.matchSetup.participants)) {
       squads = [];
@@ -382,7 +389,7 @@ export class GameState {
         const p = activeParts[pIdx];
         const teamId = p.team | 0;
         const teamRace = p.race || this.getTeamRace(teamId);
-        const workerSpec = resolveWorkerSpawnSpec(teamRace, unitStatsUnits);
+        const workerSpec = resolveWorkerSpawnSpec(teamRace, unitStatsUnits, visualsData, weaponTypesData);
         const doorZSign = ((p.facingDir ?? 256) >= 512) ? -1 : 1;
         for (let wIdx = 0; wIdx < 2; wIdx++) {
           const offsetX = wIdx === 0 ? -16 : 16;
@@ -409,7 +416,7 @@ export class GameState {
       if (!useParticipantSetup && sq.unitType === 'worker') {
         const teamRace = this.getTeamRace(sq.team | 0);
         if (teamRace && teamRace !== 'human') {
-          const workerSpec = resolveWorkerSpawnSpec(teamRace, unitStatsUnits);
+          const workerSpec = resolveWorkerSpawnSpec(teamRace, unitStatsUnits, visualsData, weaponTypesData);
           sq = {
             ...sq,
             unitType: workerSpec.unitType,
@@ -422,15 +429,15 @@ export class GameState {
         }
       }
       const uStat = unitStatsUnits[sq.unitType] || null;
-      // A starting worker company (picked by the race's worker rules, e.g. by its builder trait) keeps its own
-      // configured squad size even when the unit is not flagged `isWorker` (otherwise it was clamped to 16..30).
-      const isWorkerSquad = Boolean(sq.fromWorkerSpec) || isWorkerUnit(sq.unitType, unitStatsUnits);
+      const sqAbilities = resolveUnitTypeAbilities(sq.unitType, unitStatsUnits, visualsData, 'any', weaponTypesData);
+      const isPureWorkerSquad = sqAbilities.canWork && !sqAbilities.canFight;
+      const isWorkerSquad = Boolean(sq.fromWorkerSpec) || isPureWorkerSquad;
       // Every squad keeps the size configured for its unit; the fallback only applies when none is configured.
       const count = Math.max(1, (sq.count | 0) || (uStat?.squadSize | 0) || (isWorkerSquad ? 3 : 16));
       const baseSpawnX = ((sq.spawnX | 0) * FX_ONE) | 0;
       const baseSpawnZ = ((sq.spawnZ | 0) * FX_ONE) | 0;
       const speedPerTickFx = ((toFx(sq.speedMetersPerSec || 4.0) / TICKS_PER_SEC) | 0) || 210;
-      const unitTypeIdx = resolveUnitTypeIdxFromStat(sq.unitType, uStat, UnitTypeIndex);
+      const unitTypeIdx = resolveUnitTypeIdxFromStat(sq.unitType, uStat, UnitTypeIndex, visualsData, weaponTypesData);
       const initFacing = (sq.team | 0) === 1 ? 256 : 768;
 
       const walkableAnchor = this.navGrid.findNearestWalkableTile(
@@ -1136,12 +1143,28 @@ export class GameState {
 
       const heroEnt = comp.isHero ? this.entities.get(comp.memberIds[0]) : null;
       const activeCaps = !comp.isHero && typeof comp.getActiveCapabilities === 'function' ? comp.getActiveCapabilities() : null;
+      const fallbackAbilities = !activeCaps
+        ? resolveUnitTypeAbilities(comp.unitType, simUnitStats()?.units, simUnitsVisuals(), comp.activeLoadoutIdx | 0, simWeaponTypes())
+        : null;
+      const abilities = activeCaps || fallbackAbilities;
       companyStates[cid] = {
         team: comp.team | 0,
         teamRace: this.getTeamRace(comp.team | 0),
         name: comp.name,
         unitType: comp.unitType,
-        isWorker: isWorkerUnit(comp.unitType, simUnitStats()?.units),
+        canMelee: Boolean(abilities?.canMelee),
+        canRanged: Boolean(abilities?.canRanged),
+        canBlock: Boolean(abilities?.canBlock),
+        canBuild: Boolean(abilities?.canBuild),
+        buildTraits: Array.isArray(abilities?.buildTraits) ? [...abilities.buildTraits] : [],
+        buildLabels: Array.isArray(abilities?.buildLabels) ? [...abilities.buildLabels] : [],
+        canMine: Boolean(abilities?.canMine),
+        miningResources: Array.isArray(abilities?.miningResources) ? [...abilities.miningResources] : [],
+        canCarry: Boolean(abilities?.canCarry),
+        carryBonus: abilities?.carryBonus | 0,
+        canFight: comp.isHero ? true : Boolean(abilities?.canFight),
+        canWork: Boolean(abilities?.canWork),
+        isWorker: Boolean(abilities?.canWork),
         isHero: Boolean(comp.isHero),
         allowedFormations: activeCaps ? activeCaps.allowedFormations : [comp.formation],
         secondaryFormation: activeCaps ? activeCaps.secondaryFormation : null,
