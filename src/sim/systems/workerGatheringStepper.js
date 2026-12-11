@@ -26,7 +26,7 @@ import {
   WORKER_FATIGUE_THRESHOLD_PERMILLE
 } from '../formations/company.js';
 import { generateDeterministicTreesFx, generateDeterministicMinesFx } from '../world/worldGen.js';
-import { isCompanyWorker, dropoffAllowsEntry } from '../../data/raceRuntimeRules.js';
+import { isCompanyWorker, dropoffAllowsEntry, dropoffEntryOf } from '../../data/raceRuntimeRules.js';
 
 export const ResourceTypes = Object.freeze({
   COINS: 'coins',
@@ -542,6 +542,37 @@ export const workerGatheringStepperMethods = {
     }
   },
 
+  /** One company at a time (or the building's limit) may be inside a drop-off; the rest wait at the door. */
+  _claimDoorSlot(dropoff, comp, gameState) {
+    const max = dropoffEntryOf(this.buildingDefs?.[dropoff.type]).maxCompaniesInside;
+    if (!max) return true;
+    if (!this._doorOccupants) this._doorOccupants = new Map();
+    let set = this._doorOccupants.get(dropoff.id);
+    if (!set) { set = new Set(); this._doorOccupants.set(dropoff.id, set); }
+    for (const id of [...set]) {
+      const c = gameState.companies?.get(id);
+      if (!c || !c.isWorking) set.delete(id);
+    }
+    if (set.has(comp.id)) return true;
+    if (set.size >= max) return false;
+    set.add(comp.id);
+    return true;
+  },
+
+  /** True when the company has to spend time at the door: it walks in, or the building limits how many companies hand in at once. */
+  _dropoffHoldsCompany(dropoff, wgCfg) {
+    const cfg = dropoffEntryOf(this.buildingDefs?.[dropoff.type]);
+    return (wgCfg.enterDoorOnDropoff && cfg.enter) || cfg.maxCompaniesInside > 0;
+  },
+
+  _dropoffEntersBuilding(dropoff, wgCfg) {
+    return Boolean(wgCfg.enterDoorOnDropoff) && dropoffAllowsEntry(this.buildingDefs?.[dropoff.type]);
+  },
+
+  _releaseDoorSlot(dropoff, comp) {
+    this._doorOccupants?.get(dropoff.id)?.delete(comp.id);
+  },
+
   _stepExplicitDropoffOrder(comp, buildingsMap, currentTick, gameState) {
     if (!comp.activeDropoffBuildingId || comp.activeDropoffBuildingId <= 0) return false;
 
@@ -573,11 +604,16 @@ export const workerGatheringStepperMethods = {
     if (closestToDoorFx <= doorTriggerFx) {
       comp.isWorking = true;
       comp._explicitDoorTicks = ((comp._explicitDoorTicks | 0) + 1) | 0;
-      if (wgCfg.enterDoorOnDropoff && dropoffAllowsEntry(this.buildingDefs?.[dropoff.type]) && comp._explicitDoorTicks <= wgCfg.doorInsideStayTicks) {
-        this._funnelWorkersIntoBuildingDoor(comp, dropoff, gameState);
+      if (this._dropoffHoldsCompany(dropoff, wgCfg) && comp._explicitDoorTicks <= wgCfg.doorInsideStayTicks) {
+        if (!this._claimDoorSlot(dropoff, comp, gameState)) {
+          comp._explicitDoorTicks = 0; // waits outside until another company leaves
+          return true;
+        }
+        if (this._dropoffEntersBuilding(dropoff, wgCfg)) this._funnelWorkersIntoBuildingDoor(comp, dropoff, gameState);
         return true;
       }
 
+      this._releaseDoorSlot(dropoff, comp);
       comp._explicitDoorTicks = 0;
       this._ejectWorkersFromBuildingDoor(comp, dropoff, gameState);
       comp.isWorking = false;
@@ -988,11 +1024,16 @@ export const workerGatheringStepperMethods = {
             comp.isWorking = true;
             task.doorStayTicks = ((task.doorStayTicks | 0) + 1) | 0;
 
-            if (wgCfg.enterDoorOnDropoff && dropoffAllowsEntry(this.buildingDefs?.[dropoff.type]) && task.doorStayTicks <= wgCfg.doorInsideStayTicks) {
-              this._funnelWorkersIntoBuildingDoor(comp, dropoff, gameState);
+            if (this._dropoffHoldsCompany(dropoff, wgCfg) && task.doorStayTicks <= wgCfg.doorInsideStayTicks) {
+              if (!this._claimDoorSlot(dropoff, comp, gameState)) {
+                task.doorStayTicks = 0; // waits outside until another company leaves
+                continue;
+              }
+              if (this._dropoffEntersBuilding(dropoff, wgCfg)) this._funnelWorkersIntoBuildingDoor(comp, dropoff, gameState);
               continue;
             }
 
+            this._releaseDoorSlot(dropoff, comp);
             task.doorStayTicks = 0;
             this._ejectWorkersFromBuildingDoor(comp, dropoff, gameState);
             comp.isWorking = false;

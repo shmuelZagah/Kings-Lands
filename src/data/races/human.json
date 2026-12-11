@@ -113,7 +113,8 @@
     "human_padded_breeches_L",
     "human_royal_hose_L",
     "human_knee_guards_L",
-    "human_gilded_knee_cops_L"
+    "human_gilded_knee_cops_L",
+    "human_backpack"
   ],
   "animations": [
     "swordsman_human_attack_slash",

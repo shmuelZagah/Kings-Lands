@@ -3817,7 +3817,8 @@
       "allowedModes": [],
       "buildTraits": [
         "builder"
-      ]
+      ],
+      "toolWorker": true
     }
   }
 }

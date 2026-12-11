@@ -13,23 +13,37 @@ export const BASE_UNIT_TYPE_INDEX = Object.freeze({
   ballista: 6
 });
 
+/** A unit is a worker when flagged, or when its tools build / mine (`toolWorker`, derived at load). */
+export function statIsWorker(uStat) {
+  return Boolean(uStat && (uStat.isWorker || uStat.toolWorker));
+}
+
 export function isWorkerUnit(unitType, unitStatsUnits = null) {
   if (!unitType) return false;
   if (unitType === 'worker') return true;
   const uStat = unitStatsUnits?.[unitType];
-  return Boolean(uStat?.isWorker);
+  return statIsWorker(uStat);
 }
 
 /** A drop-off building that workers walk into (door) to hand in resources; set per building in the Buildings lab (default: yes). */
+/**
+ * Drop-off entry settings (Add-ons tab, "Resource Drop-off Entry"): whether workers walk into the building to hand in
+ * resources and how many companies may hand in at once, inside or at the door (0 = no limit). Buildings without the add-on keep the old behaviour.
+ */
+export function dropoffEntryOf(def) {
+  const e = def?.dropoffEntry || {};
+  return { enter: e.enter !== false, maxCompaniesInside: Math.max(0, Number(e.maxCompaniesInside) | 0) };
+}
+
 export function dropoffAllowsEntry(def) {
-  return def?.dropoffAllowsEntry !== false;
+  return dropoffEntryOf(def).enter;
 }
 
 export function isCompanyWorker(comp, unitStatsUnits = null) {
   if (!comp) return false;
   if (comp.unitType === 'worker') return true;
   const uStat = comp.unitType ? unitStatsUnits?.[comp.unitType] : null;
-  if (uStat) return Boolean(uStat.isWorker);
+  if (uStat) return statIsWorker(uStat);
   if (comp.unitType && Object.prototype.hasOwnProperty.call(BASE_UNIT_TYPE_INDEX, comp.unitType)) {
     return false;
   }

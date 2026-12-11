@@ -61,6 +61,12 @@
           "weaponType": "work_tools",
           "gripOffset": [0,0,0.02],
           "gripRotation": [1.15,0,0]
+        },
+        "quiver_back": {
+          "prefab": "human_backpack",
+          "gripOffset": [0,0.02,-0.06],
+          "gripRotation": [0,0,0],
+          "auto": true
         }
       },
       "hierarchy": {
@@ -2463,7 +2469,72 @@
         }
       },
       "race": "human",
-      "_gearConfiguredInLab": true
+      "_gearConfiguredInLab": true,
+      "loadouts": {
+        "loadout2": {
+          "label": "Set 2",
+          "equipment": {
+            "torso": {
+              "prefab": "human_worn_tunic",
+              "gripOffset": [0,0,0],
+              "gripRotation": [0,0,0]
+            },
+            "arm_R": {
+              "prefab": "human_tunic_sleeve_R",
+              "gripOffset": [0,0,0],
+              "gripRotation": [0,0,0]
+            },
+            "arm_L": {
+              "prefab": "human_tunic_sleeve_L",
+              "gripOffset": [0,0,0],
+              "gripRotation": [0,0,0]
+            },
+            "shin_R": {
+              "prefab": "human_cloth_wraps_R",
+              "gripOffset": [0,0,0],
+              "gripRotation": [0,0,0]
+            },
+            "shin_L": {
+              "prefab": "human_cloth_wraps_L",
+              "gripOffset": [0,0,0],
+              "gripRotation": [0,0,0]
+            },
+            "foot_R": {
+              "prefab": "human_worn_shoes_R",
+              "gripOffset": [0,0,0],
+              "gripRotation": [0,0,0]
+            },
+            "foot_L": {
+              "prefab": "human_worn_shoes_L",
+              "gripOffset": [0,0,0],
+              "gripRotation": [0,0,0]
+            },
+            "leg_R": {
+              "prefab": "human_worn_trousers_R",
+              "gripOffset": [0,0,0],
+              "gripRotation": [0,0,0]
+            },
+            "leg_L": {
+              "prefab": "human_worn_trousers_L",
+              "gripOffset": [0,0,0],
+              "gripRotation": [0,0,0]
+            },
+            "weapon_socket_L": {
+              "prefab": "human_backpack",
+              "weaponType": "carrier",
+              "gripOffset": [0,0,-0.05],
+              "gripRotation": [0,0,0]
+            },
+            "stow_hip_R": {
+              "prefab": "worker_hammer",
+              "gripOffset": [0.02,-0.12,0.02],
+              "gripRotation": [3.1416,0,0.12],
+              "auto": true
+            }
+          },
+          "combatAnim": "attack_slash"
+        }
+      }
     },
     "swordsman": {
       "id": "swordsman",
@@ -13905,9 +13976,16 @@
             "square"
           ],
           "allowedModes": []
+        },
+        "loadout2": {
+          "allowedFormations": [
+            "square"
+          ],
+          "allowedModes": []
         }
       },
-      "allowedModes": []
+      "allowedModes": [],
+      "toolWorker": true
     },
     "swordsman": {
       "id": "swordsman",
@@ -13959,8 +14037,7 @@
       "reloadMinTicks": 14,
       "reloadMaxTicks": 22,
       "allowedFormations": [
-        "square",
-        "shieldWall"
+        "square"
       ],
       "blacksmithBonuses": {
         "forged_blades": 20,
@@ -13971,19 +14048,13 @@
       "loadoutCapabilities": {
         "main": {
           "allowedFormations": [
-            "square",
-            "shieldWall"
+            "square"
           ],
-          "allowedModes": [
-            "holdGround",
-            "chargeImpact"
-          ]
+          "allowedModes": []
         }
       },
-      "allowedModes": [
-        "holdGround",
-        "chargeImpact"
-      ]
+      "allowedModes": [],
+      "toolWorker": true
     },
     "spearman": {
       "id": "spearman",

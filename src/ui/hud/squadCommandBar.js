@@ -7,6 +7,7 @@ import { UNIT_ICON_SVGS, findCustomIconById } from './unitIconsCatalog.js';
 
 import { EventTypes } from '../../core/eventBus.js';
 import { getOrRenderHeroPortraitUrl } from '../../tools/heroes/heroStateManager.js';
+import { statIsWorker } from '../../data/raceRuntimeRules.js';
 
 const SQUAD_CLASS_SVG = Object.freeze({
   swordsman: `
@@ -459,7 +460,7 @@ export class SquadCommandBar {
         const customIconUrl = uStat?.squadCardIconUrl || customFromLib || null;
         const chosenIconKey = uStat?.squadCardIconKey || null;
         const fallbackRoleKey = uStat
-          ? (uStat.isWorker ? 'worker' : uStat.isSiege ? 'ballista' : uStat.isMounted ? 'cavalry' : uStat.isRanged ? 'archer' : 'swordsman')
+          ? (statIsWorker(uStat) ? 'worker' : uStat.isSiege ? 'ballista' : uStat.isMounted ? 'cavalry' : uStat.isRanged ? 'archer' : 'swordsman')
           : c.unitType;
         const TACTICAL_IMG_ROLES = new Set(['swordsman', 'spearman', 'archer', 'cavalry', 'worker', 'hero', 'ballista']);
         const imgRole = TACTICAL_IMG_ROLES.has(c.unitType)

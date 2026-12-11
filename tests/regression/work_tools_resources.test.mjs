@@ -20,5 +20,19 @@ test('a unit may gather exactly what its tools can mine, over every gear set', (
 import { dropoffAllowsEntry } from '../../src/data/raceRuntimeRules.js';
 test('workers enter a drop-off building unless the building says no', () => {
   assert.equal(dropoffAllowsEntry({}), true);
-  assert.equal(dropoffAllowsEntry({ dropoffAllowsEntry: false }), false);
+  assert.equal(dropoffAllowsEntry({ dropoffEntry: { enter: false } }), false);
+});
+
+import { dataRegistry } from '../../src/data/dataRegistry.js';
+test('the shipped human backpack is a passive carrier worth +40 even from a second gear set', () => {
+  const wt = dataRegistry.getWeaponTypesData();
+  const prefabs = dataRegistry.getGear();
+  assert.equal(wt.types.carrier.isPassive, true);
+  assert.equal(wt.types.carrier.carryBonus, 40);
+  assert.deepEqual(wt.types.carrier.grantsActions, []);
+  const pack = prefabs.backpack;
+  assert.ok(pack, 'backpack prefab exists');
+  assert.equal(pack.weaponType, 'carrier');
+  const unit = { equipment: {}, loadouts: { two: { equipment: { quiver_back: { prefab: 'backpack' } } } } };
+  assert.equal(workToolsOf(unit, prefabs, wt).carryBonus, 40);
 });

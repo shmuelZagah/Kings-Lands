@@ -8,7 +8,7 @@
       "buildRequirements": [
         "builder"
       ],
-      "isResourceDropoff": false,
+      "isResourceDropoff": true,
       "cost": {
         "coins": 100,
         "wood": 60,
@@ -45,11 +45,15 @@
       ],
       "arrowProtectionPermille": 700,
       "meleeProtectionPermille": 350,
-      "isHq": true
+      "isHq": true,
+      "dropoffEntry": {
+        "enter": false,
+        "maxCompaniesInside": 2
+      }
     },
     "new_building_2": {
       "id": "new_building_2",
-      "name": "New Building #2",
+      "name": "איסוף",
       "race": "katiler",
       "isCustom": true,
       "buildRequirements": [
@@ -75,7 +79,12 @@
       "damageStages": [70,35],
       "options": [],
       "arrowProtectionPermille": 700,
-      "meleeProtectionPermille": 350
+      "meleeProtectionPermille": 350,
+      "maxGarrison": 0,
+      "dropoffEntry": {
+        "enter": false,
+        "maxCompaniesInside": 2
+      }
     }
   },
   "linearStructures": {},

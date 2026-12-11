@@ -11,6 +11,7 @@ import { findCustomIconById } from './unitIconsCatalog.js';
 import { getOrRenderHeroPortraitUrl } from '../../tools/heroes/heroStateManager.js';
 import {
   isWorkerUnit,
+  statIsWorker,
   isHqBuildingDef,
   hasHeroesMenuOption,
   resolveRaceHeroIds
@@ -904,7 +905,7 @@ export class BuildingRadialMenu {
         const effectiveCost = (opt.kind === 'unit' && uStat?.cost) ? uStat.cost : opt.cost;
         const effectiveName = (opt.kind === 'unit' && uStat?.name) ? uStat.name : opt.name;
         const unitRoleIcon = uStat
-          ? (uStat.isWorker ? 'worker' : uStat.isSiege ? 'ballista' : uStat.isMounted ? 'cavalry' : uStat.isRanged ? 'archer' : 'swordsman')
+          ? (statIsWorker(uStat) ? 'worker' : uStat.isSiege ? 'ballista' : uStat.isMounted ? 'cavalry' : uStat.isRanged ? 'archer' : 'swordsman')
           : null;
         items.push({
           id: opt.id,

@@ -49,7 +49,7 @@ test('every weapon prefab belongs to exactly one existing group', () => {
   fresh();
   const wt = dataRegistry.getWeaponTypesData();
   const weapons = weaponPrefabs();
-  assert.equal(weapons.length, 23, 'all 23 weapons are classified');
+  assert.equal(weapons.length, 24, 'all 24 weapons are classified');
   for (const [id, p] of weapons) {
     assert.ok(wt.types[p.weaponType], `${id} -> existing group ${p.weaponType}`);
   }

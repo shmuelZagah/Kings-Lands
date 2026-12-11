@@ -10,6 +10,7 @@
  */
 
 import { simWeaponTypes, simUnitsVisuals } from '../../sim/simConfig.js';
+import { statIsWorker } from '../../data/raceRuntimeRules.js';
 import { resolveWeaponTypeId, weaponTypeOf } from '../../tools/studio/weaponRules.js';
 
 export const UNIT_ICON_SVGS = Object.freeze({
@@ -42,7 +43,7 @@ export const BUILT_IN_ICON_KEYS = Object.freeze([
 
 export function resolveAutoUnitIconKey(uStat = null, unitId = '', weaponTypes = null, weaponTypesData = null) {
   const id = String(uStat?.id || unitId || '').toLowerCase();
-  if (uStat?.isWorker || id === 'worker') return 'worker';
+  if (statIsWorker(uStat) || id === 'worker') return 'worker';
   if (uStat?.isSiege || id.includes('ballista') || id.includes('catapult')) return 'ballista';
   if (Array.isArray(weaponTypes) && weaponTypes.length > 0) {
     const wtData = (weaponTypesData && typeof weaponTypesData === 'object') ? weaponTypesData : simWeaponTypes();

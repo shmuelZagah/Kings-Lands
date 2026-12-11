@@ -2200,7 +2200,6 @@ export class UnitsBuildingsLabApp {
         if (!bDef) return;
         bDef[key] = Boolean(chk.checked);
         this.stateManager.scheduleSave();
-        if (key === 'isResourceDropoff') this._renderWorkspace();
       });
     });
 
@@ -2461,6 +2460,9 @@ export class UnitsBuildingsLabApp {
       } else if (key === 'walkable' && !(bDef.walkableTop || bDef.walkableDeck)) {
         bDef.walkableTop = true;
         bDef.topHeightMeters = Number(bDef.topHeightMeters) || 4.2;
+      } else if (key === 'dropoffEntry') {
+        bDef.isResourceDropoff = true;
+        if (!bDef.dropoffEntry) bDef.dropoffEntry = { enter: true, maxCompaniesInside: 0 };
       } else if (key === 'accessPoints' && !(bDef.accessPoints?.length > 0)) {
         bDef.accessPoints = normalizeAccessPoints([{ ground: [0, 5], top: [0, 0], layer: 'wallTop' }]);
       }
@@ -2502,6 +2504,9 @@ export class UnitsBuildingsLabApp {
           delete bDef.topHeightMeters;
         } else if (key === 'accessPoints') {
           delete bDef.accessPoints;
+        } else if (key === 'dropoffEntry') {
+          bDef.isResourceDropoff = false;
+          delete bDef.dropoffEntry;
         }
         this.stateManager.saveAll();
         this._renderWorkspace({ preserveCamera: true });
@@ -2522,6 +2527,18 @@ export class UnitsBuildingsLabApp {
         } else {
           bDef.topHeightMeters = Math.max(0.5, Math.min(30, Number(el.value) || 4.2));
         }
+        this.stateManager.saveAll();
+        this._renderWorkspace({ preserveCamera: true });
+      });
+    });
+
+    rightEl?.querySelectorAll('[data-addon-dropoff]').forEach((el) => {
+      el.addEventListener('change', () => {
+        const bDef = getBDef();
+        if (!bDef) return;
+        const e = (bDef.dropoffEntry = { enter: true, maxCompaniesInside: 0, ...(bDef.dropoffEntry || {}) });
+        if (el.getAttribute('data-addon-dropoff') === 'enter') e.enter = Boolean(el.checked);
+        else e.maxCompaniesInside = Math.max(0, Math.min(20, Math.round(Number(el.value) || 0)));
         this.stateManager.saveAll();
         this._renderWorkspace({ preserveCamera: true });
       });

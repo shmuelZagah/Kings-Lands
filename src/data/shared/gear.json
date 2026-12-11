@@ -89407,6 +89407,83 @@
           "roughness": 0.85
         }
       ]
+    },
+    "backpack": {
+      "id": "backpack",
+      "name": "Traveller's Backpack",
+      "type": "procedural_3d",
+      "gltfUrl": null,
+      "slot": "backpack",
+      "defaultSocket": "quiver_back",
+      "weaponType": "carrier",
+      "gripOffset": [0,0,-0.05],
+      "gripRotation": [0,0,0],
+      "parts": [
+        {
+          "name": "pack_body",
+          "shape": "box",
+          "size": [0.26,0.34,0.13],
+          "pos": [0,0,-0.065],
+          "color": "#6b4a2a",
+          "roughness": 0.9
+        },
+        {
+          "name": "pack_flap",
+          "shape": "box",
+          "size": [0.27,0.1,0.14],
+          "pos": [0,0.15,-0.07],
+          "color": "#573b21",
+          "roughness": 0.9
+        },
+        {
+          "name": "pack_buckle",
+          "shape": "box",
+          "size": [0.05,0.04,0.012],
+          "pos": [0,0.115,0.004],
+          "color": "#b8a35a",
+          "roughness": 0.4
+        },
+        {
+          "name": "pack_pocket_L",
+          "shape": "box",
+          "size": [0.07,0.14,0.07],
+          "pos": [-0.155,-0.08,-0.07],
+          "color": "#5c3f23",
+          "roughness": 0.9
+        },
+        {
+          "name": "pack_pocket_R",
+          "shape": "box",
+          "size": [0.07,0.14,0.07],
+          "pos": [0.155,-0.08,-0.07],
+          "color": "#5c3f23",
+          "roughness": 0.9
+        },
+        {
+          "name": "pack_roll",
+          "shape": "box",
+          "size": [0.24,0.07,0.07],
+          "pos": [0,-0.2,-0.07],
+          "color": "#8a7a55",
+          "roughness": 0.9
+        },
+        {
+          "name": "pack_strap_L",
+          "shape": "box",
+          "size": [0.035,0.3,0.02],
+          "pos": [-0.075,0,0.005],
+          "color": "#3f2a14",
+          "roughness": 0.9
+        },
+        {
+          "name": "pack_strap_R",
+          "shape": "box",
+          "size": [0.035,0.3,0.02],
+          "pos": [0.075,0,0.005],
+          "color": "#3f2a14",
+          "roughness": 0.9
+        }
+      ]
     }
   }
 }

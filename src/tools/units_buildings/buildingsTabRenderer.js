@@ -224,14 +224,6 @@ export function renderBuildingRightInspectorHtml(stateManager, buildingId, previ
           <span class="text-xs font-black text-amber-400">Construction & Stats</span>
           <div class="flex items-center gap-3">
 
-            <label class="flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
-              <input type="checkbox" data-bld-bool="isResourceDropoff" ${bDef.isResourceDropoff ? 'checked' : ''} class="accent-amber-400" />
-              <span class="text-[10px] font-bold text-slate-300">Resource Drop-off</span>
-            </label>
-            ${bDef.isResourceDropoff ? `<label class="flex items-center gap-1.5 cursor-pointer whitespace-nowrap" data-tip="Workers walk into the building (door) to hand in resources. Only then does the worker's own 'Enter Door' setting matter.">
-              <input type="checkbox" data-bld-bool="dropoffAllowsEntry" ${bDef.dropoffAllowsEntry !== false ? 'checked' : ''} class="accent-amber-400" />
-              <span class="text-[10px] font-bold text-slate-300">Workers Enter Building</span>
-            </label>` : ''}
             <label class="flex items-center gap-1.5 cursor-pointer whitespace-nowrap" data-tip="The building this race starts the match with. Without one, the game falls back to the Human citadel.">
               <input type="checkbox" data-bld-bool="isHq" ${bDef.isHq ? 'checked' : ''} class="accent-amber-400" />
               <span class="text-[10px] font-bold text-slate-300">Start Building (HQ)</span>

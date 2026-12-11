@@ -228,6 +228,7 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
         const hasGarrison = canGarrison(bDef) || Boolean(uiState.enabledFeatures?.garrison);
         const hasEnvAbilities = getBuildingAbilities(bDef).length > 0 || Boolean(uiState.enabledFeatures?.envAbilities);
         const hasWalkable = Boolean(bDef.walkableTop || bDef.walkableDeck) || Boolean(uiState.enabledFeatures?.walkable);
+        const hasDropoffEntry = Boolean(bDef.isResourceDropoff) || Boolean(bDef.dropoffEntry) || Boolean(uiState.enabledFeatures?.dropoffEntry);
         const hasAccessPoints = (Array.isArray(bDef.accessPoints) && bDef.accessPoints.length > 0) || Boolean(uiState.enabledFeatures?.accessPoints);
 
         const canLinkSlots = allBuildings.some((cand) => cand.id !== bDef.id);
@@ -241,7 +242,8 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
           { key: 'garrison', label: 'Enterable / Garrison', active: hasGarrison, canAdd: true },
           { key: 'envAbilities', label: 'Environment Abilities', active: hasEnvAbilities, canAdd: true },
           { key: 'walkable', label: 'Walkable Surface', active: hasWalkable, canAdd: true },
-          { key: 'accessPoints', label: 'Climb / Access Points', active: hasAccessPoints, canAdd: true }
+          { key: 'accessPoints', label: 'Climb / Access Points', active: hasAccessPoints, canAdd: true },
+          { key: 'dropoffEntry', label: 'Resource Drop-off (workers hand in resources)', active: hasDropoffEntry, canAdd: true }
         ];
         const available = featureDefs.filter((f) => !f.active && f.canAdd);
         const hiddenByRaceCount = featureDefs.filter((f) => !f.active && !f.canAdd).length;
@@ -293,6 +295,16 @@ export function renderAddonsRightInspectorHtml(stateManager, selectedBuildingId,
               <input type="number" data-addon-walkable="height" value="${Number(bDef.topHeightMeters) || 4.2}" step="0.1" min="0.5" max="30"
                 class="w-20 rounded bg-slate-950 border border-slate-700 focus:border-amber-400 px-2 py-1 text-[11px] font-bold text-slate-100 mono outline-none" />
             </label>`}`) : ''}
+          ${hasDropoffEntry ? featureCard('dropoffEntry', 'Resource Drop-off', `
+            <label class="flex items-center gap-2 cursor-pointer" data-tip="Workers walk into the building (door) to hand in resources. Only then does the worker's own 'Enter Door' setting matter. Off: they just hand in at the door.">
+              <input type="checkbox" data-addon-dropoff="enter" ${bDef.dropoffEntry?.enter !== false ? 'checked' : ''} class="accent-amber-400" />
+              <span class="text-[11px] font-bold text-slate-200">Workers must enter the building</span>
+            </label>
+            <label class="flex items-center justify-between gap-2" data-tip="How many worker companies may hand in at once (inside, or at the door when they do not enter); the others wait outside. 0 = no limit.">
+              <span class="text-[10px] font-semibold text-slate-400">Companies handing in at once (0 = no limit)</span>
+              <input type="number" data-addon-dropoff="max" value="${Number(bDef.dropoffEntry?.maxCompaniesInside) || 0}" min="0" max="20" step="1"
+                class="w-16 rounded bg-slate-900 border border-slate-700 px-2 py-1 text-xs font-bold text-slate-100 mono" />
+            </label>`) : ''}
           ${hasAccessPoints ? featureCard('accessPoints', 'Climb / Access Points', `
             <div class="flex items-center gap-2" data-tip="How many places a unit can climb in/out of this building (a wall top, a tower roof). Only the number is set here; where each one sits is placed in the Animation Lab.">
               <span class="text-[10px] font-semibold text-slate-400">Count</span>

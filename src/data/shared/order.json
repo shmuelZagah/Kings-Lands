@@ -326,7 +326,9 @@
     "mirukenkay_gb_royal_cape",
     "mirukenkay_gb_shorts_belt",
     "mirukenkay_gb_shorts_trousers_R",
-    "mirukenkay_gb_shorts_trousers_L"
+    "mirukenkay_gb_shorts_trousers_L",
+    "backpack",
+    "human_backpack"
   ],
   "unitsVisuals.animations": [
     "procedural",
@@ -374,7 +376,8 @@
   "unitStats.top": [
     "version",
     "formationRules",
-    "units"
+    "units",
+    "_deletedUnits"
   ],
   "unitStats.units": [
     "worker",

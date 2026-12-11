@@ -7,6 +7,7 @@
  */
 
 import { simUnitStats, simUnitsVisuals, simWeaponTypes } from './simConfig.js';
+import { statIsWorker } from '../data/raceRuntimeRules.js';
 import {
   MAIN_LOADOUT,
   HAND_SOCKETS,
@@ -165,7 +166,7 @@ export function computeCapabilitiesForLoadout(
       if (!hasWeaponOpening) eligible = false;
     }
 
-    if (uStat.isWorker) {
+    if (statIsWorker(uStat)) {
       eligible = workerFormations.includes(fId);
     } else if (uStat.isSiege) {
       eligible = siegeFormations.includes(fId);
@@ -198,7 +199,7 @@ export function computeCapabilitiesForLoadout(
   const modes = [];
   for (const [mId, mRule] of Object.entries(modesCatalog)) {
     let eligible = true;
-    if (uStat.isWorker) {
+    if (statIsWorker(uStat)) {
       eligible = false;
     } else if (mRule.requiresSecondLoadout) {
       eligible = hasSecondaryLoadout;
@@ -207,7 +208,7 @@ export function computeCapabilitiesForLoadout(
         Array.isArray(typesMap[t]?.opensModes) && typesMap[t].opensModes.includes(mId)
       );
     }
-    if (!uStat.isWorker && uStat.isSiege && siegeForcedModes.includes(mId)) {
+    if (!statIsWorker(uStat) && uStat.isSiege && siegeForcedModes.includes(mId)) {
       eligible = true;
     }
 

@@ -41,31 +41,31 @@ function setup() {
   dataRegistry.resetToDefaults();
   const us = dataRegistry.getUnitStats();
   us.units.kat_builder = { ...us.units.worker, id: 'kat_builder', name: 'Kat Builder', race: 'katiler' };
-  delete us.units.kat_builder.isWorker;
+  delete us.units.kat_builder.toolWorker;
   const uv = dataRegistry.getUnitsVisuals();
   uv.units.kat_builder = { ...JSON.parse(JSON.stringify(uv.units.worker)), id: 'kat_builder', race: 'katiler' };
   return { us, uv };
 }
 
-test('a unit holding a work tool becomes a worker, and stops when the tool flag goes', () => {
+test('a unit holding a work tool is a worker through its tools, and stops when the tool flag goes', () => {
   const { us, uv } = setup();
   const wt = dataRegistry.getWeaponTypesData();
   delete wt.types.work_tools.isWorkTool;
   delete wt.types.work_tools.miningTypes;
   assert.equal(dataRegistry.saveWeaponTypesData(wt).ok, true);
   assert.equal(dataRegistry.saveUnits({ stats: us, visuals: uv }).ok, true);
-  assert.equal(Boolean(dataRegistry.getUnitStats().units.kat_builder.isWorker), false);
+  assert.equal(Boolean(dataRegistry.getUnitStats().units.kat_builder.toolWorker), false);
 
   const wt2 = dataRegistry.getWeaponTypesData();
   wt2.types.work_tools.isWorkTool = true;
   assert.equal(dataRegistry.saveWeaponTypesData(wt2).ok, true);
   const us2 = dataRegistry.getUnitStats();
   assert.equal(dataRegistry.saveUnits({ stats: us2, visuals: dataRegistry.getUnitsVisuals() }).ok, true);
-  assert.equal(dataRegistry.getUnitStats().units.kat_builder.isWorker, true);
+  assert.equal(dataRegistry.getUnitStats().units.kat_builder.toolWorker, true);
 
   const wt3 = dataRegistry.getWeaponTypesData();
   delete wt3.types.work_tools.isWorkTool;
   assert.equal(dataRegistry.saveWeaponTypesData(wt3).ok, true);
   assert.equal(dataRegistry.saveUnits({ stats: dataRegistry.getUnitStats(), visuals: dataRegistry.getUnitsVisuals() }).ok, true);
-  assert.equal(Boolean(dataRegistry.getUnitStats().units.kat_builder.isWorker), false);
+  assert.equal(Boolean(dataRegistry.getUnitStats().units.kat_builder.toolWorker), false);
 });

@@ -40,7 +40,7 @@ import {
 import { normalizeAccessPoints, normalizeLinearStructuresData, findBuildingUsages, projectPartialBuildingsIntoBuildingsMap } from './linearStructureRules.js';
 import { normalizeIdList, normalizeBuildTraits, normalizeSlotSet } from './slotRules.js';
 import { sanitizeUnitsData, registerDefaultUnitsVisuals } from '../tools/studio/clipEditing.js';
-import { restow, loadoutsOf, MAIN_LOADOUT, weaponTypeOf } from '../tools/studio/weaponRules.js';
+import { restow, loadoutsOf, MAIN_LOADOUT, weaponTypeOf, resolveWeaponTypeId, workToolsOf } from '../tools/studio/weaponRules.js';
 import { getEquipmentCombatBase } from '../tools/studio/clipResolver.js';
 import { computeCapabilitiesForLoadout } from '../sim/combatCapabilitiesRegistry.js';
 import { ensureUnitStatsForVisualUnit, removeUnitAcrossLabs } from '../tools/labSync.js';
@@ -326,6 +326,12 @@ function normalizeAndSyncBundle(bundle, { syncUnitVisualFromStats = true } = {})
 
   for (const [uid, uStat] of Object.entries(unitStats.units)) {
     if (!uStat || typeof uStat !== 'object') continue;
+    {
+      // A unit whose tools build or mine is a worker. Derived on every load (never kept stale).
+      const tools = workToolsOf(unitsVisuals.units?.[uid], unitsVisuals.prefabs, weaponTypes);
+      if (tools.work || tools.mining.length > 0) uStat.toolWorker = true;
+      else delete uStat.toolWorker;
+    }
     if (!uStat.mountType) uStat.mountType = uStat.isMounted ? 'human_horse' : 'none';
     if (!uStat.visionRangeMeters) uStat.visionRangeMeters = uStat.isRanged ? 112 : uStat.isMounted ? 118 : 96;
     if (!uStat.blacksmithBonuses) {
