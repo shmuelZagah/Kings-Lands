@@ -141,7 +141,11 @@ export function runHealthCheck(data) {
     if (u?.id && u.id !== id) add('warn', `unit ${id}`, `id "${u.id}" differs from its key "${id}"`, goto);
     if (!(u?.scale > 0)) add('warn', `unit ${id}`, `scale should be > 0 (${u?.scale})`, goto);
     const isSkinned = u?.type === 'skinned_3d';
-    if (isSkinned) {
+    // A unit that only references a base's skeleton/mesh (skinnedBase) is complete when that base is.
+    const refBase = isSkinned && u?.skinnedBase ? units[u.skinnedBase] : null;
+    if (isSkinned && refBase && Array.isArray(refBase.skeleton?.bones) && refBase.skeleton.bones.length > 0 && refBase.skinnedMesh) {
+      // checked on the base itself
+    } else if (isSkinned) {
       if (!Array.isArray(u?.skeleton?.bones) || u.skeleton.bones.length === 0) {
         add('error', `unit ${id}`, 'skinned_3d unit has no skeleton bones', goto);
         continue;
@@ -165,7 +169,7 @@ export function runHealthCheck(data) {
       continue;
     }
     const joints = collectJoints(u.hierarchy || {});
-    if (isSkinned) collectSkinnedJoints(u, joints);
+    if (isSkinned) collectSkinnedJoints(refBase ? { ...u, skeleton: refBase.skeleton } : u, joints);
     if (!joints.has('torso') && !collectJoints(u.mountHierarchy || {}).has('torso')) {
       add(isSkinned ? 'warn' : 'error', `unit ${id}`, isSkinned ? 'skinned skeleton has no canonical "torso" bone' : 'hierarchy has no "torso" joint', goto);
     }

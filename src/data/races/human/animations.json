@@ -38260,6 +38260,427 @@
         ]
       },
       "events": []
+    },
+    "new_unit__8_human_shoot_bow": {
+      "name": "new_unit__8_human_shoot_bow",
+      "mode": "keyframes",
+      "layer": "upperBody",
+      "duration": 2.5,
+      "loop": false,
+      "tracks": {
+        "pelvis": [
+          {
+            "t": 0,
+            "rot": [0,0,0],
+            "pos": [0,0,0],
+            "q": [0,0,0,1],
+            "easing": "linear",
+            "rotKey": false,
+            "posKey": true
+          },
+          {
+            "t": 0.286,
+            "rot": [0,0,0],
+            "pos": [0,-0.0134,0],
+            "q": [0,0,0,1],
+            "easing": "linear",
+            "rotKey": false,
+            "posKey": true
+          },
+          {
+            "t": 0.514,
+            "rot": [0,0,0],
+            "pos": [0,-0.0002,0],
+            "q": [0,0,0,1],
+            "easing": "linear",
+            "rotKey": false,
+            "posKey": true
+          },
+          {
+            "t": 1,
+            "rot": [0,0,0],
+            "pos": [0,0,0],
+            "q": [0,0,0,1],
+            "easing": "linear",
+            "rotKey": false,
+            "posKey": true
+          }
+        ],
+        "head": [
+          {
+            "t": 0,
+            "rot": [0,0,0],
+            "pos": [0,0,0],
+            "q": [0,0,0,1],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 1,
+            "rot": [0,0,0],
+            "pos": [0,0,0],
+            "q": [0,0,0,1],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          }
+        ],
+        "arm_R": [
+          {
+            "t": 0,
+            "rot": [-0.2776,0.1153,-0.7833],
+            "pos": [0,0,0],
+            "q": [-0.14946,0,-0.38479,0.91082],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 1,
+            "rot": [-0.2776,0.1153,-0.7833],
+            "pos": [0,0,0],
+            "q": [-0.14946,0,-0.38479,0.91082],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          }
+        ],
+        "forearm_R": [
+          {
+            "t": 0,
+            "rot": [0.0631,0.1652,-0.247],
+            "pos": [0,0,0],
+            "q": [0.02103,0.08569,-0.12012,0.98883],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 1,
+            "rot": [0.0631,0.1652,-0.247],
+            "pos": [0,0,0],
+            "q": [0.02103,0.08569,-0.12012,0.98883],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          }
+        ],
+        "hand_L": [
+          {
+            "t": 0,
+            "pos": [0,0,0],
+            "rot": [-3.1416,1.3128,3.1416],
+            "easing": "linear",
+            "posKey": false,
+            "q": [0,0.7922,0,0.6103]
+          },
+          {
+            "t": 1,
+            "pos": [0,0,0],
+            "rot": [-3.1416,1.3128,3.1416],
+            "easing": "linear",
+            "posKey": false,
+            "q": [0,0.7922,0,0.6103]
+          }
+        ],
+        "hand_R": [
+          {
+            "t": 0,
+            "pos": [0,0,0],
+            "rot": [0,-1.4862,0],
+            "easing": "linear",
+            "posKey": false,
+            "q": [0,-0.6766,0,0.7364]
+          },
+          {
+            "t": 1,
+            "rot": [0,-1.4862,0],
+            "pos": [0,0,0],
+            "q": [0,-0.6766,0,0.7364],
+            "easing": "linear",
+            "posKey": false
+          }
+        ],
+        "arm_L": [
+          {
+            "t": 0,
+            "rot": [0.2007,0.0315,0.3099],
+            "pos": [0,0,0],
+            "q": [0.10141,0,0.15511,0.98268],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 0.286,
+            "rot": [0.255,0.0405,0.3224],
+            "pos": [0,0,0],
+            "q": [0.12869,-0.00057,0.16172,0.97841],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 0.514,
+            "rot": [0.2018,0.0319,0.3102],
+            "pos": [0,0,0],
+            "q": [0.10198,0.00011,0.15527,0.9826],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 1,
+            "rot": [0.2007,0.0315,0.3099],
+            "pos": [0,0,0],
+            "q": [0.10141,0,0.15511,0.98268],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          }
+        ],
+        "forearm_L": [
+          {
+            "t": 0,
+            "rot": [0,-0.5028,0],
+            "pos": [0,0,0],
+            "q": [0,-0.2488,0,0.9686],
+            "easing": "smooth",
+            "posKey": false
+          },
+          {
+            "t": 0.286,
+            "rot": [-0.1923,0.0921,1.8819],
+            "pos": [0,0,0],
+            "q": [-0.01947,0.10451,0.80093,0.58924],
+            "easing": "linear",
+            "posKey": false
+          },
+          {
+            "t": 0.514,
+            "rot": [-0.0885,0.1319,1.8707],
+            "pos": [0,0,0],
+            "q": [0.02679,0.07462,0.80053,0.59402],
+            "easing": "linear",
+            "posKey": false
+          },
+          {
+            "t": 0.57,
+            "pos": [0,0,0],
+            "rot": [-0.0883,0.132,2.2198],
+            "easing": "smooth",
+            "posKey": false,
+            "q": [0.0394,0.0687,0.8915,0.4459]
+          },
+          {
+            "t": 1,
+            "rot": [-0.0864,0.1327,1.8704],
+            "pos": [0,0,0],
+            "q": [0.02774,0.074,0.8005,0.5941],
+            "easing": "linear",
+            "posKey": false
+          }
+        ],
+        "leg_R": [
+          {
+            "t": 0,
+            "rot": [-0.1238,-0.0213,0.3409],
+            "pos": [0,0,0],
+            "q": [-0.06274,0,0.16993,0.98346],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 1,
+            "rot": [-0.1238,-0.0213,0.3409],
+            "pos": [0,0,0],
+            "q": [-0.06274,0,0.16993,0.98346],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          }
+        ],
+        "shin_R": [
+          {
+            "t": 0,
+            "rot": [0.1917,-0.0174,-0.4781],
+            "pos": [0,0,0],
+            "q": [0.09502,0.01426,-0.23647,0.96688],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 0.286,
+            "rot": [0.1995,-0.0199,-0.5065],
+            "pos": [0,0,0],
+            "q": [0.09886,0.01536,-0.25023,0.963],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 1,
+            "rot": [0.1917,-0.0174,-0.4781],
+            "pos": [0,0,0],
+            "q": [0.09502,0.01426,-0.23647,0.96688],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          }
+        ],
+        "foot_L": [
+          {
+            "t": 0,
+            "rot": [0,0,0],
+            "pos": [0,0,0],
+            "q": [0,0,0,1],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 1,
+            "rot": [0,0,0],
+            "pos": [0,0,0],
+            "q": [0,0,0,1],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          }
+        ],
+        "leg_L": [
+          {
+            "t": 0,
+            "rot": [0.2466,0.0138,0.1111],
+            "pos": [0,0,0],
+            "q": [0.12315,0,0.05597,0.99081],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 1,
+            "rot": [0.2466,0.0138,0.1111],
+            "pos": [0,0,0],
+            "q": [0.12315,0.00001,0.05597,0.99081],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          }
+        ],
+        "shin_L": [
+          {
+            "t": 0,
+            "rot": [0,0,0],
+            "pos": [0,0,0],
+            "q": [0,0,0,1],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 0.286,
+            "rot": [-0.0254,-0.0004,-0.0503],
+            "pos": [0,0,0],
+            "q": [-0.01269,-0.00053,-0.02512,0.9996],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 0.514,
+            "rot": [-0.0005,-0.0001,-0.001],
+            "pos": [0,0,0],
+            "q": [-0.00025,-0.00007,-0.0005,1],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          },
+          {
+            "t": 1,
+            "rot": [0,0,0],
+            "pos": [0,0,0],
+            "q": [0,0,0,1],
+            "easing": "linear",
+            "rotKey": true,
+            "posKey": false
+          }
+        ],
+        "weapon_socket_R": [
+          {
+            "t": 0,
+            "pos": [0,0,0],
+            "rot": [0,0,0],
+            "easing": "smooth",
+            "posKey": false
+          },
+          {
+            "t": 0.57,
+            "pos": [0,0,0],
+            "rot": [0,0,0.192],
+            "easing": "smooth",
+            "posKey": false,
+            "q": [0,0,0.0959,0.9954]
+          },
+          {
+            "t": 1,
+            "pos": [0,0,0],
+            "rot": [0,0,0],
+            "easing": "smooth",
+            "posKey": false
+          }
+        ],
+        "bowstring_mid": [
+          {
+            "t": 0,
+            "pos": [0,0,0],
+            "rot": [0,0,0],
+            "easing": "smooth",
+            "rotKey": false
+          },
+          {
+            "t": 0.57,
+            "pos": [-0.316,0.1047,-0.3247],
+            "rot": [0,0,0],
+            "easing": "smooth",
+            "rotKey": false
+          },
+          {
+            "t": 1,
+            "pos": [0,0,0],
+            "rot": [0,0,0],
+            "easing": "smooth",
+            "rotKey": false
+          }
+        ],
+        "Spine1": [
+          {
+            "t": 0,
+            "pos": [0,0,0],
+            "rot": [0,-0.5028,0],
+            "easing": "smooth",
+            "posKey": false,
+            "q": [0,-0.2488,0,0.9686]
+          },
+          {
+            "t": 1,
+            "pos": [0,0,0],
+            "rot": [0,-0.5028,0],
+            "easing": "smooth",
+            "posKey": false,
+            "q": [0,-0.2488,0,0.9686]
+          }
+        ]
+      },
+      "events": [
+        {
+          "time": 1.63,
+          "type": "release"
+        }
+      ]
     }
   },
   "procedural": {

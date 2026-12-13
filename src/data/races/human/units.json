@@ -2563,7 +2563,7 @@
         },
         "torso": {
           "prefab": "human_plate_cuirass",
-          "gripOffset": [0,0,0],
+          "gripOffset": [0,-0.0001,0],
           "gripRotation": [0,0,0]
         },
         "arm_R": {
@@ -13899,13 +13899,13 @@
       "selectionRingRadius": 0.76,
       "bannerStyle": "royal_standard",
       "locomotionAnim": "walk",
-      "combatAnim": "shoot_bow",
+      "combatAnim": "new_unit__8_human_shoot_bow",
       "equipment": {
-        "weapon_socket_L": {
+        "weapon_socket_R": {
           "prefab": "bow",
           "weaponType": "ranged",
-          "gripOffset": [0,0.0726,-0.1077],
-          "gripRotation": [1.4437,0,0]
+          "gripOffset": [0.0767,0.0679,0.015],
+          "gripRotation": [-0.0089,1.317,1.5968]
         },
         "quiver_back": {
           "prefab": "quiver",
@@ -14115,7 +14115,7 @@
                                         },
                                         "weapon_socket_R": {
                                           "pos": [-0.0045,0.0081,-0.1002],
-                                          "rot": [-2.47,0.9488,-2.2424]
+                                          "rot": [-2.47,0.9488,-2.2303]
                                         }
                                       }
                                     }
@@ -14312,7 +14312,7 @@
       "skins": {
         "human": {
           "locomotionAnim": "new_unit__8_human_walk",
-          "combatAnim": "shoot_bow"
+          "combatAnim": "new_unit__8_human_shoot_bow"
         }
       },
       "_gearConfiguredInLab": true,

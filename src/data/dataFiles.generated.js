@@ -26,27 +26,32 @@ import f23 from './races/katiler/animations.json';
 import f24 from './races/katiler/buildings.json';
 import f25 from './races/katiler/gear.json';
 import f26 from './races/katiler/units.json';
-import f27 from './races/nefrolai.json';
-import f28 from './races/nefrolai/animations.json';
-import f29 from './races/nefrolai/buildings.json';
-import f30 from './races/nefrolai/gear.json';
-import f31 from './races/nefrolai/units.json';
-import f32 from './races/takdik.json';
-import f33 from './races/takdik/animations.json';
-import f34 from './races/takdik/buildings.json';
-import f35 from './races/takdik/gear.json';
-import f36 from './races/takdik/units.json';
-import f37 from './shared/animations.json';
-import f38 from './shared/buildingVisuals.json';
-import f39 from './shared/buildings.json';
-import f40 from './shared/engineConfig.json';
-import f41 from './shared/gear.json';
-import f42 from './shared/heroesMeta.json';
-import f43 from './shared/linearStructures.json';
-import f44 from './shared/order.json';
-import f45 from './shared/unitStatsMeta.json';
-import f46 from './shared/unitsMeta.json';
-import f47 from './shared/weaponTypes.json';
+import f27 from './races/mirukenkay.json';
+import f28 from './races/mirukenkay/animations.json';
+import f29 from './races/mirukenkay/buildings.json';
+import f30 from './races/mirukenkay/gear.json';
+import f31 from './races/mirukenkay/units.json';
+import f32 from './races/nefrolai.json';
+import f33 from './races/nefrolai/animations.json';
+import f34 from './races/nefrolai/buildings.json';
+import f35 from './races/nefrolai/gear.json';
+import f36 from './races/nefrolai/units.json';
+import f37 from './races/takdik.json';
+import f38 from './races/takdik/animations.json';
+import f39 from './races/takdik/buildings.json';
+import f40 from './races/takdik/gear.json';
+import f41 from './races/takdik/units.json';
+import f42 from './shared/animations.json';
+import f43 from './shared/buildingVisuals.json';
+import f44 from './shared/buildings.json';
+import f45 from './shared/engineConfig.json';
+import f46 from './shared/gear.json';
+import f47 from './shared/heroesMeta.json';
+import f48 from './shared/linearStructures.json';
+import f49 from './shared/order.json';
+import f50 from './shared/unitStatsMeta.json';
+import f51 from './shared/unitsMeta.json';
+import f52 from './shared/weaponTypes.json';
 
 export const DATA_FILES = {
   'bases/3d_man_model.json': f0,
@@ -76,25 +81,30 @@ export const DATA_FILES = {
   'races/katiler/buildings.json': f24,
   'races/katiler/gear.json': f25,
   'races/katiler/units.json': f26,
-  'races/nefrolai.json': f27,
-  'races/nefrolai/animations.json': f28,
-  'races/nefrolai/buildings.json': f29,
-  'races/nefrolai/gear.json': f30,
-  'races/nefrolai/units.json': f31,
-  'races/takdik.json': f32,
-  'races/takdik/animations.json': f33,
-  'races/takdik/buildings.json': f34,
-  'races/takdik/gear.json': f35,
-  'races/takdik/units.json': f36,
-  'shared/animations.json': f37,
-  'shared/buildingVisuals.json': f38,
-  'shared/buildings.json': f39,
-  'shared/engineConfig.json': f40,
-  'shared/gear.json': f41,
-  'shared/heroesMeta.json': f42,
-  'shared/linearStructures.json': f43,
-  'shared/order.json': f44,
-  'shared/unitStatsMeta.json': f45,
-  'shared/unitsMeta.json': f46,
-  'shared/weaponTypes.json': f47,
+  'races/mirukenkay.json': f27,
+  'races/mirukenkay/animations.json': f28,
+  'races/mirukenkay/buildings.json': f29,
+  'races/mirukenkay/gear.json': f30,
+  'races/mirukenkay/units.json': f31,
+  'races/nefrolai.json': f32,
+  'races/nefrolai/animations.json': f33,
+  'races/nefrolai/buildings.json': f34,
+  'races/nefrolai/gear.json': f35,
+  'races/nefrolai/units.json': f36,
+  'races/takdik.json': f37,
+  'races/takdik/animations.json': f38,
+  'races/takdik/buildings.json': f39,
+  'races/takdik/gear.json': f40,
+  'races/takdik/units.json': f41,
+  'shared/animations.json': f42,
+  'shared/buildingVisuals.json': f43,
+  'shared/buildings.json': f44,
+  'shared/engineConfig.json': f45,
+  'shared/gear.json': f46,
+  'shared/heroesMeta.json': f47,
+  'shared/linearStructures.json': f48,
+  'shared/order.json': f49,
+  'shared/unitStatsMeta.json': f50,
+  'shared/unitsMeta.json': f51,
+  'shared/weaponTypes.json': f52,
 };

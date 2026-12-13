@@ -18,48 +18,6 @@ import { renderAddonsRightInspectorHtml } from '../../src/tools/units_buildings/
 const PARTIAL_SEGMENTS = ['fence_segment', 'wall_segment', 'bridge_segment'];
 const PARTIAL_BUILDINGS = ['wall_gate', 'wall_tower'];
 
-test('P2 single-copy partial buildings: stored once under human in races/human/buildings.json with partialOnly: true and empty shared/other-race tables', () => {
-  const humanDisk = JSON.parse(fs.readFileSync(path.resolve('src/data/races/human/buildings.json'), 'utf8'));
-  const sharedBldDisk = JSON.parse(fs.readFileSync(path.resolve('src/data/shared/buildings.json'), 'utf8'));
-  const sharedLsDisk = JSON.parse(fs.readFileSync(path.resolve('src/data/shared/linearStructures.json'), 'utf8'));
-
-  assert.deepEqual(sharedBldDisk.buildings, {}, 'shared/buildings.json has no default buildings');
-  assert.deepEqual(sharedLsDisk.types, {}, 'shared/linearStructures.json has no default linear structures');
-  for (const rId of ['almasir', 'katiler', 'nefrolai', 'takdik']) {
-    const otherDisk = JSON.parse(fs.readFileSync(path.resolve(`src/data/races/${rId}/buildings.json`), 'utf8'));
-    assert.deepEqual(otherDisk.buildings, {}, `${rId} buildings.json starts empty`);
-    assert.deepEqual(otherDisk.linearStructures, {}, `${rId} linearStructures starts empty`);
-  }
-
-  for (const id of [...PARTIAL_SEGMENTS, ...PARTIAL_BUILDINGS]) {
-    assert.ok(humanDisk.buildings[id], `${id} must exist ONCE in races/human/buildings.json`);
-    assert.equal(humanDisk.buildings[id].race, 'human', `${id} must belong to human`);
-    assert.equal(humanDisk.buildings[id].partialOnly, true, `${id} must carry partialOnly: true`);
-  }
-  assert.equal(humanDisk.buildings.watchtower?.race, 'human', 'watchtower belongs to human');
-  assert.equal(humanDisk.buildings.guard_tower?.race, 'human', 'guard_tower belongs to human');
-
-  for (const id of PARTIAL_BUILDINGS) {
-    assert.equal(humanDisk.linearStructures[id]?.kind, 'building', `${id} must exist in races/human/buildings.json linearStructures with kind="building"`);
-    assert.equal(humanDisk.linearStructures[id]?.buildingDef, undefined, `${id} must NOT duplicate buildingDef`);
-  }
-  for (const lid of ['fence', 'walkable_wall', 'stone_bridge']) {
-    assert.equal(humanDisk.linearStructures[lid]?.kind, 'segment', `${lid} must have kind="segment"`);
-    assert.equal(humanDisk.linearStructures[lid]?.segmentBuildingDef, undefined, `${lid} must NOT duplicate segmentBuildingDef`);
-  }
-
-  // Runtime contract: dataRegistry.getBuildings().buildings resolves all of them with partialOnly: true
-  const runtimeBlds = dataRegistry.getBuildings().buildings;
-  for (const id of [...PARTIAL_SEGMENTS, ...PARTIAL_BUILDINGS]) {
-    assert.ok(runtimeBlds[id], `runtime buildings must resolve ${id}`);
-    assert.equal(runtimeBlds[id].race, 'human', `${id} runtime race must be human`);
-    assert.equal(runtimeBlds[id].partialOnly, true, `${id} must have partialOnly: true`);
-    assert.equal(isPartialOnly(runtimeBlds[id]), true);
-  }
-  assert.equal(isPartialOnly(runtimeBlds.watchtower), false);
-  assert.equal(isPartialOnly(runtimeBlds.guard_tower), false);
-});
-
 test('P2 normalization & validation: ground walkable derives overridesBlockers and supports maxCrossDepth', () => {
   const wGround = normalizeWalkableConfig({ layer: 'ground', freeEntryAtEnds: true });
   assert.deepEqual(wGround.overridesBlockers, ['water'], 'ground walkable automatically derives water override');

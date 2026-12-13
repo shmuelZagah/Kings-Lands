@@ -14,12 +14,11 @@ import { dataRegistry, LEGACY_DRAFT_STORAGE_KEY, LEGACY_STORAGE_KEYS } from '../
 
 const reset = () => { globalThis.localStorage.clear(); dataRegistry.resetToDefaults(); };
 
-test('races: identity, units, bases, gear and heroes per race; mirukenkay is a base unit only', () => {
+test('races: identity, units, bases, gear and heroes per race', () => {
   reset();
   const ids = dataRegistry.getRaceCards().map((r) => r.id);
-  assert.deepEqual(ids.sort(), ['almasir', 'human', 'katiler', 'nefrolai', 'takdik']);
-  assert.ok(!ids.includes('mirukenkay'));
-  assert.ok(dataRegistry.getRaceCards({ includeBaseOnly: true }).some((r) => r.id === 'mirukenkay' && r.baseOnly));
+  assert.deepEqual(ids.sort(), ['almasir', 'human', 'katiler', 'mirukenkay', 'nefrolai', 'takdik']);
+  assert.ok(dataRegistry.getRaceCard('mirukenkay').bases.includes('mirukenkay_base'));
   const human = dataRegistry.getRaceCard('human');
   assert.ok(human.bases.includes('human_base_1') && human.units.includes('swordsman'));
   assert.ok(Object.keys(dataRegistry.getUnitsForRace('human').stats).includes('swordsman'));
@@ -33,7 +32,7 @@ test('races: identity, units, bases, gear and heroes per race; mirukenkay is a b
 
 test('per-race buildings manifests are registered and legacy draft keys are cleaned up without overriding shipped data', () => {
   reset();
-  for (const rId of ['almasir', 'human', 'katiler', 'nefrolai', 'takdik']) {
+  for (const rId of ['almasir', 'human', 'katiler', 'mirukenkay', 'nefrolai', 'takdik']) {
     assert.equal(dataRegistry.getRaceCard(rId)?.files?.buildings, `races/${rId}/buildings.json`, `${rId} manifest links buildings file`);
   }
 

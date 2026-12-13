@@ -19,7 +19,8 @@
 import { projectPartialBuildingsIntoBuildingsMap } from './linearStructureRules.js';
 
 /** Races whose data is stored with the bases / shared gear instead of as a race: they are base units only. */
-export const BASE_ONLY_RACE_IDS = Object.freeze(['mirukenkay']);
+/** Ids that are base characters only, never races (none right now: Mirukenkay is a full race). */
+export const BASE_ONLY_RACE_IDS = Object.freeze([]);
 
 export const SHARED_FILES = Object.freeze({
   engine: 'shared/engineConfig.json',

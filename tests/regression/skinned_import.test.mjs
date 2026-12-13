@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../../src/data/dataRegistry.js'; // load the registry first: labSync and dataRegistry import each other
 import { inspectGlbScene, buildSkinnedUnitFromScene } from '../../src/tools/import/glbToSkinnedUnit.js';
 import { buildKeyframeClipsFromGlb, guessAnimationSlot } from '../../src/tools/import/glbAnimations.js';
 import { ensureUnitStatsForVisualUnit } from '../../src/tools/labSync.js';

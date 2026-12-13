@@ -22,7 +22,7 @@ src/data/
 ```
 
 Rules
-* `mirukenkay` is a **base unit only**. Its bases are in `bases/`, its gear in `shared/gear.json`, it is never in `getRaceCards()`.
+* `mirukenkay` is a normal race (card `races/mirukenkay.json`, its gear in `races/mirukenkay/gear.json`); its bases are in `bases/`. `BASE_ONLY_RACE_IDS` (dataLayout.js) lists ids that are bases only, never races; it is empty now.
 * Buildings & partial buildings live either in `races/<race>/buildings.json` (`race: "<race>"`) or in `shared/buildings.json` (`race` unset or `"shared"`); `shared/buildings.json` also holds economy, categories, upgrades, and buildTraits. Partial building definitions live once in `buildings.buildings` flagged `partialOnly: true` and are referenced by id from `linearStructures.types`.
 * **Files are the single source of truth**: in Vite dev mode, `dataRegistry.js` writes changed sections directly to disk via `POST /__kings_lands/data` (no persistent browser override draft layer).
 * Never mutate big mesh arrays in place (see `dataRegistry.js`).

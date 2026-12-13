@@ -381,7 +381,10 @@
     "male_character_3d_model_human_walk",
     "male_character_3d_model_2_human_walk",
     "male_character_3d_model_human_victory_cheer",
-    "male_character_3d_model_2_human_victory_cheer"
+    "male_character_3d_model_2_human_victory_cheer",
+    "new_unit__9_human_attack_slash",
+    "new_unit__9_human_walk",
+    "new_unit__8_human_shoot_bow"
   ],
   "unitsVisuals.procedural": [
     "idle",
@@ -483,7 +486,17 @@
     "building_damage_stage_1",
     "building_damage_stage_2",
     "building_collapse_destroy",
-    "building_victory_cheer"
+    "building_victory_cheer",
+    "build_construct",
+    "idle",
+    "recruit_spawn",
+    "damage_stage_1",
+    "damage_stage_2",
+    "collapse_destroy",
+    "victory_cheer",
+    "archery_range_human_idle"
   ],
-  "buildingVisuals.procedural": []
+  "buildingVisuals.procedural": [
+    "idle"
+  ]
 }

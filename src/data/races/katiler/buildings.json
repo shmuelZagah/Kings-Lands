@@ -49,7 +49,8 @@
       "dropoffEntry": {
         "enter": false,
         "maxCompaniesInside": 2
-      }
+      },
+      "parts": []
     },
     "new_building_2": {
       "id": "new_building_2",
@@ -84,7 +85,8 @@
       "dropoffEntry": {
         "enter": false,
         "maxCompaniesInside": 2
-      }
+      },
+      "parts": []
     }
   },
   "linearStructures": {},

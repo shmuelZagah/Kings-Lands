@@ -58,12 +58,12 @@ test('the generated index (what Vite/node load) contains exactly the files on di
   assert.deepEqual(Object.keys(DATA_FILES).sort(), Object.keys(readDisk()).sort(), 'run: node scripts/data/build.mjs index');
 });
 
-test('layout rules: every race has an identity card that only references ids that exist; mirukenkay is a base, never a race', () => {
+test('layout rules: every race has an identity card that only references ids that exist; every race has its card', () => {
   const files = readDisk();
   const b = assembleBundle(files);
   const cards = Object.keys(files).filter((p) => /^races\/[^/]+\.json$/.test(p)).map((p) => files[p]);
   assert.ok(cards.length >= 5);
-  assert.ok(!cards.some((c) => c.id === 'mirukenkay'), 'mirukenkay must not be a race');
+  assert.ok(cards.some((c) => c.id === 'mirukenkay'), 'mirukenkay is a race with its own card');
   assert.ok(files['bases/mirukenkay_base_2.json'], 'mirukenkay bases are stored in bases/');
   for (const c of cards) {
     for (const id of c.bases) assert.ok(b.unitsVisuals.units[id], `${c.id}: base ${id}`);

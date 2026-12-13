@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import '../../src/data/dataRegistry.js'; // load the registry first: labSync and dataRegistry import each other
 
 if (typeof globalThis.localStorage === 'undefined') {
   const store = new Map();
