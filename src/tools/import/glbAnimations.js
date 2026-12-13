@@ -152,7 +152,7 @@ function collectJointNamesRecursive(tree, out = []) {
 /**
  * Build nodeIndex -> targetBone mapping from an animation GLB scene onto a target unit definition.
  */
-function buildTargetBoneMatcher(animScene, unitDef) {
+function buildTargetBoneMatcher(animScene, unitDef, rotateYDeg = 0) {
   const targetBones = new Map(); // normalizedName -> { name, worldPosX, scaleToMeters, worldPreQuat }
   const isSkinned = unitDef?.type === 'skinned_3d' && Array.isArray(unitDef?.skeleton?.bones);
 
@@ -197,11 +197,17 @@ function buildTargetBoneMatcher(animScene, unitDef) {
     if (!cls.part) return null;
     const raw = String(node.name).toLowerCase();
     let side = '';
-    if (/(?:^|[^a-z])(left|lf|l)(?:$|[^a-z0-9])|_l$|\.l$/i.test(raw) || /left/i.test(raw)) side = 'L';
-    else if (/(?:^|[^a-z])(right|rt|r)(?:$|[^a-z0-9])|_r$|\.r$/i.test(raw) || /right/i.test(raw)) side = 'R';
-    if (!side && node.world) {
-      const wx = node.world[12];
+    // The game's side is the POSITION of the limb (+x = "_R", same rule as the model import in glbToSkinnedUnit.js), not the word
+    // "Left"/"Right" in its name: a Mixamo rig faces +z, so its "LeftArm" sits at +x and the model import names it arm_R.
+    // Choosing by name here swapped the arms and legs of every clip that was matched through this fallback.
+    if (node.world) {
+      const yRad = ((rotateYDeg || 0) * Math.PI) / 180;
+      const wx = node.world[12] * Math.cos(yRad) + node.world[14] * Math.sin(yRad);
       if (Math.abs(wx) > 1e-4) side = wx > 0 ? 'R' : 'L';
+    }
+    if (!side) {
+      if (/(?:^|[^a-z])(left|lf|l)(?:$|[^a-z0-9])|_l$|\.l$/i.test(raw) || /left/i.test(raw)) side = 'L';
+      else if (/(?:^|[^a-z])(right|rt|r)(?:$|[^a-z0-9])|_r$|\.r$/i.test(raw) || /right/i.test(raw)) side = 'R';
     }
     const isLimb = ['arm', 'forearm', 'hand', 'leg', 'shin', 'foot'].includes(cls.part);
     const canonName = isLimb && side ? `${cls.part}_${side}` : cls.part;
@@ -431,7 +437,7 @@ const r5 = (v) => Math.round(v * 1e5) / 1e5 + 0;
 export function buildKeyframeClipsFromGlb(animScene, mappings, unitDef, opts = {}) {
   const clips = {};
   const anims = animScene?.animations || [];
-  const matcher = buildTargetBoneMatcher(animScene, unitDef);
+  const matcher = buildTargetBoneMatcher(animScene, unitDef, opts.rotateYDeg || 0);
   const maxKeys = Math.max(8, opts.maxKeysPerTrack ?? 36);
   const clipKeyFn = opts.clipKeyFn || ((slot) => slot);
   const isSkinnedTarget = unitDef?.type === 'skinned_3d' && Array.isArray(unitDef?.skeleton?.bones);

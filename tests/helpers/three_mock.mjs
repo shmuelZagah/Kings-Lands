@@ -10,6 +10,14 @@ export class Vector3 {
   setScalar(s) { this.x = s; this.y = s; this.z = s; return this; }
   copy(v) { this.x = v.x; this.y = v.y; this.z = v.z; return this; }
   clone() { return new Vector3(this.x, this.y, this.z); }
+  applyQuaternion(q) {
+    const { x, y, z } = this, qx = q.x, qy = q.y, qz = q.z, qw = q.w;
+    const ix = qw * x + qy * z - qz * y, iy = qw * y + qz * x - qx * z, iz = qw * z + qx * y - qy * x, iw = -qx * x - qy * y - qz * z;
+    this.x = ix * qw + iw * -qx + iy * -qz - iz * -qy;
+    this.y = iy * qw + iw * -qy + iz * -qx - ix * -qz;
+    this.z = iz * qw + iw * -qz + ix * -qy - iy * -qx;
+    return this;
+  }
   add(v) { this.x += v.x; this.y += v.y; this.z += v.z; return this; }
   sub(v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; }
   subVectors(a, b) { this.x = a.x - b.x; this.y = a.y - b.y; this.z = a.z - b.z; return this; }
@@ -89,6 +97,18 @@ export class Quaternion {
   }
   setFromUnitVectors() { return this; }
   copy(q) { this._x = q.x; this._y = q.y; this._z = q.z; this._w = q.w; this._onChange?.(); return this; }
+  clone() { return new Quaternion(this._x, this._y, this._z, this._w); }
+  invert() { this._x = -this._x; this._y = -this._y; this._z = -this._z; this._onChange?.(); return this; }   // unit quaternions
+  multiply(b) {
+    const { _x: ax, _y: ay, _z: az, _w: aw } = this;
+    const bx = b.x, by = b.y, bz = b.z, bw = b.w;
+    this._x = ax * bw + aw * bx + ay * bz - az * by;
+    this._y = ay * bw + aw * by + az * bx - ax * bz;
+    this._z = az * bw + aw * bz + ax * by - ay * bx;
+    this._w = aw * bw - ax * bx - ay * by - az * bz;
+    this._onChange?.();
+    return this;
+  }
 }
 export class Matrix4 {
   constructor() { this.elements = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]; }
@@ -252,6 +272,11 @@ export class Object3D {
   traverse(fn) { fn(this); for (const c of this.children) c.traverse(fn); }
   worldToLocal(v) { return v; }
   getWorldPosition(v) { return v.copy(this.position); }
+  getWorldQuaternion(q) {
+    q.copy(this.quaternion);
+    for (let p = this.parent; p; p = p.parent) q.copy(p.quaternion.clone().multiply(q));
+    return q;
+  }
   getObjectByName(n) {
     if (this.name === n) return this;
     for (const c of this.children) { const f = c.getObjectByName(n); if (f) return f; }

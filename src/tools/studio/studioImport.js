@@ -13,7 +13,7 @@ import { buildBuildingsStudioViewData } from '../units_buildings/buildingStudioA
 import { dataRegistry } from '../../data/dataRegistry.js';
 import { removeUnitAcrossLabs } from '../labSync.js';
 import { IMPORTABLE_CLIP_SLOTS, guessAnimationSlot } from '../import/glbAnimations.js';
-import { attachSkinnedBases } from '../../data/skinnedBase.js';
+import { attachSkinnedBases, setSkinnedBase, clearSkinnedBase } from '../../data/skinnedBase.js';
 import { clipNameFor } from './clipResolver.js';
 import { BUILTIN_SLOT_PAD_SKINS } from '../../data/slotRules.js';
 import { hasBuiltinBuildingArchitecture } from '../../render/buildingArchitectures.js';
@@ -486,6 +486,7 @@ export const studioImportMethods = {
       animConv = null;
     }
     const data = this.unitsData;
+    const prevUnitId = this.currentUnitId;   // the unit being edited when the import started
     const id = this._uniqueId(slug(name), data.units);
     const useSkinned = Boolean(skinnedConv?.buildSkinnedUnitFromScene) && st.rigMode === 'skinned' && (st.inspect?.hasSkin || (scene.skins && scene.skins.length > 0));
     const budgets = [budget, Math.round(budget * 0.3), Math.round(budget * 0.08)];
@@ -531,17 +532,66 @@ export const studioImportMethods = {
     }
     this.currentUnitId = id;
     this._rebindData();
+    // Importing from inside a unit: the new model becomes THAT unit's Base Character right away (no trip to the Units Lab).
+    const prevUnit = prevUnitId && prevUnitId !== id ? this.unitsData.units?.[prevUnitId] : null;
+    const assignToPrev = Boolean(
+      this.entityCategory === 'units' && this.ubStateManager?.unitStatsData?.units?.[prevUnitId] &&
+      prevUnit && !prevUnit.isBaseTemplate && !prevUnit.isBuildingEntity && !prevUnit.isHero
+    );
+    let assignedTo = null;
+    if (assignToPrev) {
+      this.currentUnitId = prevUnitId;
+      if (this._applyBaseCharacter(prevUnitId, id)) assignedTo = prevUnitId;
+      else this.currentUnitId = id;
+    }
     this._refreshBaseCharControl?.();
-    const sel = this.rootContainer.querySelector('#st-unit-select'); if (sel) sel.value = id;
+    const sel = this.rootContainer.querySelector('#st-unit-select'); if (sel) sel.value = this.currentUnitId;
     if (firstSlot && this.timelineEditor) {
       this.timelineEditor.showBase(firstSlot, 'unit');
     }
     const animMsg = importedClips.length ? ` · ${importedClips.length} anim(s)` : '';
     this._toast(
-      `New ${useSkinned ? 'skinned ' : ''}base "${name}": ${report.originalTris.toLocaleString()} → ${report.lodTris.map((n) => n.toLocaleString()).join(' / ')} triangles, rig: ${report.rigMode}${animMsg}.` +
+      `New ${useSkinned ? 'skinned ' : ''}base "${name}"${assignedTo ? ` set as the base of "${assignedTo}"` : ''}: ${report.originalTris.toLocaleString()} → ${report.lodTris.map((n) => n.toLocaleString()).join(' / ')} triangles, rig: ${report.rigMode}${animMsg}.` +
       (report.warnings?.length ? ` ⚠ ${report.warnings[report.warnings.length - 1]}` : ''),
       10000
     );
+  },
+
+  /** Make `wanted` the Base Character of the unit `unitId` (same path for the Base Character dropdown and for a fresh import). */
+  _applyBaseCharacter(unitId, wanted) {
+    this._beginEdit('rebase');
+    this.ubStateManager.unitsVisualsData = this.unitStateManager.data;
+    const res = this.ubStateManager.rebaseUnit(unitId, wanted);
+    if (!res.ok) {
+      this._toast(res.reason || 'Could not switch base character');
+      this._refreshBaseCharControl();
+      return false;
+    }
+    const uVis = this.ubStateManager.unitsVisualsData?.units?.[unitId];
+    const newBaseVis = this.ubStateManager._baseVisual?.(wanted) || this.ubStateManager.unitsVisualsData?.units?.[wanted];
+    if (uVis && newBaseVis) {
+      if (newBaseVis.type === 'skinned_3d' && newBaseVis.skeleton && newBaseVis.skinnedMesh) {
+        // reference the base's skeleton/mesh instead of copying them into every unit
+        setSkinnedBase(this.ubStateManager.unitsVisualsData, unitId, wanted);
+        if (newBaseVis.locomotionAnim) uVis.locomotionAnim = newBaseVis.locomotionAnim;
+        for (const [slot, cfg] of Object.entries(uVis.equipment || {})) {
+          if (cfg?.baseDress || /worn_(tunic|trousers|shoes)/.test(cfg?.prefab || '')) {
+            delete uVis.equipment[slot];
+          }
+        }
+      } else if (uVis.type === 'skinned_3d') {
+        clearSkinnedBase(this.ubStateManager.unitsVisualsData, unitId);
+      }
+      this.ubStateManager.saveAll();
+    }
+    this.unitStateManager.data = this.ubStateManager.unitsVisualsData;
+    this.modelFactory.visualsData = this.unitsData;
+    this.unitStateManager.flush?.();
+    this._spawnStudioUnit();
+    this._renderGearPanel();
+    this.timelineEditor?.refreshClipList();
+    this._toast(`Updated base character to ${wanted}`);
+    return true;
   },
 
   _importAnimationsOnly(animConv, scene, rotateYDeg, st) {

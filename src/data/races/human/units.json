@@ -2539,7 +2539,6 @@
     "swordsman": {
       "id": "swordsman",
       "displayName": "Citadel Swordsmen",
-      "type": "procedural_3d",
       "gltfUrl": null,
       "scale": 1.05,
       "selectionRingRadius": 0.76,
@@ -5033,7 +5032,8 @@
           "combatAnim": "swordsman_human_attack_slash"
         }
       },
-      "race": "human"
+      "race": "human",
+      "_gearConfiguredInLab": true
     },
     "spearman": {
       "id": "spearman",
@@ -13888,6 +13888,435 @@
         }
       },
       "race": "human"
+    },
+    "new_unit__8": {
+      "id": "human_base_1",
+      "race": "human",
+      "displayName": "New Unit #8",
+      "type": "skinned_3d",
+      "gltfUrl": null,
+      "scale": 0.8889,
+      "selectionRingRadius": 0.76,
+      "bannerStyle": "royal_standard",
+      "locomotionAnim": "walk",
+      "combatAnim": "shoot_bow",
+      "equipment": {
+        "weapon_socket_L": {
+          "prefab": "bow",
+          "weaponType": "ranged",
+          "gripOffset": [0,0.0726,-0.1077],
+          "gripRotation": [1.4437,0,0]
+        },
+        "quiver_back": {
+          "prefab": "quiver",
+          "gripOffset": [0,0.02,-0.06],
+          "gripRotation": [0,0,0.18],
+          "auto": true
+        }
+      },
+      "hierarchy": {
+        "pelvis": {
+          "pos": [-0.0037,1.0428,-0.0186],
+          "rot": [0,1.5708,0],
+          "children": {
+            "leg_R": {
+              "pos": [-0.0445,-0.0742,0.0816],
+              "rot": [3.0585,-0.0561,0.0516],
+              "children": {
+                "shin_R": {
+                  "pos": [0,0.4326,0],
+                  "rot": [-0.0289,0.0955,-0.0835],
+                  "children": {
+                    "foot_R": {
+                      "pos": [0,0.4412,0],
+                      "rot": [0.9748,-0.447,1.1309],
+                      "children": {
+                        "LeftToeBase": {
+                          "pos": [0,0.1595,0],
+                          "rot": [0.7378,-0.453,0.3786],
+                          "children": {
+                            "LeftToe_End": {
+                              "pos": [0,0.0853,0],
+                              "rot": [0,0,0]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "leg_L": {
+              "pos": [0,-0.0742,-0.0891],
+              "rot": [-3.0382,0.0154,-0.0172],
+              "children": {
+                "shin_L": {
+                  "pos": [0,0.4328,0],
+                  "rot": [-0.0107,0.0767,-0.0844],
+                  "children": {
+                    "foot_L": {
+                      "pos": [0,0.4417,0],
+                      "rot": [0.8435,-0.3277,1.0378],
+                      "children": {
+                        "RightToeBase": {
+                          "pos": [0,0.1616,0],
+                          "rot": [0.6855,-0.3385,0.2651],
+                          "children": {
+                            "RightToe_End": {
+                              "pos": [0,0.087,0],
+                              "rot": [0,0,0]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "torso": {
+              "pos": [0.0074,0.1113,0],
+              "rot": [-0.0035,-0.0587,-0.0589],
+              "children": {
+                "Spine1": {
+                  "pos": [0,0.1264,0],
+                  "rot": [0.0503,0.0092,0.0058],
+                  "children": {
+                    "Spine2": {
+                      "pos": [0,0.1488,0],
+                      "rot": [-0.0153,0.0619,0.0606],
+                      "children": {
+                        "LeftShoulder": {
+                          "pos": [-0.0143,0.1135,0.0553],
+                          "rot": [-1.606,0.0102,2.9131],
+                          "children": {
+                            "arm_R": {
+                              "pos": [0,0.1369,0],
+                              "rot": [0.0258,-0.3549,-0.0749],
+                              "children": {
+                                "forearm_R": {
+                                  "pos": [0,0.2869,0],
+                                  "rot": [-0.0057,-0.3297,-0.1604],
+                                  "children": {
+                                    "hand_R": {
+                                      "pos": [0,0.2242,0],
+                                      "rot": [-0.03,0.198,0.07],
+                                      "children": {
+                                        "LeftHandIndex1": {
+                                          "pos": [0.0272,0.1504,-0.0131],
+                                          "rot": [-0.1765,0.7645,-0.0108],
+                                          "children": {
+                                            "LeftHandIndex2": {
+                                              "pos": [0,0.0325,0],
+                                              "rot": [-0.1413,0.7827,-0.0834],
+                                              "children": {
+                                                "LeftHandIndex3": {
+                                                  "pos": [0,0.0286,0],
+                                                  "rot": [0,0,0],
+                                                  "children": {
+                                                    "LeftHandIndex4": {
+                                                      "pos": [0,0.0278,0],
+                                                      "rot": [0,0,0]
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "LeftHandMiddle1": {
+                                          "pos": [0.0028,0.1515,0.0006],
+                                          "rot": [-0.1027,0.4737,0.0786],
+                                          "children": {
+                                            "LeftHandMiddle2": {
+                                              "pos": [0,0.0367,0],
+                                              "rot": [3.1114,1.4093,2.8263],
+                                              "children": {
+                                                "LeftHandMiddle3": {
+                                                  "pos": [0,0.0334,0],
+                                                  "rot": [0,0,0],
+                                                  "children": {
+                                                    "LeftHandMiddle4": {
+                                                      "pos": [0,0.0334,0],
+                                                      "rot": [0,0,0]
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "LeftHandPinky1": {
+                                          "pos": [-0.0392,0.136,0.0163],
+                                          "rot": [-1.8426,1.2565,1.8006],
+                                          "children": {
+                                            "LeftHandPinky2": {
+                                              "pos": [0,0.0293,0],
+                                              "rot": [0.0706,0.6692,-0.1428],
+                                              "children": {
+                                                "LeftHandPinky3": {
+                                                  "pos": [0,0.0241,0],
+                                                  "rot": [0,0,0],
+                                                  "children": {
+                                                    "LeftHandPinky4": {
+                                                      "pos": [0,0.0244,0],
+                                                      "rot": [0,0,0]
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "LeftHandRing1": {
+                                          "pos": [-0.0188,0.1494,0.0094],
+                                          "rot": [-0.244,0.7821,0.2941],
+                                          "children": {
+                                            "LeftHandRing2": {
+                                              "pos": [0,0.0331,0],
+                                              "rot": [2.4929,1.3487,-2.7678],
+                                              "children": {
+                                                "LeftHandRing3": {
+                                                  "pos": [0,0.0312,0],
+                                                  "rot": [0,0,0],
+                                                  "children": {
+                                                    "LeftHandRing4": {
+                                                      "pos": [0,0.028,0],
+                                                      "rot": [0,0,0]
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "LeftHandThumb1": {
+                                          "pos": [0.0205,0.0523,-0.0223],
+                                          "rot": [-0.0875,0.7975,-0.4952],
+                                          "children": {
+                                            "LeftHandThumb2": {
+                                              "pos": [0,0.0481,0],
+                                              "rot": [-0.136,0.2708,0.0199],
+                                              "children": {
+                                                "LeftHandThumb3": {
+                                                  "pos": [0,0.0392,0],
+                                                  "rot": [0,0,0],
+                                                  "children": {
+                                                    "LeftHandThumb4": {
+                                                      "pos": [0,0.0296,0],
+                                                      "rot": [0,0,0]
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "weapon_socket_R": {
+                                          "pos": [-0.0045,0.0081,-0.1002],
+                                          "rot": [-2.47,0.9488,-2.2424]
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "Neck": {
+                          "pos": [0.0017,0.1706,-0.006],
+                          "rot": [-0.1918,0.2554,0.2966],
+                          "children": {
+                            "head": {
+                              "pos": [0,0.1012,0],
+                              "rot": [0,0,0],
+                              "children": {
+                                "HeadTop_End": {
+                                  "pos": [0,0.2413,0],
+                                  "rot": [0,0,0]
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "RightShoulder": {
+                          "pos": [0.0166,0.1087,-0.0705],
+                          "rot": [-1.606,0.0102,-0.4223],
+                          "children": {
+                            "arm_L": {
+                              "pos": [0,0.1296,0],
+                              "rot": [0.0505,0.0146,0.1483],
+                              "children": {
+                                "forearm_L": {
+                                  "pos": [0,0.2848,0],
+                                  "rot": [0.1034,0.0239,0.1262],
+                                  "children": {
+                                    "hand_L": {
+                                      "pos": [0,0.2251,0],
+                                      "rot": [-0.077,-0.0072,-0.048],
+                                      "children": {
+                                        "RightHandIndex1": {
+                                          "pos": [-0.03,0.1372,0.0009],
+                                          "rot": [-0.1467,-0.0163,0.0833],
+                                          "children": {
+                                            "RightHandIndex2": {
+                                              "pos": [0,0.0335,0],
+                                              "rot": [-0.1953,-0.0079,-0.0141],
+                                              "children": {
+                                                "RightHandIndex3": {
+                                                  "pos": [0,0.0301,0],
+                                                  "rot": [0,0,0],
+                                                  "children": {
+                                                    "RightHandIndex4": {
+                                                      "pos": [0,0.0292,0],
+                                                      "rot": [0,0,0]
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "RightHandMiddle1": {
+                                          "pos": [-0.0036,0.1409,0.0008],
+                                          "rot": [-0.0514,-0.0055,-0.0539],
+                                          "children": {
+                                            "RightHandMiddle2": {
+                                              "pos": [0,0.0377,0],
+                                              "rot": [-0.3727,-0.0364,-0.0486],
+                                              "children": {
+                                                "RightHandMiddle3": {
+                                                  "pos": [0,0.0332,0],
+                                                  "rot": [0,0,0],
+                                                  "children": {
+                                                    "RightHandMiddle4": {
+                                                      "pos": [0,0.0331,0],
+                                                      "rot": [0,0,0]
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "RightHandPinky1": {
+                                          "pos": [0.0391,0.1237,-0.0031],
+                                          "rot": [-0.1562,-0.0026,-0.3124],
+                                          "children": {
+                                            "RightHandPinky2": {
+                                              "pos": [0,0.0304,0],
+                                              "rot": [-0.1024,-0.0292,0.0342],
+                                              "children": {
+                                                "RightHandPinky3": {
+                                                  "pos": [0,0.0252,0],
+                                                  "rot": [0,0,0],
+                                                  "children": {
+                                                    "RightHandPinky4": {
+                                                      "pos": [0,0.0254,0],
+                                                      "rot": [0,0,0]
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "RightHandRing1": {
+                                          "pos": [0.0192,0.1396,0.0011],
+                                          "rot": [-0.1479,-0.0062,-0.2212],
+                                          "children": {
+                                            "RightHandRing2": {
+                                              "pos": [0,0.0339,0],
+                                              "rot": [-0.29,-0.0714,0.0596],
+                                              "children": {
+                                                "RightHandRing3": {
+                                                  "pos": [0,0.0315,0],
+                                                  "rot": [0,0,0],
+                                                  "children": {
+                                                    "RightHandRing4": {
+                                                      "pos": [0,0.0288,0],
+                                                      "rot": [0,0,0]
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "RightHandThumb1": {
+                                          "pos": [-0.0289,0.0457,-0.0117],
+                                          "rot": [-0.221,-0.0597,0.53],
+                                          "children": {
+                                            "RightHandThumb2": {
+                                              "pos": [0,0.0454,0],
+                                              "rot": [-0.1055,0.0267,-0.0597],
+                                              "children": {
+                                                "RightHandThumb3": {
+                                                  "pos": [0,0.0395,0],
+                                                  "rot": [0,0,0],
+                                                  "children": {
+                                                    "RightHandThumb4": {
+                                                      "pos": [0,0.0298,0],
+                                                      "rot": [0,0,0]
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        },
+                                        "weapon_socket_L": {
+                                          "pos": [-0.0436,-0.0155,-0.0894],
+                                          "rot": [1.53,-1.387,0.0408]
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "stow_back": {
+                  "pos": [0.1489,0.3594,-0.0088],
+                  "rot": [0.7863,-1.4877,0.7845]
+                },
+                "cape_back": {
+                  "pos": [0.1172,0.3876,-0.0069],
+                  "rot": [0.7863,-1.4877,0.7845]
+                },
+                "quiver_back": {
+                  "pos": [0.1249,0.2578,-0.0073],
+                  "rot": [0.7863,-1.4877,0.7845]
+                }
+              }
+            },
+            "stow_hip_R": {
+              "pos": [0,-0.02,0.2],
+              "rot": [0,-1.5708,0]
+            },
+            "stow_hip_L": {
+              "pos": [0,-0.02,-0.2],
+              "rot": [0,-1.5708,0]
+            }
+          }
+        }
+      },
+      "colorOverrides": {},
+      "skins": {
+        "human": {
+          "locomotionAnim": "new_unit__8_human_walk",
+          "combatAnim": "shoot_bow"
+        }
+      },
+      "_gearConfiguredInLab": true,
+      "skinnedBase": "male_character_3d_model"
     }
   },
   "stats": {
@@ -14350,6 +14779,73 @@
         "fireAtWill",
         "holdGround"
       ]
+    },
+    "new_unit__8": {
+      "id": "new_unit__8",
+      "unitTypeIndex": 1,
+      "name": "New Unit #8",
+      "baseCharId": "male_character_3d_model",
+      "race": "human",
+      "roleType": "infantry",
+      "mountType": "none",
+      "isMounted": false,
+      "isRanged": true,
+      "isSiege": false,
+      "squadSize": 20,
+      "popCost": 20,
+      "cost": {
+        "coins": 150,
+        "wood": 0,
+        "stone": 0,
+        "iron": 30
+      },
+      "visionRangeMeters": 96,
+      "hp": 135,
+      "mass": 90,
+      "radiusMeters": 0.57,
+      "speedMetersPerSec": 4.2,
+      "runSpeedMultPermille": 1450,
+      "staminaRunDrainPerTick": 2,
+      "meleeDamage": 18,
+      "meleeAttackRangeMeters": 2,
+      "rangedDamage": 9,
+      "attackRangeMeters": 90,
+      "vsBuildingDamage": 10,
+      "vsBuildingPermille": 1100,
+      "armor": 12,
+      "attackRating": 58,
+      "meleeBlockRating": 48,
+      "missileBlockRating": 55,
+      "bracingPermille": 1200,
+      "antiChargePermille": 0,
+      "canCharge": true,
+      "chargeMass": 115,
+      "chargeBonusDamage": 8,
+      "maxAmmo": 30,
+      "accuracy": 75,
+      "scatterRadiusMeters": 0,
+      "canHitFlying": false,
+      "windupTicks": 6,
+      "reloadMinTicks": 14,
+      "reloadMaxTicks": 22,
+      "blacksmithBonuses": {
+        "forged_blades": 20,
+        "heavy_plate": 20,
+        "bodkin_arrows": 0,
+        "barding": 0
+      },
+      "allowedFormations": [
+        "square"
+      ],
+      "loadoutCapabilities": {
+        "main": {
+          "allowedFormations": [
+            "square"
+          ],
+          "allowedModes": []
+        }
+      },
+      "allowedModes": []
     }
   }
 }

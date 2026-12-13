@@ -22,7 +22,6 @@
  *   - walk / run / gallop are procedural (parameters only). idle may be procedural and/or keyframed.
  */
 
-import { setSkinnedBase, clearSkinnedBase } from '../../data/skinnedBase.js';
 import { deleteGlbCategory } from './buildingGlbLibrary.js';
 import { modelProvider } from '../../render/modelProvider.js';
 import * as THREE from 'three';
@@ -492,38 +491,7 @@ export const studioControlsAndLoopMethods = {
     qs('#st-base-char-select')?.addEventListener('change', (e) => {
       const wanted = e.target.value;
       if (!wanted || !this.ubStateManager || this.entityCategory !== 'units') return;
-      this._beginEdit('rebase');
-      this.ubStateManager.unitsVisualsData = this.unitStateManager.data;
-      const res = this.ubStateManager.rebaseUnit(this.currentUnitId, wanted);
-      if (!res.ok) {
-        this._toast(res.reason || 'Could not switch base character');
-        this._refreshBaseCharControl();
-        return;
-      }
-      const uVis = this.ubStateManager.unitsVisualsData?.units?.[this.currentUnitId];
-      const newBaseVis = this.ubStateManager._baseVisual?.(wanted) || this.ubStateManager.unitsVisualsData?.units?.[wanted];
-      if (uVis && newBaseVis) {
-        if (newBaseVis.type === 'skinned_3d' && newBaseVis.skeleton && newBaseVis.skinnedMesh) {
-          // reference the base's skeleton/mesh instead of copying them into every unit
-          setSkinnedBase(this.ubStateManager.unitsVisualsData, this.currentUnitId, wanted);
-          if (newBaseVis.locomotionAnim) uVis.locomotionAnim = newBaseVis.locomotionAnim;
-          for (const [slot, cfg] of Object.entries(uVis.equipment || {})) {
-            if (cfg?.baseDress || /worn_(tunic|trousers|shoes)/.test(cfg?.prefab || '')) {
-              delete uVis.equipment[slot];
-            }
-          }
-        } else if (uVis.type === 'skinned_3d') {
-          clearSkinnedBase(this.ubStateManager.unitsVisualsData, this.currentUnitId);
-        }
-        this.ubStateManager.saveAll();
-      }
-      this.unitStateManager.data = this.ubStateManager.unitsVisualsData;
-      this.modelFactory.visualsData = this.unitsData;
-      this.unitStateManager.flush?.();
-      this._spawnStudioUnit();
-      this._renderGearPanel();
-      this.timelineEditor?.refreshClipList();
-      this._toast(`Updated base character to ${wanted}`);
+      this._applyBaseCharacter(this.currentUnitId, wanted);
     });
     qs('#st-faction-select').addEventListener('change', (e) => {
       this.currentFaction = e.target.value;

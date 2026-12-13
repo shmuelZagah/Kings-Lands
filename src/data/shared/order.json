@@ -28,9 +28,21 @@
     "human_base_1",
     "human_base_2",
     "human_horse",
-    "new_unit__7"
+    "new_unit__7",
+    "new_unit__8",
+    "3d_man_model",
+    "male_character_3d_model"
   ],
   "unitsVisuals.prefabs": [
+    "wizard_staff",
+    "wizard_tome",
+    "wizard_hat",
+    "ravan_prince_sword",
+    "king_engraved_crown",
+    "sisnat_double_axe",
+    "sisnat_chest_armor",
+    "king_sovereign_sword",
+    "sisnat_war_helm",
     "sword",
     "spear",
     "pike",
@@ -362,7 +374,14 @@
     "attack_slash__v2",
     "swordsman_human_attack_slash__v2",
     "ballista_human_walk",
-    "switch_weapon"
+    "switch_weapon",
+    "new_unit__8_human_walk",
+    "new_unit__8_human_worker_chop",
+    "new_unit__8_human_worker_mine",
+    "male_character_3d_model_human_walk",
+    "male_character_3d_model_2_human_walk",
+    "male_character_3d_model_human_victory_cheer",
+    "male_character_3d_model_2_human_victory_cheer"
   ],
   "unitsVisuals.procedural": [
     "idle",
@@ -386,7 +405,8 @@
     "archer",
     "cavalry",
     "ballista",
-    "new_unit__7"
+    "new_unit__7",
+    "new_unit__8"
   ],
   "heroes.top": [
     "version",

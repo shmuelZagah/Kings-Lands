@@ -1,5 +1,810 @@
 {
   "prefabs": {
+    "wizard_staff": {
+      "id": "wizard_staff",
+      "name": "Arcane Crystal Staff",
+      "type": "procedural_3d",
+      "gltfUrl": null,
+      "weaponType": "melee_medium",
+      "slot": "hand",
+      "defaultSocket": "weapon_socket_R",
+      "gripOffset": [0,-0.02,0.03],
+      "gripRotation": [0.18,0,0],
+      "parts": [
+        {
+          "name": "staff_shaft_lower",
+          "shape": "cylinder",
+          "size": [0.024,0.02,1.62,8],
+          "pos": [0,0.12,0],
+          "color": "#5c3a21",
+          "roughness": 0.78,
+          "metalness": 0.1
+        },
+        {
+          "name": "staff_grip_wrap",
+          "shape": "cylinder",
+          "size": [0.028,0.028,0.34,8],
+          "pos": [0,0.02,0],
+          "color": "#1e3a8a",
+          "roughness": 0.65,
+          "metalness": 0.15
+        },
+        {
+          "name": "staff_gold_ring_bot",
+          "shape": "torus",
+          "size": [0.032,0.008,10,6],
+          "pos": [0,-0.68,0],
+          "rot": [1.5708,0,0],
+          "color": "#facc15",
+          "roughness": 0.25,
+          "metalness": 0.88
+        },
+        {
+          "name": "staff_gold_collar",
+          "shape": "cylinder",
+          "size": [0.044,0.026,0.12,8],
+          "pos": [0,0.92,0],
+          "color": "#facc15",
+          "roughness": 0.22,
+          "metalness": 0.9
+        },
+        {
+          "name": "staff_crescent_cradle",
+          "shape": "torus",
+          "size": [0.11,0.018,10,6],
+          "pos": [0,1.07,0],
+          "color": "#facc15",
+          "roughness": 0.22,
+          "metalness": 0.9
+        },
+        {
+          "name": "staff_arcane_orb",
+          "shape": "sphere",
+          "size": [0.082,8,8],
+          "pos": [0,1.08,0],
+          "color": "#38bdf8",
+          "roughness": 0.12,
+          "metalness": 0.35
+        },
+        {
+          "name": "staff_spire_tip",
+          "shape": "cone",
+          "size": [0.028,0.14,6],
+          "pos": [0,1.22,0],
+          "color": "#fde047",
+          "roughness": 0.2,
+          "metalness": 0.9
+        }
+      ]
+    },
+    "wizard_tome": {
+      "id": "wizard_tome",
+      "name": "Grimoire of Stars",
+      "type": "procedural_3d",
+      "gltfUrl": null,
+      "weaponType": "accessories",
+      "slot": "hand",
+      "defaultSocket": "weapon_socket_L",
+      "gripOffset": [-0.03,-0.02,0.05],
+      "gripRotation": [0.45,0.25,-0.2],
+      "parts": [
+        {
+          "name": "tome_cover",
+          "shape": "box",
+          "size": [0.22,0.28,0.06],
+          "pos": [0,0,0],
+          "color": "#1e3a8a",
+          "roughness": 0.55,
+          "metalness": 0.25
+        },
+        {
+          "name": "tome_pages",
+          "shape": "box",
+          "size": [0.19,0.25,0.046],
+          "pos": [0.01,0,0],
+          "color": "#fef3c7",
+          "roughness": 0.85,
+          "metalness": 0.05
+        },
+        {
+          "name": "tome_gold_trim",
+          "shape": "box",
+          "size": [0.09,0.12,0.066],
+          "pos": [0,0,0],
+          "color": "#facc15",
+          "roughness": 0.25,
+          "metalness": 0.9
+        },
+        {
+          "name": "tome_gem",
+          "shape": "sphere",
+          "size": [0.03,6,6],
+          "pos": [0,0,0.035],
+          "color": "#38bdf8",
+          "roughness": 0.15,
+          "metalness": 0.5
+        }
+      ]
+    },
+    "wizard_hat": {
+      "id": "wizard_hat",
+      "name": "Pointed Archmage Hat",
+      "type": "procedural_3d",
+      "gltfUrl": null,
+      "slot": "head",
+      "defaultSocket": "head",
+      "gripOffset": [0,0,0],
+      "gripRotation": [0,0,0],
+      "parts": [
+        {
+          "name": "hat_brim",
+          "shape": "cylinder",
+          "size": [0.33,0.35,0.026,8],
+          "pos": [0,0.34,0],
+          "rot": [-0.08,0,0],
+          "color": "team.primary",
+          "roughness": 0.68,
+          "metalness": 0.12
+        },
+        {
+          "name": "hat_band",
+          "shape": "cylinder",
+          "size": [0.165,0.175,0.055,8],
+          "pos": [0,0.37,0],
+          "rot": [-0.08,0,0],
+          "color": "#facc15",
+          "roughness": 0.28,
+          "metalness": 0.85
+        },
+        {
+          "name": "hat_cone_lower",
+          "shape": "cone",
+          "size": [0.165,0.34,8],
+          "pos": [0,0.54,-0.01],
+          "rot": [-0.14,0,0],
+          "color": "team.primary",
+          "roughness": 0.68,
+          "metalness": 0.12
+        },
+        {
+          "name": "hat_cone_tip",
+          "shape": "cone",
+          "size": [0.085,0.26,8],
+          "pos": [0,0.76,-0.06],
+          "rot": [-0.36,0,0.08],
+          "color": "team.primary",
+          "roughness": 0.68,
+          "metalness": 0.12
+        },
+        {
+          "name": "hat_star_buckle",
+          "shape": "box",
+          "size": [0.06,0.06,0.025],
+          "pos": [0,0.375,0.168],
+          "color": "#fde047",
+          "roughness": 0.2,
+          "metalness": 0.9
+        }
+      ]
+    },
+    "ravan_prince_sword": {
+      "id": "ravan_prince_sword",
+      "name": "Prince Ravan Azure Broadsword",
+      "type": "procedural_3d",
+      "gltfUrl": null,
+      "slot": "hand",
+      "defaultSocket": "weapon_socket_R",
+      "weaponType": "melee_one_hand",
+      "gripOffset": [0,0.02,0.04],
+      "gripRotation": [1.22,0,0],
+      "parts": [
+        {
+          "name": "pommel_gem",
+          "shape": "sphere",
+          "size": [0.052,8,8],
+          "pos": [0,-0.15,0],
+          "color": "#38bdf8",
+          "metalness": 0.85,
+          "roughness": 0.15
+        },
+        {
+          "name": "pommel_ring",
+          "shape": "torus",
+          "size": [0.056,0.014,8,12],
+          "pos": [0,-0.15,0],
+          "color": "#facc15",
+          "metalness": 0.9,
+          "roughness": 0.2
+        },
+        {
+          "name": "grip",
+          "shape": "cylinder",
+          "size": [0.026,0.03,0.22,8],
+          "pos": [0,-0.01,0],
+          "color": "#1e3a8a",
+          "roughness": 0.65
+        },
+        {
+          "name": "crossguard_center",
+          "shape": "box",
+          "size": [0.3,0.046,0.058],
+          "pos": [0,0.12,0],
+          "color": "#facc15",
+          "metalness": 0.9,
+          "roughness": 0.2
+        },
+        {
+          "name": "crossguard_gem",
+          "shape": "sphere",
+          "size": [0.034,8,8],
+          "pos": [0,0.12,0],
+          "color": "#38bdf8",
+          "metalness": 0.8,
+          "roughness": 0.15
+        },
+        {
+          "name": "blade",
+          "shape": "extrude",
+          "points": [
+            [-0.046,0],
+            [0.046,0],
+            [0.034,0.68],
+            [0,0.86],
+            [-0.034,0.68]
+          ],
+          "depth": 0.02,
+          "pos": [0,0.14,-0.01],
+          "color": "#f8fafc",
+          "metalness": 0.92,
+          "roughness": 0.14
+        },
+        {
+          "name": "blade_fuller",
+          "shape": "box",
+          "size": [0.026,0.56,0.024],
+          "pos": [0,0.44,0],
+          "color": "#38bdf8",
+          "metalness": 0.88,
+          "roughness": 0.18
+        }
+      ]
+    },
+    "king_engraved_crown": {
+      "parts": [
+        {
+          "name": "crown_base_ring",
+          "shape": "torus",
+          "size": [0.112,0.022,8,16],
+          "pos": [0,0.285,-0.004],
+          "rot": [1.5708,0,0],
+          "color": "#facc15",
+          "metalness": 0.92,
+          "roughness": 0.18
+        },
+        {
+          "name": "crown_upper_band",
+          "shape": "cylinder",
+          "size": [0.116,0.112,0.058,12],
+          "pos": [0,0.305,-0.004],
+          "color": "#eab308",
+          "metalness": 0.9,
+          "roughness": 0.22
+        },
+        {
+          "name": "crown_engraved_rim",
+          "shape": "torus",
+          "size": [0.117,0.009,6,16],
+          "pos": [0,0.332,-0.004],
+          "rot": [1.5708,0,0],
+          "color": "#fef08a",
+          "metalness": 0.95,
+          "roughness": 0.15
+        },
+        {
+          "name": "crown_engraving_0",
+          "shape": "box",
+          "size": [0.016,0.042,0.014],
+          "pos": [0,0.306,0.11],
+          "rot": [0,0,0],
+          "color": "#fef08a",
+          "metalness": 0.88,
+          "roughness": 0.25
+        },
+        {
+          "name": "crown_crest_point_0",
+          "shape": "cone",
+          "size": [0.022,0.055,4],
+          "pos": [0,0.358,0.11],
+          "color": "#fef08a",
+          "metalness": 0.94,
+          "roughness": 0.15
+        },
+        {
+          "name": "crown_engraving_1",
+          "shape": "box",
+          "size": [0.016,0.042,0.014],
+          "pos": [0.0806,0.306,0.0766],
+          "rot": [0,0.7854,0],
+          "color": "#78350f",
+          "metalness": 0.88,
+          "roughness": 0.25
+        },
+        {
+          "name": "crown_engraving_2",
+          "shape": "box",
+          "size": [0.016,0.042,0.014],
+          "pos": [0.114,0.306,-0.004],
+          "rot": [0,1.5708,0],
+          "color": "#fef08a",
+          "metalness": 0.88,
+          "roughness": 0.25
+        },
+        {
+          "name": "crown_crest_point_2",
+          "shape": "cone",
+          "size": [0.022,0.055,4],
+          "pos": [0.114,0.358,-0.004],
+          "color": "#fef08a",
+          "metalness": 0.94,
+          "roughness": 0.15
+        },
+        {
+          "name": "crown_engraving_3",
+          "shape": "box",
+          "size": [0.016,0.042,0.014],
+          "pos": [0.0806,0.306,-0.0846],
+          "rot": [0,2.3562,0],
+          "color": "#78350f",
+          "metalness": 0.88,
+          "roughness": 0.25
+        },
+        {
+          "name": "crown_engraving_4",
+          "shape": "box",
+          "size": [0.016,0.042,0.014],
+          "pos": [0,0.306,-0.118],
+          "rot": [0,3.1416,0],
+          "color": "#fef08a",
+          "metalness": 0.88,
+          "roughness": 0.25
+        },
+        {
+          "name": "crown_crest_point_4",
+          "shape": "cone",
+          "size": [0.022,0.055,4],
+          "pos": [0,0.358,-0.118],
+          "color": "#fef08a",
+          "metalness": 0.94,
+          "roughness": 0.15
+        },
+        {
+          "name": "crown_engraving_5",
+          "shape": "box",
+          "size": [0.016,0.042,0.014],
+          "pos": [-0.0806,0.306,-0.0846],
+          "rot": [0,3.927,0],
+          "color": "#78350f",
+          "metalness": 0.88,
+          "roughness": 0.25
+        },
+        {
+          "name": "crown_engraving_6",
+          "shape": "box",
+          "size": [0.016,0.042,0.014],
+          "pos": [-0.114,0.306,-0.004],
+          "rot": [0,4.7124,0],
+          "color": "#fef08a",
+          "metalness": 0.88,
+          "roughness": 0.25
+        },
+        {
+          "name": "crown_crest_point_6",
+          "shape": "cone",
+          "size": [0.022,0.055,4],
+          "pos": [-0.114,0.358,-0.004],
+          "color": "#fef08a",
+          "metalness": 0.94,
+          "roughness": 0.15
+        },
+        {
+          "name": "crown_engraving_7",
+          "shape": "box",
+          "size": [0.016,0.042,0.014],
+          "pos": [-0.0806,0.306,0.0766],
+          "rot": [0,5.4978,0],
+          "color": "#78350f",
+          "metalness": 0.88,
+          "roughness": 0.25
+        }
+      ],
+      "id": "king_engraved_crown",
+      "name": "King Engraved Golden Crown",
+      "type": "procedural_3d",
+      "gltfUrl": null,
+      "slot": "head",
+      "defaultSocket": "head",
+      "gripOffset": [0,0,0],
+      "gripRotation": [0,0,0]
+    },
+    "sisnat_double_axe": {
+      "weaponType": "melee_two_hand",
+      "parts": [
+        {
+          "name": "axe_pommel_skull",
+          "shape": "sphere",
+          "size": [0.048,8,8],
+          "pos": [0,-0.32,0],
+          "color": "#b45309",
+          "metalness": 0.8,
+          "roughness": 0.25
+        },
+        {
+          "name": "axe_shaft",
+          "shape": "cylinder",
+          "size": [0.028,0.032,1.18,8],
+          "pos": [0,0.28,0],
+          "color": "#451a03",
+          "roughness": 0.75
+        },
+        {
+          "name": "axe_grip_wrap_1",
+          "shape": "cylinder",
+          "size": [0.035,0.035,0.24,8],
+          "pos": [0,-0.04,0],
+          "color": "#7f1d1d",
+          "roughness": 0.8
+        },
+        {
+          "name": "axe_head_collar",
+          "shape": "box",
+          "size": [0.085,0.22,0.085],
+          "pos": [0,0.68,0],
+          "color": "#334155",
+          "metalness": 0.85,
+          "roughness": 0.3
+        },
+        {
+          "name": "axe_top_spike",
+          "shape": "cone",
+          "size": [0.038,0.22,6],
+          "pos": [0,0.94,0],
+          "color": "#e2e8f0",
+          "metalness": 0.9,
+          "roughness": 0.18
+        },
+        {
+          "name": "axe_blade_L",
+          "shape": "extrude",
+          "noBevel": false,
+          "depth": 0.024,
+          "points": [
+            [-0.03,0.56],
+            [-0.28,0.44],
+            [-0.36,0.68],
+            [-0.28,0.92],
+            [-0.03,0.8]
+          ],
+          "pos": [0,0,-0.012],
+          "color": "#cbd5e1",
+          "metalness": 0.9,
+          "roughness": 0.2
+        },
+        {
+          "name": "axe_edge_L",
+          "shape": "extrude",
+          "noBevel": true,
+          "depth": 0.014,
+          "points": [
+            [-0.25,0.44],
+            [-0.38,0.68],
+            [-0.25,0.92],
+            [-0.33,0.68]
+          ],
+          "pos": [0,0,-0.007],
+          "color": "#ffffff",
+          "metalness": 0.95,
+          "roughness": 0.1
+        },
+        {
+          "name": "axe_blade_R",
+          "shape": "extrude",
+          "noBevel": false,
+          "depth": 0.024,
+          "points": [
+            [0.03,0.56],
+            [0.28,0.44],
+            [0.36,0.68],
+            [0.28,0.92],
+            [0.03,0.8]
+          ],
+          "pos": [0,0,-0.012],
+          "color": "#cbd5e1",
+          "metalness": 0.9,
+          "roughness": 0.2
+        },
+        {
+          "name": "axe_edge_R",
+          "shape": "extrude",
+          "noBevel": true,
+          "depth": 0.014,
+          "points": [
+            [0.25,0.44],
+            [0.38,0.68],
+            [0.25,0.92],
+            [0.33,0.68]
+          ],
+          "pos": [0,0,-0.007],
+          "color": "#ffffff",
+          "metalness": 0.95,
+          "roughness": 0.1
+        }
+      ],
+      "id": "sisnat_double_axe",
+      "name": "Sisnat Double-Bit War Axe",
+      "type": "procedural_3d",
+      "gltfUrl": null,
+      "slot": "hand",
+      "defaultSocket": "weapon_socket_R",
+      "gripOffset": [0,0.04,0.03],
+      "gripRotation": [1.28,0,0]
+    },
+    "sisnat_chest_armor": {
+      "id": "sisnat_chest_armor",
+      "name": "Sisnat Warlord Plate Cuirass",
+      "type": "procedural_3d",
+      "gltfUrl": null,
+      "slot": "chest",
+      "defaultSocket": "torso",
+      "gripOffset": [0,0,0],
+      "gripRotation": [0,0,0],
+      "parts": [
+        {
+          "name": "cuirass_main",
+          "shape": "cylinder",
+          "size": [0.215,0.185,0.48,12],
+          "pos": [0,0.3,0],
+          "scale": [1.14,1,0.86],
+          "color": "#1e293b",
+          "metalness": 0.88,
+          "roughness": 0.24
+        },
+        {
+          "name": "breastplate_pectoral",
+          "shape": "sphere",
+          "size": [0.2,12,10],
+          "pos": [0,0.38,0.05],
+          "scale": [1.16,0.88,0.68],
+          "color": "#334155",
+          "metalness": 0.9,
+          "roughness": 0.22
+        },
+        {
+          "name": "chest_gold_chevron",
+          "shape": "box",
+          "size": [0.28,0.045,0.19],
+          "pos": [0,0.41,0.06],
+          "color": "#f59e0b",
+          "metalness": 0.92,
+          "roughness": 0.18
+        },
+        {
+          "name": "chest_crimson_emblem",
+          "shape": "sphere",
+          "size": [0.052,8,8],
+          "pos": [0,0.41,0.155],
+          "color": "#dc2626",
+          "metalness": 0.65,
+          "roughness": 0.25
+        },
+        {
+          "name": "war_belt_gold",
+          "shape": "cylinder",
+          "size": [0.195,0.205,0.085,12],
+          "pos": [0,0.11,0],
+          "scale": [1.12,1,0.88],
+          "color": "#b45309",
+          "metalness": 0.78,
+          "roughness": 0.3
+        },
+        {
+          "name": "belt_buckle_gold",
+          "shape": "box",
+          "size": [0.095,0.095,0.045],
+          "pos": [0,0.11,0.165],
+          "color": "#facc15",
+          "metalness": 0.92,
+          "roughness": 0.18
+        },
+        {
+          "name": "tasset_skirt_R",
+          "shape": "box",
+          "size": [0.14,0.16,0.04],
+          "pos": [0.12,0.01,0.12],
+          "rot": [-0.15,0,-0.12],
+          "color": "#1e293b",
+          "metalness": 0.88,
+          "roughness": 0.24
+        },
+        {
+          "name": "tasset_skirt_L",
+          "shape": "box",
+          "size": [0.14,0.16,0.04],
+          "pos": [-0.12,0.01,0.12],
+          "rot": [-0.15,0,0.12],
+          "color": "#1e293b",
+          "metalness": 0.88,
+          "roughness": 0.24
+        }
+      ]
+    },
+    "king_sovereign_sword": {
+      "id": "king_sovereign_sword",
+      "name": "King Sovereign Golden Sword",
+      "type": "procedural_3d",
+      "gltfUrl": null,
+      "slot": "hand",
+      "defaultSocket": "weapon_socket_R",
+      "weaponType": "melee_one_hand",
+      "gripOffset": [0,0.02,0.04],
+      "gripRotation": [1.22,0,0],
+      "parts": [
+        {
+          "name": "pommel_sun",
+          "shape": "sphere",
+          "size": [0.058,8,8],
+          "pos": [0,-0.15,0],
+          "color": "#facc15",
+          "metalness": 0.94,
+          "roughness": 0.15
+        },
+        {
+          "name": "pommel_ruby",
+          "shape": "sphere",
+          "size": [0.036,8,8],
+          "pos": [0,-0.15,0.035],
+          "color": "#ef4444",
+          "metalness": 0.75,
+          "roughness": 0.15
+        },
+        {
+          "name": "grip_crimson",
+          "shape": "cylinder",
+          "size": [0.028,0.032,0.22,8],
+          "pos": [0,-0.01,0],
+          "color": "#991b1b",
+          "roughness": 0.6
+        },
+        {
+          "name": "crossguard_gold",
+          "shape": "box",
+          "size": [0.34,0.052,0.064],
+          "pos": [0,0.12,0],
+          "color": "#facc15",
+          "metalness": 0.94,
+          "roughness": 0.16
+        },
+        {
+          "name": "crossguard_ruby",
+          "shape": "sphere",
+          "size": [0.038,8,8],
+          "pos": [0,0.12,0],
+          "color": "#ef4444",
+          "metalness": 0.8,
+          "roughness": 0.15
+        },
+        {
+          "name": "blade",
+          "shape": "extrude",
+          "points": [
+            [-0.052,0],
+            [0.052,0],
+            [0.038,0.72],
+            [0,0.9],
+            [-0.038,0.72]
+          ],
+          "depth": 0.022,
+          "pos": [0,0.14,-0.011],
+          "color": "#ffffff",
+          "metalness": 0.94,
+          "roughness": 0.12
+        },
+        {
+          "name": "blade_gold_ridge",
+          "shape": "box",
+          "size": [0.028,0.6,0.026],
+          "pos": [0,0.46,0],
+          "color": "#facc15",
+          "metalness": 0.92,
+          "roughness": 0.18
+        }
+      ]
+    },
+    "sisnat_war_helm": {
+      "id": "sisnat_war_helm",
+      "name": "Sisnat Horned Warlord Helm",
+      "type": "procedural_3d",
+      "gltfUrl": null,
+      "slot": "head",
+      "defaultSocket": "head",
+      "gripOffset": [0,0,0],
+      "gripRotation": [0,0,0],
+      "parts": [
+        {
+          "name": "helm_dome",
+          "shape": "sphere",
+          "size": [0.168,14,12],
+          "pos": [0,0.25,-0.01],
+          "scale": [1.02,1.08,1.06],
+          "color": "#1e293b",
+          "metalness": 0.88,
+          "roughness": 0.24
+        },
+        {
+          "name": "helm_brow_band",
+          "shape": "cylinder",
+          "size": [0.168,0.172,0.048,14],
+          "pos": [0,0.21,0.01],
+          "color": "#f59e0b",
+          "metalness": 0.9,
+          "roughness": 0.22
+        },
+        {
+          "name": "helm_crest_ridge",
+          "shape": "box",
+          "size": [0.036,0.12,0.28],
+          "pos": [0,0.39,-0.01],
+          "color": "#dc2626",
+          "roughness": 0.55
+        },
+        {
+          "name": "helm_nasal_guard",
+          "shape": "box",
+          "size": [0.026,0.11,0.028],
+          "pos": [0,0.16,0.165],
+          "color": "#f59e0b",
+          "metalness": 0.9,
+          "roughness": 0.22
+        },
+        {
+          "name": "helm_cheek_R",
+          "shape": "box",
+          "size": [0.026,0.13,0.09],
+          "pos": [0.145,0.13,0.05],
+          "rot": [0,0.22,-0.15],
+          "color": "#1e293b",
+          "metalness": 0.88,
+          "roughness": 0.25
+        },
+        {
+          "name": "helm_cheek_L",
+          "shape": "box",
+          "size": [0.026,0.13,0.09],
+          "pos": [-0.145,0.13,0.05],
+          "rot": [0,-0.22,0.15],
+          "color": "#1e293b",
+          "metalness": 0.88,
+          "roughness": 0.25
+        },
+        {
+          "name": "helm_horn_R",
+          "shape": "cone",
+          "size": [0.038,0.22,8],
+          "pos": [0.19,0.34,0.01],
+          "rot": [0.25,0,-0.78],
+          "color": "#fef3c7",
+          "roughness": 0.45
+        },
+        {
+          "name": "helm_horn_L",
+          "shape": "cone",
+          "size": [0.038,0.22,8],
+          "pos": [-0.19,0.34,0.01],
+          "rot": [0.25,0,0.78],
+          "color": "#fef3c7",
+          "roughness": 0.45
+        }
+      ]
+    },
     "sword": {
       "id": "sword",
       "type": "procedural_3d",

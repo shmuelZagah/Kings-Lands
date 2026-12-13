@@ -52,18 +52,19 @@
           "xpReward": 0
         },
         {
-          "id": "royal_taxation",
-          "name": "Royal Charter",
-          "kind": "research",
+          "id": "new_unit__8",
+          "name": "New Unit #8",
+          "kind": "unit",
+          "unitType": "new_unit__8",
           "unlockLevel": 1,
           "cost": {
-            "coins": 250,
+            "coins": 150,
             "wood": 0,
             "stone": 0,
-            "iron": 100
+            "iron": 30
           },
           "trainTicks": 120,
-          "xpReward": 0
+          "xpReward": 40
         }
       ],
       "arrowProtectionPermille": 700,
