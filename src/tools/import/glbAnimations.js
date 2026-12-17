@@ -217,6 +217,35 @@ function buildTargetBoneMatcher(animScene, unitDef, rotateYDeg = 0) {
   return mapNodeToTarget;
 }
 
+/**
+ * Which way does the animation file face compared with the character? Returns the Y rotation (degrees) that turns the animation's world
+ * onto the character's, or null when it cannot be told (no shared left/right limb pairs).
+ * The character's sides are fixed by position (+x = "_R"), so the vector from the animation's matching "_L" bone to its "_R" bone,
+ * once turned by this angle, must point along +x. Needs no manual "faces backwards" tick and works for any model turn done at import.
+ */
+export function detectFacingYawDeg(animScene, unitDef) {
+  const bones = unitDef?.skeleton?.bones;
+  if (!Array.isArray(bones) || unitDef?.type !== 'skinned_3d') return null;
+  const byNorm = new Map();
+  for (const n of animScene?.nodes || []) if (n.name && n.world) byNorm.set(normalizeGlbBoneName(n.name), n);
+  const nodeOf = (b) => byNorm.get(normalizeGlbBoneName(b.rawName || b.name)) || byNorm.get(normalizeGlbBoneName(b.name));
+  const byName = new Map(bones.map((b) => [b.name, b]));
+  // Shoulders are far apart (a stable left-right line); the hip joints sit close together and are often offset front/back, so legs
+  // are only a fallback.
+  for (const part of ['arm', 'leg']) {
+    const l = byName.get(`${part}_L`), r = byName.get(`${part}_R`);
+    const nl = l ? nodeOf(l) : null, nr = r ? nodeOf(r) : null;
+    if (!nl || !nr || nl === nr) continue;
+    const vx = nr.world[12] - nl.world[12], vz = nr.world[14] - nl.world[14];
+    if (Math.hypot(vx, vz) < 1e-4) continue;
+    // Rigs face along an axis, so snap to a quarter turn: a skewed pose or an uneven rest must not leave a few degrees of error.
+    const deg = (Math.atan2(vz, vx) * 180) / Math.PI;
+    const snapped = ((Math.round(deg / 90) * 90) % 360 + 360) % 360;
+    return snapped > 180 ? snapped - 360 : snapped;
+  }
+  return null;
+}
+
 function rotateVecByQuat(v, q) {
   const [vx, vy, vz] = v;
   const [qx, qy, qz, qw] = q;
@@ -437,11 +466,17 @@ const r5 = (v) => Math.round(v * 1e5) / 1e5 + 0;
 export function buildKeyframeClipsFromGlb(animScene, mappings, unitDef, opts = {}) {
   const clips = {};
   const anims = animScene?.animations || [];
-  const matcher = buildTargetBoneMatcher(animScene, unitDef, opts.rotateYDeg || 0);
+  // Skinned targets: work out the facing from the rigs themselves (opts.extraYawDeg = optional manual correction on top).
+  let rotateYDeg = opts.rotateYDeg || 0;
+  if (opts.autoFacing) {
+    const auto = detectFacingYawDeg(animScene, unitDef);
+    if (auto != null) rotateYDeg = auto + (opts.extraYawDeg || 0);
+  }
+  const matcher = buildTargetBoneMatcher(animScene, unitDef, rotateYDeg);
   const maxKeys = Math.max(8, opts.maxKeysPerTrack ?? 36);
   const clipKeyFn = opts.clipKeyFn || ((slot) => slot);
   const isSkinnedTarget = unitDef?.type === 'skinned_3d' && Array.isArray(unitDef?.skeleton?.bones);
-  const rotYRad = opts.rotateYDeg ? (opts.rotateYDeg * Math.PI) / 180 : 0;
+  const rotYRad = rotateYDeg ? (rotateYDeg * Math.PI) / 180 : 0;
   const cosY = rotYRad ? Math.cos(rotYRad) : 1;
   const sinY = rotYRad ? Math.sin(rotYRad) : 0;
 

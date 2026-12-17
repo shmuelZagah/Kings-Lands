@@ -288,7 +288,7 @@ export const studioImportMethods = {
                 <option value="global" ${st.animScope === 'global' ? 'selected' : ''}>Global shared (*)</option>
               </select>
             </label>
-            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-flip" class="accent-sky-400" ${st.flip ? 'checked' : ''} /> <span class="text-slate-300">Animation faces backwards → turn 180°</span></label>
+            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-flip" class="accent-sky-400" ${st.flip ? 'checked' : ''} /> <span class="text-slate-300">Extra turn 180° (only if the animation still faces the wrong way — the direction is measured automatically)</span></label>
             <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="imp-ground" class="accent-sky-400" ${st.groundFeet !== false ? 'checked' : ''} /> <span class="text-slate-300">Snap feet to ground (walk / run)</span></label>
           </div>
           ${this._clipMappingRowsHtml(st, inp)}
@@ -445,7 +445,7 @@ export const studioImportMethods = {
     return id;
   },
 
-  _buildMappedClips(animConv, scene, mapped, unit, { unitId, faction, scope = 'unit', rotateYDeg = 0 } = {}) {
+  _buildMappedClips(animConv, scene, mapped, unit, { unitId, faction, scope = 'unit', rotateYDeg = 0, extraYawDeg = 0 } = {}) {
     if (!mapped?.length || !animConv?.buildKeyframeClipsFromGlb) return { clips: {}, imported: [] };
     // A unit that borrows a skinned base must have the base's skeleton attached, or the retarget silently falls back to the
     // old local-axes formula (that gave the "weird walk" after a data refresh / when coming from another lab).
@@ -464,6 +464,8 @@ export const studioImportMethods = {
         return key;
       },
       rotateYDeg,
+      autoFacing: true,           // skinned characters: the facing is measured from the two rigs (no guessing by tick box)
+      extraYawDeg,
       groundFeet: this._imp?.groundFeet !== false
     }) || {};
     const imported = Object.entries(clips).map(([key, clip]) => ({
@@ -606,7 +608,8 @@ export const studioImportMethods = {
       unitId: curId,
       faction: this.currentFaction,
       scope: st.animScope || 'unit',
-      rotateYDeg
+      rotateYDeg,
+      extraYawDeg: rotateYDeg      // the tick box is only a manual correction on top of the measured facing
     });
     if (!res.imported?.length) throw new Error('No animation tracks matched this unit’s bones.');
 

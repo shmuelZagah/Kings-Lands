@@ -415,6 +415,24 @@ export class AssetAdapter {
   }
 }
 
+const _meshKeyCache = new WeakMap();
+/** Cheap content fingerprint of a skinned mesh definition (vertices, faces, skin indices, skin weights); computed once per object. */
+export function skinnedMeshContentKey(meshDef) {
+  let key = _meshKeyCache.get(meshDef);
+  if (key) return key;
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  const mix = (n) => {
+    const v = Math.round((Number(n) || 0) * 10000) | 0;
+    h1 = Math.imul(h1 ^ v, 16777619) >>> 0;
+    h2 = (Math.imul(h2, 31) + v) >>> 0;
+  };
+  const walk = (a) => { if (Array.isArray(a)) for (let i = 0; i < a.length; i++) { const x = a[i]; if (Array.isArray(x)) walk(x); else mix(x); } };
+  walk(meshDef.vertices); mix(-1); walk(meshDef.faces || meshDef.indices); mix(-2); walk(meshDef.skinIndices); mix(-3); walk(meshDef.skinWeights);
+  key = `${meshDef.vertices?.length || 0}:${meshDef.faces?.length || 0}:${h1.toString(16)}${h2.toString(16)}`;
+  _meshKeyCache.set(meshDef, key);
+  return key;
+}
+
 export class ModelFactory {
   constructor(visualsJson) {
     this.visualsData = visualsJson || { units: {}, prefabs: {}, teamPalettes: {}, animations: {} };
@@ -1055,10 +1073,12 @@ export class ModelFactory {
       };
     }
 
-    // Cache LOD geometries keyed by unit identity + vertex/face length
+    // Cache LOD geometries keyed by unit identity + the mesh CONTENT. (Counts alone are not enough: re-importing a model with the same
+    // number of vertices - e.g. turned 180 degrees, or another weight paint - kept drawing the OLD mesh on the new skeleton, which
+    // showed up as a mesh that is turned wrong or explodes as soon as an animation plays.)
     const buildOrGetGeom = (lodKey, meshDef) => {
       if (!meshDef) return null;
-      const gKey = `skinned:${unitDef.id || 'u'}:${lodKey}:${meshDef.vertices?.length || 0}:${meshDef.faces?.length || 0}`;
+      const gKey = `skinned:${unitDef.id || 'u'}:${lodKey}:${skinnedMeshContentKey(meshDef)}`;
       if (this.adapter._geometryCache.has(gKey)) return this.adapter._geometryCache.get(gKey);
       const geom = this._buildSkinnedMeshGeometry(meshDef);
       this.adapter._geometryCache.set(gKey, geom);
