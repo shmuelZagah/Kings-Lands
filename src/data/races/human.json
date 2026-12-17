@@ -6,9 +6,7 @@
   "bases": [
     "human_base_1",
     "human_base_2",
-    "human_horse",
-    "3d_man_model",
-    "male_character_3d_model"
+    "human_horse"
   ],
   "units": [
     "worker",
@@ -16,8 +14,7 @@
     "spearman",
     "archer",
     "cavalry",
-    "ballista",
-    "new_unit__8"
+    "ballista"
   ],
   "buildings": "races/human/buildings.json",
   "buildingIds": [
@@ -130,14 +127,6 @@
     "swordsman_human_idle__v2",
     "swordsman_human_attack_slash__v2",
     "ballista_human_walk",
-    "new_unit__8_human_walk",
-    "new_unit__8_human_worker_chop",
-    "new_unit__8_human_worker_mine",
-    "male_character_3d_model_human_walk",
-    "male_character_3d_model_2_human_walk",
-    "male_character_3d_model_human_victory_cheer",
-    "male_character_3d_model_2_human_victory_cheer",
-    "new_unit__8_human_shoot_bow",
     "swordsman_human_idle"
   ],
   "files": {

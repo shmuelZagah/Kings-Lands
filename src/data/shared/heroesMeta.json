@@ -9544,7 +9544,8 @@
               "damageType": "blunt"
             }
           }
-        ]
+        ],
+        "userModifiedInStudio": true
       },
       "archer_human_attack_bash": {
         "duration": 0.62,
@@ -9715,7 +9716,2036 @@
               "damageType": "blunt"
             }
           }
-        ]
+        ],
+        "userModifiedInStudio": true
+      },
+      "wizard_human_spell_far_sight": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 0.9,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.16,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.128,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.48,0.3,0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.1,-0.25,-0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.42,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_far_sight",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.46,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "wizard_human_spell_meteor_storm": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 0.9,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.16,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.128,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.48,0.3,0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.1,-0.25,-0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.42,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_meteor_storm",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.46,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "ravan_human_spell_aura_of_valor": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 0.85,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.12,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.096,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.15,0,0.35],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.15,0,-0.35],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.44,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_aura_of_valor",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.47,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "ravan_human_spell_summon_royal_guard": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 1.6,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.24,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.192,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.25,0,0.55],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.25,0,-0.55],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.47,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_war_cry",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.5,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "ravan_human_spell_summon_warhorse": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 1,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.16,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.128,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.48,0.3,0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.1,-0.25,-0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.42,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_self_heal",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.46,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "ravan_human_spell_azure_blade_fury": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 0.9,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.16,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.128,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.48,0.3,0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.1,-0.25,-0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.42,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_immortal_avatar",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.46,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "the_king_human_spell_self_heal": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 0.9,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.16,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.128,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.48,0.3,0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.1,-0.25,-0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.42,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_self_heal",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.46,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "the_king_human_spell_aegis_banner": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 0.9,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.16,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.128,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.48,0.3,0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.1,-0.25,-0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.42,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_aegis_banner",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.46,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "the_king_human_spell_far_sight": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 0.9,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.16,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.128,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.48,0.3,0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.1,-0.25,-0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.42,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_far_sight",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.46,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "the_king_human_spell_arrow_volley": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 0.9,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.16,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.128,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.48,0.3,0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.1,-0.25,-0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.42,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_arrow_volley",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.46,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "the_king_human_spell_kings_decree": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 0.9,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.16,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.128,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.48,0.3,0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.1,-0.25,-0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.42,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_royal_sanctuary",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.46,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "sisnat_human_spell_unstoppable_charge": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 0.78,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.28,
+              "rot": [-0.28,-0.52,-0.08],
+              "pos": [0,0.06,-0.04],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.52,
+              "rot": [0.36,0.58,0.12],
+              "pos": [0,-0.05,0.08],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.28,
+              "rot": [-2.35,-0.35,0.42],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.52,
+              "rot": [0.55,0.38,-0.32],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.28,
+              "rot": [-0.65,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.52,
+              "rot": [-0.12,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.28,
+              "rot": [-0.45,0.35,-0.25],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.52,
+              "rot": [0.25,-0.3,-0.35],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.4,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_mighty_strike",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.46,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "physical"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "sisnat_human_spell_throwing_knife": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 0.9,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.16,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.128,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.48,0.3,0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.1,-0.25,-0.2],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.42,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_throwing_knife",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.46,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "sisnat_human_spell_chameleon_roar": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 1.35,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.24,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.192,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.25,0,0.55],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.25,0,-0.55],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.47,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_war_cry",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.5,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "sisnat_human_spell_bloodlust_frenzy": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 0.9,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.38,
+              "rot": [-0.24,0.12,0],
+              "pos": [0,0.03,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.65,
+              "rot": [0.192,-0.08,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-1.25,0,0.55],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.55,-0.1,0.1],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.35,
+              "rot": [-0.45,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.62,
+              "rot": [-0.15,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.4,
+              "rot": [-1.25,0,-0.55],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.47,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_war_cry",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.5,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "magic"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
+      },
+      "sisnat_human_spell_chameleon_venom_bite": {
+        "mode": "keyframes",
+        "layer": "upperBody",
+        "duration": 1.15,
+        "loop": false,
+        "clampWhenFinished": false,
+        "tracks": {
+          "torso": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.28,
+              "rot": [-0.28,-0.52,-0.08],
+              "pos": [0,0.06,-0.04],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.52,
+              "rot": [0.36,0.58,0.12],
+              "pos": [0,-0.05,0.08],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.28,
+              "rot": [-2.35,-0.35,0.42],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.52,
+              "rot": [0.55,0.38,-0.32],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "forearm_R": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.28,
+              "rot": [-0.65,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.52,
+              "rot": [-0.12,0,0],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "arm_L": [
+            {
+              "t": 0,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.28,
+              "rot": [-0.45,0.35,-0.25],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 0.52,
+              "rot": [0.25,-0.3,-0.35],
+              "pos": [0,0,0],
+              "easing": "ease-in-out"
+            },
+            {
+              "t": 1,
+              "rot": [0,0,0],
+              "pos": [0,0,0],
+              "easing": "smooth"
+            }
+          ]
+        },
+        "events": [
+          {
+            "time": 0.4,
+            "type": "effect",
+            "payload": {
+              "fx": "spell_mighty_strike",
+              "socket": "weapon_socket_R"
+            }
+          },
+          {
+            "time": 0.46,
+            "type": "hit",
+            "payload": {
+              "socket": "weapon_socket_R",
+              "damageType": "physical"
+            }
+          }
+        ],
+        "userModifiedInStudio": true
       }
     },
     "procedural": {}

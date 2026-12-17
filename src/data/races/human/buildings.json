@@ -50,21 +50,6 @@
           },
           "trainTicks": 0,
           "xpReward": 0
-        },
-        {
-          "id": "new_unit__8",
-          "name": "New Unit #8",
-          "kind": "unit",
-          "unitType": "new_unit__8",
-          "unlockLevel": 1,
-          "cost": {
-            "coins": 150,
-            "wood": 0,
-            "stone": 0,
-            "iron": 30
-          },
-          "trainTicks": 120,
-          "xpReward": 40
         }
       ],
       "arrowProtectionPermille": 700,
@@ -605,7 +590,7 @@
           "id": "model_9",
           "kind": "model",
           "name": "Archery target",
-          "parent": null,
+          "parent": "group",
           "enabled": true,
           "pos": [-3.2146,0.9987,-0.5277],
           "rot": [0,1.5466,0],
@@ -629,7 +614,7 @@
           "id": "model_10",
           "kind": "model",
           "name": "Archery target",
-          "parent": null,
+          "parent": "group",
           "enabled": true,
           "pos": [-3.2574,0.9976,0.5474],
           "rot": [0,1.5466,0],
@@ -720,6 +705,18 @@
             "originalTriangles": 29704,
             "triangles": 16000
           }
+        },
+        {
+          "id": "group",
+          "kind": "group",
+          "name": "מטרות ירי",
+          "parent": null,
+          "enabled": true,
+          "pos": [0,0,0],
+          "rot": [0,0,0],
+          "scale": [1,1,1],
+          "minLevel": 1,
+          "maxLevel": null
         }
       ],
       "buildRequirements": [
@@ -1702,6 +1699,186 @@
             {
               "t": 0.2,
               "pos": [0.0076,0,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            },
+            {
+              "t": 1,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            }
+          ]
+        },
+        "mode": "keyframes",
+        "events": []
+      },
+      "archery_range_human_build_construct": {
+        "duration": 2.2,
+        "loop": false,
+        "layer": "fullBody",
+        "tracks": {
+          "pelvis": [
+            {
+              "t": 0,
+              "pos": [0,-4.9658,0],
+              "rot": [0,0,0],
+              "easing": "easeOutQuad"
+            },
+            {
+              "t": 0.75,
+              "pos": [0,0.08,0],
+              "rot": [0,0,0],
+              "easing": "easeOutQuad"
+            },
+            {
+              "t": 1,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "easeInOutSine"
+            }
+          ],
+          "torso": [
+            {
+              "t": 0,
+              "pos": [0,-1.2,0],
+              "rot": [0,0,0],
+              "easing": "easeOutQuad"
+            },
+            {
+              "t": 1,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "easeOutQuad"
+            }
+          ],
+          "model_8": [
+            {
+              "t": 0.47,
+              "pos": [0,-3.6337,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            },
+            {
+              "t": 1,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            }
+          ],
+          "group": [
+            {
+              "t": 0,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "smooth"
+            },
+            {
+              "t": 0.66,
+              "pos": [0,-1.1433,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "q": [0,0,0,1]
+            },
+            {
+              "t": 0.67,
+              "pos": [0,-1.128733511111111,0],
+              "rot": [0,0,1.43],
+              "easing": "smooth",
+              "posKey": false,
+              "q": [0,0,0.6556,0.7551]
+            },
+            {
+              "t": 0.81,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "smooth"
+            }
+          ],
+          "model_4": [
+            {
+              "t": 0,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            },
+            {
+              "t": 0.59,
+              "pos": [0,-4.0737,-0.0001],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            },
+            {
+              "t": 1,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            }
+          ],
+          "model_3": [
+            {
+              "t": 0,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            },
+            {
+              "t": 0.63,
+              "pos": [0,-3.6595,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            },
+            {
+              "t": 1,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            }
+          ],
+          "model_2": [
+            {
+              "t": 0,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            },
+            {
+              "t": 0.63,
+              "pos": [0,-3.5418,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            },
+            {
+              "t": 1,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            }
+          ],
+          "model_13": [
+            {
+              "t": 0,
+              "pos": [0,0,0],
+              "rot": [0,0,0],
+              "easing": "smooth",
+              "rotKey": false
+            },
+            {
+              "t": 0.73,
+              "pos": [0,-0.1887,0],
               "rot": [0,0,0],
               "easing": "smooth",
               "rotKey": false

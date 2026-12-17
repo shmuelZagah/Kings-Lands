@@ -27,11 +27,7 @@
     "nefrolai_base",
     "human_base_1",
     "human_base_2",
-    "human_horse",
-    "new_unit__7",
-    "new_unit__8",
-    "3d_man_model",
-    "male_character_3d_model"
+    "human_horse"
   ],
   "unitsVisuals.prefabs": [
     "wizard_staff",
@@ -407,9 +403,7 @@
     "spearman",
     "archer",
     "cavalry",
-    "ballista",
-    "new_unit__7",
-    "new_unit__8"
+    "ballista"
   ],
   "heroes.top": [
     "version",
@@ -463,9 +457,7 @@
     "wall_segment",
     "bridge_segment",
     "wall_gate",
-    "wall_tower",
-    "new_building_1",
-    "new_building_2"
+    "wall_tower"
   ],
   "linearStructures.types": [
     "fence",
@@ -494,7 +486,8 @@
     "damage_stage_2",
     "collapse_destroy",
     "victory_cheer",
-    "archery_range_human_idle"
+    "archery_range_human_idle",
+    "archery_range_human_build_construct"
   ],
   "buildingVisuals.procedural": [
     "idle"
